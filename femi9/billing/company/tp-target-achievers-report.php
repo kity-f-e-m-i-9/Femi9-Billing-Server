@@ -10,16 +10,30 @@ require_once("include/PermissionCheck.php"); requirePermission('ms');
 include("config.php");
 error_reporting(0);
 
-function validateMonth_taa(?string $m, string $default): string {
-    if (empty($m)) return $default;
-    return preg_match('/^\d{4}-\d{2}$/', $m) ? $m : $default;
+// User-requested (2026-11-30): From/To picked as real calendar DATES, not
+// a month-picker — the underlying scoring is still per full calendar month
+// (target is a monthly figure), so only the Y-m part of each picked date is
+// actually used to build the month range below.
+function validateDate_taa(?string $d, string $default): string {
+    if (empty($d)) return $default;
+    return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : $default;
 }
 
-$from_month = validateMonth_taa($_GET['from_month'] ?? null, date('Y-m'));
-$to_month   = validateMonth_taa($_GET['to_month'] ?? null, date('Y-m'));
-if (strtotime($from_month . '-01') > strtotime($to_month . '-01')) {
-    [$from_month, $to_month] = [$to_month, $from_month];
+$from_date = validateDate_taa($_GET['from_date'] ?? null, date('Y-m-01'));
+$to_date   = validateDate_taa($_GET['to_date'] ?? null, date('Y-m-d'));
+if (strtotime($from_date) > strtotime($to_date)) {
+    [$from_date, $to_date] = [$to_date, $from_date];
 }
+$from_month = date('Y-m', strtotime($from_date));
+$to_month   = date('Y-m', strtotime($to_date));
+
+// Product Type filter (2026-11-30, user-requested: "napkin aprm diaper
+// filter poda sonna") — when set, a TP is judged against their target using
+// ONLY that category's invoiced amount (not Napkin+Diaper combined), and
+// the Shop-wise modal narrows to only invoices that actually carry that
+// category.
+$selected_product_type = $_GET['product_type'] ?? '';
+if (!in_array($selected_product_type, ['napkin', 'diaper'], true)) { $selected_product_type = ''; }
 
 // Every calendar month in [$from_month, $to_month], inclusive.
 $months = [];
@@ -59,9 +73,20 @@ if ($res) {
 }
 
 // Shop Invoice amount per TP, per calendar month in range — one query.
+// Napkin/Diaper split added 2026-11-30 (user-requested), same correlated
+// per-invoice subquery convention as tp-shop-invoice-report.php.
 function tpShopInvoiceByMonth(mysqli $db_conn, string $monthStart, string $monthEnd): array {
     $stmt = $db_conn->prepare("
-        SELECT ui.from_user_id AS tp_id, COALESCE(SUM(ui.total), 0) AS achieved
+        SELECT ui.from_user_id AS tp_id,
+               COALESCE(SUM(ui.total), 0) AS achieved,
+               COALESCE(SUM((
+                   SELECT SUM(uii.total) FROM user_invoice_items uii JOIN products p ON p.id = uii.pr_id
+                   WHERE uii.inv_id = ui.inv_id AND p.category = 'napkin'
+               )), 0) AS napkin_total,
+               COALESCE(SUM((
+                   SELECT SUM(uii.total) FROM user_invoice_items uii JOIN products p ON p.id = uii.pr_id
+                   WHERE uii.inv_id = ui.inv_id AND p.category = 'diaper'
+               )), 0) AS diaper_total
         FROM user_invoice ui
         WHERE ui.from_user_type = 'territory_partner' AND ui.to_user_type = 'shop'
           AND ui.sub_total > 0 AND ui.`date` BETWEEN ? AND ?
@@ -72,23 +97,44 @@ function tpShopInvoiceByMonth(mysqli $db_conn, string $monthStart, string $month
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
     $out = [];
-    foreach ($rows as $r) { $out[(int)$r['tp_id']] = (float)$r['achieved']; }
+    foreach ($rows as $r) {
+        $out[(int)$r['tp_id']] = [
+            'achieved' => (float)$r['achieved'],
+            'napkin'   => (float)$r['napkin_total'],
+            'diaper'   => (float)$r['diaper_total'],
+        ];
+    }
     return $out;
 }
 
-// Shop-wise split of one TP's Shop Invoice amount for one month —
-// user-requested ("shop wise ahh also pakkanum") so an achiever's total can
-// be drilled down to exactly which shops contributed how much.
-function tpShopWiseBreakdown(mysqli $db_conn, int $tpId, string $monthStart, string $monthEnd): array {
+// Invoice-wise split of one TP's Shop Invoice amount for one month —
+// user-requested ("shop wise ahh also pakkanum"), rebuilt 2026-11-30 from
+// shop-grouped to one-row-per-invoice (S.No + clickable Invoice Number +
+// Napkin/Diaper split) so each contributing invoice can be opened directly.
+function tpInvoiceWiseBreakdown(mysqli $db_conn, int $tpId, string $monthStart, string $monthEnd, string $productType = ''): array {
+    $catFilter = '';
+    if ($productType !== '') {
+        $catFilter = " AND EXISTS (
+            SELECT 1 FROM user_invoice_items uii2 JOIN products p2 ON p2.id = uii2.pr_id
+            WHERE uii2.inv_id = ui.inv_id AND p2.category = '" . $db_conn->real_escape_string($productType) . "'
+        )";
+    }
     $stmt = $db_conn->prepare("
-        SELECT COALESCE(s.name, '(unknown shop)') AS shop_name, COALESCE(s.mobile_number, '') AS shop_mobile,
-               COUNT(*) AS invoice_count, SUM(ui.total) AS total_amount
+        SELECT ui.inv_id, ui.inv_number, COALESCE(s.name, '(unknown shop)') AS shop_name,
+               COALESCE(s.mobile_number, '') AS shop_mobile, ui.total AS total_amount,
+               COALESCE((
+                   SELECT SUM(uii.total) FROM user_invoice_items uii JOIN products p ON p.id = uii.pr_id
+                   WHERE uii.inv_id = ui.inv_id AND p.category = 'napkin'
+               ), 0) AS napkin_amount,
+               COALESCE((
+                   SELECT SUM(uii.total) FROM user_invoice_items uii JOIN products p ON p.id = uii.pr_id
+                   WHERE uii.inv_id = ui.inv_id AND p.category = 'diaper'
+               ), 0) AS diaper_amount
         FROM user_invoice ui
         LEFT JOIN shop s ON s.temp_id = ui.to_user_id
         WHERE ui.from_user_type = 'territory_partner' AND ui.from_user_id = ? AND ui.to_user_type = 'shop'
-          AND ui.sub_total > 0 AND ui.`date` BETWEEN ? AND ?
-        GROUP BY ui.to_user_id
-        ORDER BY total_amount DESC
+          AND ui.sub_total > 0 AND ui.`date` BETWEEN ? AND ?" . $catFilter . "
+        ORDER BY s.name ASC, ui.inv_number ASC
     ");
     $stmt->bind_param('iss', $tpId, $monthStart, $monthEnd);
     $stmt->execute();
@@ -105,13 +151,22 @@ foreach ($months as $ym) {
 
     $rows = [];
     foreach ($tpTargets as $tpId => $t) {
-        $achieved = $achievedByTp[$tpId] ?? 0.0;
-        if ($achieved >= $t['target_amount']) {
+        $tpStats = $achievedByTp[$tpId] ?? ['achieved' => 0.0, 'napkin' => 0.0, 'diaper' => 0.0];
+        // When a Product Type is picked, a TP is judged (threshold + %
+        // Achieved) on ONLY that category's amount against their (unchanged)
+        // full target — "Total Invoiced" below still always shows the real
+        // Napkin+Diaper combined figure.
+        $judgedAchieved = $selected_product_type === 'napkin' ? $tpStats['napkin']
+                         : ($selected_product_type === 'diaper' ? $tpStats['diaper']
+                         : $tpStats['achieved']);
+        if ($judgedAchieved >= $t['target_amount']) {
             $rows[] = array_merge($t, [
                 'tp_id'    => $tpId,
-                'achieved' => $achieved,
-                'pct'      => round($achieved / $t['target_amount'] * 100, 1),
-                'shops'    => tpShopWiseBreakdown($db_conn, $tpId, $monthStart, $monthEnd),
+                'achieved' => $tpStats['achieved'],
+                'napkin'   => $tpStats['napkin'],
+                'diaper'   => $tpStats['diaper'],
+                'pct'      => round($judgedAchieved / $t['target_amount'] * 100, 1),
+                'shops'    => tpInvoiceWiseBreakdown($db_conn, $tpId, $monthStart, $monthEnd, $selected_product_type),
             ]);
         }
     }
@@ -183,12 +238,20 @@ foreach ($months as $ym) {
                                     <form method="GET" action="">
                                         <div class="row g-2 align-items-end">
                                             <div class="col-md-3">
-                                                <label class="form-label">From Month</label>
-                                                <input type="month" name="from_month" class="form-control" value="<?=htmlspecialchars($from_month)?>">
+                                                <label class="form-label">From Date</label>
+                                                <input type="date" name="from_date" class="form-control" value="<?=htmlspecialchars($from_date)?>">
                                             </div>
                                             <div class="col-md-3">
-                                                <label class="form-label">To Month</label>
-                                                <input type="month" name="to_month" class="form-control" value="<?=htmlspecialchars($to_month)?>">
+                                                <label class="form-label">To Date</label>
+                                                <input type="date" name="to_date" class="form-control" value="<?=htmlspecialchars($to_date)?>">
+                                            </div>
+                                            <div class="col-md-2">
+                                                <label class="form-label">Product Type</label>
+                                                <select name="product_type" class="form-control">
+                                                    <option value="" <?=$selected_product_type === '' ? 'selected' : ''?>>All Products</option>
+                                                    <option value="napkin" <?=$selected_product_type === 'napkin' ? 'selected' : ''?>>Napkin</option>
+                                                    <option value="diaper" <?=$selected_product_type === 'diaper' ? 'selected' : ''?>>Diaper</option>
+                                                </select>
                                             </div>
                                             <div class="col-auto">
                                                 <button type="submit" class="btn btn-light font-weight-bold">
@@ -196,7 +259,7 @@ foreach ($months as $ym) {
                                                 </button>
                                             </div>
                                             <div class="col-auto">
-                                                <a href="export-tp-target-achievers-xlsx.php?from_month=<?=urlencode($from_month)?>&to_month=<?=urlencode($to_month)?>" class="btn btn-success font-weight-bold">
+                                                <a href="export-tp-target-achievers-xlsx.php?from_month=<?=urlencode($from_month)?>&to_month=<?=urlencode($to_month)?>&product_type=<?=urlencode($selected_product_type)?>" class="btn btn-success font-weight-bold">
                                                     <i class="material-icons" style="vertical-align:middle;font-size:17px;">download</i> Export Excel (one sheet per month)
                                                 </a>
                                             </div>
@@ -219,24 +282,30 @@ foreach ($months as $ym) {
                                 <table class="month-table month-datatable" id="monthTable_<?=htmlspecialchars($section['ym'])?>" style="width:100%;">
                                     <thead>
                                         <tr>
+                                            <th>S.No</th>
                                             <th>TP Name</th>
                                             <th>TP Code</th>
                                             <th>Mobile</th>
                                             <th>District(s)</th>
                                             <th>Target Amount</th>
-                                            <th>Invoiced (Shop)</th>
+                                            <th>Napkin Invoiced</th>
+                                            <th>Diaper Invoiced</th>
+                                            <th>Total Invoiced</th>
                                             <th>% Achieved</th>
                                             <th>Shop-wise</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <?php foreach ($section['rows'] as $row): $modalId = 'shopModal_' . $section['ym'] . '_' . $row['tp_id']; ?>
+                                        <?php $__sno = 0; foreach ($section['rows'] as $row): $modalId = 'shopModal_' . $section['ym'] . '_' . $row['tp_id']; $__sno++; ?>
                                         <tr>
+                                            <td><?=$__sno?></td>
                                             <td><?=htmlspecialchars($row['name'])?></td>
                                             <td><?=htmlspecialchars($row['tp_code'])?></td>
                                             <td><?=htmlspecialchars($row['mobile'])?></td>
                                             <td><?=htmlspecialchars($row['district_names'])?></td>
                                             <td class="num"><?=number_format($row['target_amount'], 2)?></td>
+                                            <td class="num"><?=number_format($row['napkin'], 2)?></td>
+                                            <td class="num"><?=number_format($row['diaper'], 2)?></td>
                                             <td class="num"><?=number_format($row['achieved'], 2)?></td>
                                             <td class="num"><span class="pct-badge"><?=number_format($row['pct'], 1)?>%</span></td>
                                             <td style="text-align:center;">
@@ -264,27 +333,61 @@ foreach ($months as $ym) {
                                         <?php if (empty($row['shops'])): ?>
                                         <p class="text-muted mb-0">No shop invoices found.</p>
                                         <?php else: ?>
+                                        <div style="overflow-x:auto;">
                                         <table class="table table-sm table-bordered mb-0">
                                             <thead>
-                                                <tr><th>Shop</th><th>Mobile</th><th>Invoices</th><th class="text-end">Amount</th></tr>
+                                                <?php if ($selected_product_type === ''): ?>
+                                                <tr>
+                                                    <th>S.No</th><th>Shop</th><th>Mobile</th><th>Invoice No</th>
+                                                    <th class="text-end">Napkin Amount</th><th class="text-end">Diaper Amount</th><th class="text-end">Total Amount</th>
+                                                </tr>
+                                                <?php else: ?>
+                                                <tr>
+                                                    <th>S.No</th><th>Shop</th><th>Mobile</th><th>Invoice No</th>
+                                                    <th class="text-end"><?=ucfirst($selected_product_type)?> Amount</th>
+                                                </tr>
+                                                <?php endif; ?>
                                             </thead>
                                             <tbody>
-                                                <?php foreach ($row['shops'] as $sh): ?>
+                                                <?php $__isno = 0; foreach ($row['shops'] as $sh): $__isno++;
+                                                      $__catAmt = $selected_product_type === 'napkin' ? (float)$sh['napkin_amount']
+                                                                : ($selected_product_type === 'diaper' ? (float)$sh['diaper_amount'] : 0.0); ?>
                                                 <tr>
+                                                    <td><?=$__isno?></td>
                                                     <td><?=htmlspecialchars($sh['shop_name'])?></td>
                                                     <td><?=htmlspecialchars($sh['shop_mobile'])?></td>
-                                                    <td><?=(int)$sh['invoice_count']?></td>
+                                                    <td>
+                                                        <a href="shop-user-invoice-print?invoiceid=<?=base64_encode($sh['inv_id'])?>" target="_blank">
+                                                            <?=htmlspecialchars($sh['inv_number'])?>
+                                                        </a>
+                                                    </td>
+                                                    <?php if ($selected_product_type === ''): ?>
+                                                    <td class="text-end">&#8377;<?=number_format((float)$sh['napkin_amount'], 2)?></td>
+                                                    <td class="text-end">&#8377;<?=number_format((float)$sh['diaper_amount'], 2)?></td>
                                                     <td class="text-end">&#8377;<?=number_format((float)$sh['total_amount'], 2)?></td>
+                                                    <?php else: ?>
+                                                    <td class="text-end">&#8377;<?=number_format($__catAmt, 2)?></td>
+                                                    <?php endif; ?>
                                                 </tr>
                                                 <?php endforeach; ?>
                                             </tbody>
                                             <tfoot>
+                                                <?php if ($selected_product_type === ''): ?>
                                                 <tr style="font-weight:700;">
-                                                    <td colspan="3">Total</td>
+                                                    <td colspan="4">Total</td>
+                                                    <td class="text-end">&#8377;<?=number_format($row['napkin'], 2)?></td>
+                                                    <td class="text-end">&#8377;<?=number_format($row['diaper'], 2)?></td>
                                                     <td class="text-end">&#8377;<?=number_format($row['achieved'], 2)?></td>
                                                 </tr>
+                                                <?php else: ?>
+                                                <tr style="font-weight:700;">
+                                                    <td colspan="4">Total</td>
+                                                    <td class="text-end">&#8377;<?=number_format($selected_product_type === 'napkin' ? $row['napkin'] : $row['diaper'], 2)?></td>
+                                                </tr>
+                                                <?php endif; ?>
                                             </tfoot>
                                         </table>
+                                        </div>
                                         <?php endif; ?>
                                     </div>
                                 </div>
@@ -316,8 +419,8 @@ foreach ($months as $ym) {
         // what the server already sorted by (Invoiced, highest first).
         $('.month-datatable').each(function () {
             $(this).DataTable({
-                order: [[5, 'desc']],
-                columnDefs: [{ targets: 7, orderable: false }],
+                order: [[8, 'desc']],
+                columnDefs: [{ targets: [0, 10], orderable: false }],
                 paging: true,
                 pageLength: 25,
                 lengthMenu: [10, 25, 50, 100],

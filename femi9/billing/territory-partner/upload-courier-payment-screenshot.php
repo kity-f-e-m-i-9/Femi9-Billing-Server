@@ -10,6 +10,7 @@ require_once __DIR__ . '/../shared/ClaudeVisionService.php';
 require_once __DIR__ . '/../shared/TpProductType.php';
 require_once __DIR__ . '/../shared/TpCourierPayment.php';
 require_once __DIR__ . '/../shared/TpCourierAmountRequest.php';
+require_once __DIR__ . '/../shared/TpCourierNoTxnIdRequest.php';
 
 header('Content-Type: application/json');
 
@@ -192,6 +193,13 @@ if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
 // which order this screenshot is for.
 $poIdForInsert = $po_id > 0 ? $po_id : null;
 
+// Company-approved, not-yet-used "No Transaction ID" exception for this
+// exact (TP, product_type, po_id) scope — if present, the missing-reference
+// check further down waives instead of rejecting outright. 2026-11-28.
+tpEnsureCourierNoTxnIdRequestTable($db_conn);
+$noTxnIdWaiver = tpCourierNoTxnIdRequestGetActiveApproved($db_conn, $tp_id, $productType, $poIdForInsert);
+$waiveTransactionId = $noTxnIdWaiver !== null;
+
 if ($isUnconvertedHeic) {
     $screenshotName = 'cpay_' . $tp_id . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.heic';
     if (!safe_move_uploaded_file($file['tmp_name'], $uploadDir . $screenshotName)) {
@@ -220,7 +228,7 @@ try {
     $vision = new ClaudeVisionService();
     $visionResult = $vision->analyzeScreenshot($file['tmp_name'], [], $expectedUpi, $expectedPayeeName);
     if ($visionResult['success']) {
-        $classification = classifyCourierVisionResult($visionResult, $remainingAmount, $expectedUpi, $expectedPayeeName);
+        $classification = classifyCourierVisionResult($visionResult, $remainingAmount, $expectedUpi, $expectedPayeeName, $waiveTransactionId);
     }
 } catch (\Throwable $e) {
     // Falls through to OCR fallback.
@@ -239,7 +247,7 @@ if ($classification === null) {
     }
 
     if ($ocrAvailable) {
-        $classification = courierClassifyFromOcr(PaymentScreenshotParser::classify($ocrText), $remainingAmount, $expectedUpi, $expectedPayeeName);
+        $classification = courierClassifyFromOcr(PaymentScreenshotParser::classify($ocrText), $remainingAmount, $expectedUpi, $expectedPayeeName, $waiveTransactionId);
     } else {
         $classification = [
             'status' => 'pending_review',
@@ -273,7 +281,7 @@ function courierTextLooksLikeFailure(string $text): bool {
     return false;
 }
 
-function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null): array {
+function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null, bool $waiveTransactionId = false): array {
     if ($ocrResult['status'] === 'rejected'
         && strpos($ocrResult['reason'] ?? '', "doesn't look like a payment screenshot") !== false) {
         return $ocrResult + ['payment_date' => null];
@@ -356,8 +364,16 @@ function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?strin
     // Same transaction/reference ID requirement as the Claude Vision path
     // (classifyCourierVisionResult) — no ID means outright reject, per
     // confirmed business decision: a screenshot without a visible
-    // transaction ID is not acceptable proof of payment at all.
+    // transaction ID is not acceptable proof of payment at all. Waived when
+    // Company has approved a "No Transaction ID" exception for this exact
+    // TP/order (2026-11-28) — 'used_no_txnid_waiver' tells the caller to
+    // consume that one-time exception now that it's actually been used.
     if (empty($ocrResult['reference'])) {
+        if ($waiveTransactionId) {
+            return ['status' => 'pending_review', 'amount' => $ocrResult['amount'], 'reference' => null, 'payment_date' => null,
+                'reason' => 'No Transaction ID shown — allowed under your approved exception. Awaiting manual confirmation.',
+                'raw_text' => $ocrResult['raw_text'], 'used_no_txnid_waiver' => true];
+        }
         return ['status' => 'rejected', 'amount' => $ocrResult['amount'], 'reference' => null, 'payment_date' => null,
             'reason' => 'This screenshot does not show a transaction ID. Please upload a screenshot that clearly shows the transaction/reference ID.',
             'raw_text' => $ocrResult['raw_text']];
@@ -366,7 +382,17 @@ function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?strin
     // amount) — the pool functions (tpCourierPoolTotal/tpCourierPoolTotalForPo)
     // sum every accepted/pending_review screenshot's amount to track partial
     // payments, so overwriting this with the full total would double-count.
-    return ['status' => 'accepted', 'amount' => $ocrResult['amount'], 'reference' => $ocrResult['reference'], 'payment_date' => null, 'reason' => null, 'raw_text' => $ocrResult['raw_text']];
+    //
+    // No more auto-accept here, even when amount/recipient/reference all
+    // check out — Company or Track must explicitly click Accept before this
+    // counts as a confirmed payment (2026-11-28, user-requested: "automatic
+    // ah accept agurathu venam, pending la irukanum, company accept
+    // pannanum illana track on accept pannuvanga"). Their existing Accept
+    // actions (track/received-action-ajax.php, company/courier-payment-
+    // review-action-ajax.php) already only act on pending_review rows, so
+    // this alone routes every screenshot through that same manual review.
+    return ['status' => 'pending_review', 'amount' => $ocrResult['amount'], 'reference' => $ocrResult['reference'], 'payment_date' => null,
+        'reason' => 'Payment details verified automatically — awaiting final confirmation.', 'raw_text' => $ocrResult['raw_text']];
 }
 
 // Requires the amount to match AND (when a UPI ID is configured) the
@@ -380,7 +406,7 @@ function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?strin
 // recipient (nothing readable to compare at all) downgrades to
 // pending_review, reviewed on the company's Courier Payment column
 // (tp-today-orders.php). Confirmed 2026-09-22.
-function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null): array {
+function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null, bool $waiveTransactionId = false): array {
     $raw = 'Claude vision: amount=' . ($v['amount'] ?? 'null') . ' reference=' . ($v['reference'] ?? 'null')
         . ' payment_date=' . ($v['payment_date'] ?? 'null') . ' confidence=' . $v['confidence']
         . ' looks_like_payment_screenshot=' . ($v['looks_like_payment_screenshot'] ? 'true' : 'false')
@@ -441,6 +467,11 @@ function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $
     // business decision: a screenshot without a visible transaction ID is
     // not acceptable proof of payment at all.
     if (empty($v['reference'])) {
+        if ($waiveTransactionId) {
+            return ['status' => 'pending_review', 'amount' => $v['amount'], 'reference' => null, 'payment_date' => $paymentDate,
+                'reason' => 'No Transaction ID shown — allowed under your approved exception. Awaiting manual confirmation.',
+                'raw_text' => $raw, 'used_no_txnid_waiver' => true];
+        }
         return ['status' => 'rejected', 'amount' => $v['amount'], 'reference' => null, 'payment_date' => $paymentDate,
             'reason' => 'This screenshot does not show a transaction ID. Please upload a screenshot that clearly shows the transaction/reference ID.',
             'raw_text' => $raw];
@@ -449,13 +480,22 @@ function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $
     // amount) — the pool functions (tpCourierPoolTotal/tpCourierPoolTotalForPo)
     // sum every accepted/pending_review screenshot's amount to track partial
     // payments, so overwriting this with the full total would double-count.
-    return ['status' => 'accepted', 'amount' => $v['amount'], 'reference' => $v['reference'], 'payment_date' => $paymentDate, 'reason' => null, 'raw_text' => $raw];
+    //
+    // No more auto-accept here, even when amount/recipient/reference all
+    // check out — same 2026-11-28 user-requested change as the OCR fallback
+    // path above (see its own comment for the full reasoning).
+    return ['status' => 'pending_review', 'amount' => $v['amount'], 'reference' => $v['reference'], 'payment_date' => $paymentDate,
+        'reason' => 'Payment details verified automatically — awaiting final confirmation.', 'raw_text' => $raw];
 }
 
 // A reference already used to fund an accepted advance-payment or PO-excess
 // screenshot can't also fund a courier payment — same cross-purpose dedup
-// posture as advancePaymentSubmissionReferenceIsDuplicate().
-if ($classification['status'] === 'accepted' && $classification['reference']
+// posture as advancePaymentSubmissionReferenceIsDuplicate(). Checked for
+// 'pending_review' too (not just 'accepted') now that a verified screenshot
+// never auto-accepts — a reused reference is grounds for outright rejection
+// regardless of whether this screenshot would otherwise have sailed through
+// or waited for manual review (2026-11-28).
+if (in_array($classification['status'], ['accepted', 'pending_review'], true) && $classification['reference']
     && (poScreenshotReferenceIsDuplicate($db_conn, $classification['reference'])
         || courierPaymentReferenceIsDuplicate($db_conn, $classification['reference']))) {
     $classification['status'] = 'rejected';
@@ -498,6 +538,13 @@ $stmt->bind_param(
 $stmt->execute();
 $id = $db_conn->insert_id;
 $stmt->close();
+
+// Consume the one-time "No Transaction ID" exception now that it actually
+// let this screenshot through without a reference — it can't be reused for
+// the next payment. 2026-11-28.
+if (!empty($classification['used_no_txnid_waiver']) && $noTxnIdWaiver) {
+    tpCourierNoTxnIdRequestMarkApplied($db_conn, (int)$noTxnIdWaiver['id']);
+}
 
 respond([
     'success' => true,
