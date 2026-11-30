@@ -145,6 +145,7 @@ if (!isset($_REQUEST['InvoiceID'])) {
 <?php if (isset($_REQUEST['DeleteSuccess'])): ?><div class="alert alert-danger">Deleted ! one product deleted success.</div><?php endif; ?>
 <?php if (isset($_REQUEST['invoicealready'])): ?><div class="alert alert-danger">Invoice Number already exists!</div><?php endif; ?>
 <?php if (isset($_REQUEST['InvoiceUpdatedSuccess'])): ?><div class="alert alert-success">Invoice Number Updated Success!.</div><?php endif; ?>
+<?php if (isset($_REQUEST['DateUpdated'])): ?><div class="alert alert-success">Invoice date and shop saved.</div><?php endif; ?>
 <?php if (isset($_SESSION['errorMessage'])): ?><div class="alert alert-danger"><?php echo htmlspecialchars($_SESSION['errorMessage']); unset($_SESSION['errorMessage']); ?></div><?php endif; ?>
 
 <div class="page-title-modern">
@@ -538,7 +539,16 @@ function loadShopsByDistrictEdit(districtId) {
 // first creation) — falling back to today keeps this consistent with the
 // brand-new-invoice flow below, which always defaults to today too.
 $editInvoiceDateVal = $result_InvoieDetails['date'] ?: date("Y-m-d");
+// A submitted invoice dated outside the allowed window keeps its date;
+// only drafts are moved into the window.
+require_once __DIR__ . '/include/InvoiceDateWindow.php';
+$keepSavedDate = !tpInvoiceDateAllowed($editInvoiceDateVal)
+    && tpInvoiceIsSubmitted($db_conn, $Invoice_ID, (int)$Login_user_IDvl);
 ?>
+<?php if ($keepSavedDate): ?>
+<input type="hidden" name="date" value="<?php echo htmlspecialchars($editInvoiceDateVal); ?>">
+<input type="text" class="form-control" readonly value="<?php echo date("d-m-Y", strtotime($editInvoiceDateVal)); ?>">
+<?php else: ?>
 <input id="editInvoiceDate" type="date" name="date" value="<?php echo $editInvoiceDateVal; ?>" required class="form-control">
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script>
@@ -547,14 +557,19 @@ $editInvoiceDateVal = $result_InvoieDetails['date'] ?: date("Y-m-d");
 // input instead, which left the date permanently stuck blank whenever a
 // continued draft's date column was empty, since readonly blocks the
 // native picker from ever committing a value into it.
-var editInvoiceMinDate = new Date();
-editInvoiceMinDate.setHours(0, 0, 0, 0);
-editInvoiceMinDate.setDate(editInvoiceMinDate.getDate() - 4);
-flatpickr("#editInvoiceDate", {
+// Never into the previous month: Math.max(1, ...) stops at the 1st.
+var editToday = new Date();
+var editInvoiceMinDate = new Date(editToday.getFullYear(), editToday.getMonth(), Math.max(1, editToday.getDate() - 4));
+var editPicker = flatpickr("#editInvoiceDate", {
     dateFormat: "Y-m-d", altFormat: "d-m-Y", altInput: true,
-    maxDate: "today", minDate: editInvoiceMinDate
+    maxDate: "today", minDate: editInvoiceMinDate,
+    disableMobile: true // the phone's native picker can ignore minDate
 });
+// A draft dated outside this window opens blank (and would save as
+// 01-01-1970), so start it at today instead.
+if (!editPicker.selectedDates.length) { editPicker.setDate("today"); }
 </script>
+<?php endif; ?>
 <style>.flatpickr-alt-input { margin-bottom: 10px; }</style>
 </div>
 </div>
@@ -1108,17 +1123,18 @@ function loadShopsByDistrict(districtId) {
 <input id="bookingDate" type="date" name="date" value="<?php echo date("Y-m-d"); ?>" required class="form-control">
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script>
-// Invoice date can only be today or up to 4 days back — no older
-// backdating allowed. altInput swaps in a flatpickr-controlled text field in
-// place of the native type="date" widget — without it, the browser's own
-// calendar icon still opens its native picker (which ignores minDate/
-// maxDate entirely) alongside flatpickr's, letting any date through.
-var invoiceMinDate = new Date();
-invoiceMinDate.setHours(0, 0, 0, 0);
-invoiceMinDate.setDate(invoiceMinDate.getDate() - 4);
+// Invoice date can only be today or up to 4 days back, and never in the
+// previous month — no older backdating allowed. altInput swaps in a
+// flatpickr-controlled text field in place of the native type="date"
+// widget — without it, the browser's own calendar icon still opens its
+// native picker (which ignores minDate/maxDate entirely) alongside
+// flatpickr's, letting any date through. disableMobile stops the same
+// native picker being used on phones.
+var today = new Date();
+var invoiceMinDate = new Date(today.getFullYear(), today.getMonth(), Math.max(1, today.getDate() - 4));
 var invoiceDateOpts = {
     dateFormat: "Y-m-d", altFormat: "d-m-Y", altInput: true,
-    maxDate: "today", minDate: invoiceMinDate
+    maxDate: "today", minDate: invoiceMinDate, disableMobile: true
 };
 flatpickr("#bookingDate", invoiceDateOpts);
 </script>

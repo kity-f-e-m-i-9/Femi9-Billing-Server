@@ -18,10 +18,25 @@ $qty         = (int)($_POST['qty']    ?? 0);
 $tp_id       = (int)$Login_user_IDvl;
 
 
+require_once("include/InvoiceDateWindow.php");
+if (!tpInvoiceDateOk($db_conn, 'user_invoice', $inv_id, $date, $tp_id)) {
+    $_SESSION['errorMessage'] = tpInvoiceDateError();
+    echo "<script>window.location='shop-invoice-add.php?InvoiceID=".base64_encode($inv_id)."&&invuser=".urlencode($invuser)."&&action=".($_SESSION['ACTIONEDIT']??'')."';</script>";
+    exit;
+}
+$dateChanged = $date !== tpInvoiceSavedDate($db_conn, 'user_invoice', $inv_id);
+
 // Update invoice date/customer
 $s = $db_conn->prepare("UPDATE user_invoice SET to_user_id=?,date=?,inv_year=? WHERE inv_id=? AND from_user_type=? AND from_user_id=?");
 $s->bind_param('sssss' . 'i', $customer_id, $date, $inv_year, $inv_id, $Login_user_TYPEvl, $tp_id);
 $s->execute(); $s->close();
+
+// Lines already on the invoice move with it, so reports by line date agree.
+if ($dateChanged) {
+    $s = $db_conn->prepare("UPDATE user_invoice_items SET date=? WHERE inv_id=? AND from_user_type=? AND from_user_id=?");
+    $s->bind_param('sssi', $date, $inv_id, $Login_user_TYPEvl, $tp_id);
+    $s->execute(); $s->close();
+}
 
 if (isset($_POST['updateHeaderOnly'])) {
     echo "<script>window.location='shop-invoice-add.php?InvoiceID=".base64_encode($inv_id)."&&DateUpdated&&invuser=".urlencode($invuser)."&&action=".($_SESSION['ACTIONEDIT']??'')."';</script>";

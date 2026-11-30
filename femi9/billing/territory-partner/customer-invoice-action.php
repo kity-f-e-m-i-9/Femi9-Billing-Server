@@ -13,6 +13,13 @@ $date        = date("Y-m-d", strtotime($_REQUEST['date'] ?? date("Y-m-d")));
 $inv_year    = date("Y", strtotime($date));
 $tp_id       = (int)$Login_user_IDvl;
 
+require_once("include/InvoiceDateWindow.php");
+if (!tpInvoiceDateOk($db_conn, 'invoice', $inv_id, $date, $tp_id)) {
+    $_SESSION['errorMessage'] = tpInvoiceDateError();
+    echo "<script>window.location='customer-invoice-add.php';</script>";
+    exit;
+}
+
 if (($_REQUEST['invoice_number_accept'] ?? '1') == '0') {
     $_SESSION['errorMessage'] = "Invoice Number already exists!";
     echo "<script>window.location='customer-invoice-add.php?invoicealready';</script>";
