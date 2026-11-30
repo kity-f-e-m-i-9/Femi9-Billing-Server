@@ -346,9 +346,11 @@ $cancelledCount  = count(array_filter($orders, fn($o) => $o['status'] === 'cance
                                 <div class="page-description">
                                     <h1 style="margin:0;">My Purchase Orders</h1>
                                 </div>
+                                <?php require_once __DIR__ . '/include/PurchaseOrderBlock.php'; if (!tpPurchaseOrderBlocked()): ?>
                                 <a href="add-purchase-order.php" class="btn-new-order">
                                     <i class="material-icons" style="font-size:17px;">add</i> New Purchase Order
                                 </a>
+                                <?php endif; ?>
                             </div>
                         </div>
                         <br/>

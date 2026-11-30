@@ -1,6 +1,7 @@
 <?php
 /**
- * Temporary switch to close Purchase Order to Territory Partners.
+ * Temporary switch to stop Territory Partners MAKING new Purchase Orders.
+ * Their existing orders (My Purchase Orders, courier payment, delete) stay open.
  *
  * Off unless shared/.env has TP_BLOCK_PURCHASE_ORDER=1 — .env is never
  * deployed, so this only affects the machine whose .env turns it on. To
@@ -13,13 +14,13 @@ function tpPurchaseOrderBlocked(): bool
 }
 
 /**
- * Stops the request if it targets a Purchase Order page or endpoint while
+ * Stops the request if it is a step of making a new Purchase Order while
  * the switch is on. Called from checksession.php, after the login checks.
  */
 function tpEnforcePurchaseOrderBlock(): void
 {
-    $pages     = ['add-purchase-order.php', 'manage-purchase-orders.php', 'pay-courier-payment.php'];
-    $endpoints = ['purchase-order-action.php', 'delete-purchase-order.php', 'stash-po-draft.php',
+    $pages     = ['add-purchase-order.php'];
+    $endpoints = ['purchase-order-action.php', 'stash-po-draft.php',
                   'upload-po-screenshot.php', 'remove-po-screenshot.php'];
 
     $script = basename($_SERVER['SCRIPT_NAME'] ?? '');
@@ -28,7 +29,7 @@ function tpEnforcePurchaseOrderBlock(): void
         return;
     }
 
-    $message = 'Purchase Order is temporarily unavailable. Please try again later.';
+    $message = 'Making new Purchase Orders is temporarily unavailable. Please try again later.';
     http_response_code(403);
 
     if (!$isPage) {
@@ -43,6 +44,6 @@ function tpEnforcePurchaseOrderBlock(): void
        . '<title>Purchase Order unavailable</title></head>'
        . '<body style="font-family:system-ui,sans-serif;text-align:center;padding:60px 20px;">'
        . '<h2>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</h2>'
-       . '<p><a href="dashboard.php">Back to Dashboard</a></p></body></html>';
+       . '<p><a href="manage-purchase-orders.php">My Purchase Orders</a> &nbsp;|&nbsp; <a href="dashboard.php">Dashboard</a></p></body></html>';
     exit;
 }
