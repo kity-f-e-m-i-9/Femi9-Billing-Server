@@ -50,12 +50,14 @@ function tpStaffFeedbackQuestions(string $targetType): array {
             "Overall, how satisfied are you with your SalesBDM's support this month?",
         ];
     }
+    // DM questions (TP 5-mark DM KPI), wording supplied 2026-11-30. Ratings
+    // submitted earlier that day were given against the previous wording.
     return [
-        "How would you rate your DM's support in resolving your issues?",
-        "How satisfied are you with the stock/product availability support from your DM?",
-        "How would you rate your DM's communication and guidance?",
-        "How fair and transparent is your DM in assigning Firkas/territories?",
-        "Overall, how satisfied are you with your DM's support this month?",
+        "Professional Coordination & Communication: Maintains proper coordination with the TP, professional communication, respectful behaviour, and a positive working relationship.",
+        "New Business Onboarding: Actively identifies and works towards onboarding new shops, customers and business opportunities within the assigned district.",
+        "In-store Branding & Merchandising Development: Takes initiatives to improve in-store branding, product display, merchandising standards and brand visibility across the district.",
+        "Promotional Activities & Brand Visibility: Plans, coordinates and maintains promotional activities to improve product awareness, market reach and brand visibility.",
+        "Business Development Initiatives & Guidance: Contributes new business ideas, provides guidance and training, identifies growth opportunities and actively works towards the overall development of the district's business.",
     ];
 }
 
