@@ -44,7 +44,12 @@ $agreementNeedsResign = agreement_needs_resign(get_or_create_tp_agreement($db_co
 // feedback about our work").
 $tpFeedbackPending = [];
 try {
-    if ((int)date('j') === (int)date('t')) {
+    // Never shown while this TP session is a bridged "Login as TP" view
+    // (company admin or a SalesBDM using the shared company/ TP pages) —
+    // otherwise whoever is bridged in could submit this score themselves,
+    // including a SalesBDM rating their own performance. 2026-11-30,
+    // user-requested.
+    if (empty($_SESSION['LOGGED_IN_VIA_COMPANY']) && (int)date('j') === (int)date('t')) {
         require_once(__DIR__ . '/../shared/TpStaffFeedback.php');
         $__tpId = (int)$Login_user_IDvl;
         $__ym = date('Y-m');

@@ -11,6 +11,15 @@ require_once(__DIR__ . '/../shared/TpStaffFeedback.php');
 // target_type/target_id alone) before saving, same pattern as every other
 // TP-side action this session. 2026-11-24, user-requested.
 
+// Blocked while this is a bridged "Login as TP" session (company admin or
+// a SalesBDM reusing the shared company/ TP pages) — a bridged viewer must
+// never be able to submit this score themselves. Mirrors the dashboard.php
+// popup gate above it.
+if (!empty($_SESSION['LOGGED_IN_VIA_COMPANY'])) {
+    header('Location: dashboard.php');
+    exit;
+}
+
 $tp_id = (int)$Login_user_IDvl;
 $targetType = $_POST['target_type'] ?? '';
 $targetId = (int)($_POST['target_id'] ?? 0);
