@@ -506,7 +506,7 @@ function courierPaymentReferenceIsDuplicate($db_conn, string $referenceNumber): 
     $referenceNumber = trim($referenceNumber);
     if ($referenceNumber === '') return false;
     $stmt = $db_conn->prepare(
-        "SELECT COUNT(*) AS cnt FROM tp_courier_payments WHERE status = 'accepted' AND UPPER(TRIM(reference_number)) = UPPER(TRIM(?))"
+        "SELECT COUNT(*) AS cnt FROM tp_courier_payments WHERE status IN ('accepted', 'pending_review') AND UPPER(TRIM(reference_number)) = UPPER(TRIM(?))"
     );
     $stmt->bind_param('s', $referenceNumber);
     $stmt->execute();
