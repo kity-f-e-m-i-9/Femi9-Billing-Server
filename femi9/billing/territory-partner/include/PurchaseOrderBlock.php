@@ -3,13 +3,19 @@
  * Temporary switch to stop Territory Partners MAKING new Purchase Orders.
  * Their existing orders (My Purchase Orders, courier payment, delete) stay open.
  *
- * Off unless shared/.env has TP_BLOCK_PURCHASE_ORDER=1 — .env is never
- * deployed, so this only affects the machine whose .env turns it on. To
- * re-open, remove that line (or set it to 0).
+ * CLOSED by default since 30-11-2026. To re-open everywhere, set
+ * TP_PURCHASE_ORDER_CLOSED to false and deploy. A TP_BLOCK_PURCHASE_ORDER
+ * line in shared/.env (never deployed) overrides it on that one machine:
+ * 1 closes, 0 opens.
  */
+const TP_PURCHASE_ORDER_CLOSED = true;
+
 function tpPurchaseOrderBlocked(): bool
 {
     $value = $_ENV['TP_BLOCK_PURCHASE_ORDER'] ?? getenv('TP_BLOCK_PURCHASE_ORDER');
+    if ($value === false) {
+        return TP_PURCHASE_ORDER_CLOSED;
+    }
     return in_array(strtolower(trim((string) $value)), ['1', 'true', 'on', 'yes'], true);
 }
 
