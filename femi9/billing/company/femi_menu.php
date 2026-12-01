@@ -453,6 +453,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
 							<li><a href="courier-payment-settings">Courier Payment QR</a></li>
 							<li><a href="manage-courier-payments">Courier Payments</a></li>
 							<li><a href="courier-amount-requests">Courier Amount Requests</a></li>
+							<li><a href="courier-no-txnid-requests">No Transaction ID Requests</a></li>
                         </ul>
                     </li>
 					<li>
@@ -1017,6 +1018,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
 							<li><a href="courier-payment-settings">Courier Payment QR</a></li>
 							<li><a href="manage-courier-payments">Courier Payments</a></li>
 							<li><a href="courier-amount-requests">Courier Amount Requests</a></li>
+							<li><a href="courier-no-txnid-requests">No Transaction ID Requests</a></li>
                         </ul>
                     </li>
 					<li>

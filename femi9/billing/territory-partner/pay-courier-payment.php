@@ -4,6 +4,7 @@ include("config.php");
 require_once __DIR__ . '/../shared/TpProductType.php';
 require_once __DIR__ . '/../shared/TpCourierPayment.php';
 require_once __DIR__ . '/../shared/TpCourierAmountRequest.php';
+require_once __DIR__ . '/../shared/TpCourierNoTxnIdRequest.php';
 error_reporting(0);
 
 date_default_timezone_set("Asia/Kolkata");
@@ -13,6 +14,7 @@ $productType = tpResolveProductType($_GET['type'] ?? null);
 
 tpEnsureCourierPaymentTables($db_conn);
 tpEnsureCourierAmountRequestTable($db_conn);
+tpEnsureCourierNoTxnIdRequestTable($db_conn);
 
 // Two entry points into this page:
 //   1. Pre-submission (?type=) — the TP's in-progress cart, stashed via
@@ -85,6 +87,14 @@ if ($po_id === 0) {
         $requiredAmount = (float)$amountRequest['approved_amount'];
     }
 }
+
+// "No Transaction ID" exception — drives the Payment Screenshot card's
+// request button/status below. Scoped to this exact (product_type, po_id)
+// pair, same identity as the courier payment pool itself.
+$noTxnIdPoScope = $po_id > 0 ? $po_id : null;
+$noTxnIdRequest = tpCourierNoTxnIdRequestGetLatest($db_conn, $tp_id, $productType, $noTxnIdPoScope);
+$noTxnIdPending = $noTxnIdRequest && $noTxnIdRequest['status'] === 'pending';
+$noTxnIdApprovedUnused = $noTxnIdRequest && $noTxnIdRequest['status'] === 'approved' && $noTxnIdRequest['applied_at'] === null;
 
 $courierRates = tpCourierGetRateSettings($db_conn);
 $acceptedPool = $po_id > 0 ? tpCourierPoolTotalForPo($db_conn, $po_id) : tpCourierPoolTotal($db_conn, $tp_id, $productType);
@@ -273,14 +283,8 @@ $poolStmt->close();
 
                         <?php if ($isPaid): ?>
                         <div class="cpay-card" style="background:#ecfdf5;border-color:#a7f3d0;">
-                            <div style="color:#065f46;font-weight:700;font-size:14px;"><i class="material-icons-outlined" style="vertical-align:middle;font-size:18px;">check_circle</i> Courier payment received — taking you back to the purchase order…</div>
+                            <div style="color:#065f46;font-weight:700;font-size:14px;"><i class="material-icons-outlined" style="vertical-align:middle;font-size:18px;">check_circle</i> Courier payment received.</div>
                         </div>
-                        <script>
-                        // No manual "Back to Purchase Order" click needed once paid —
-                        // return automatically so the TP doesn't have to notice and tap
-                        // a button themselves (per explicit request, 2026-09-05).
-                        setTimeout(function () { window.location.href = <?=json_encode($backUrl)?>; }, 1200);
-                        </script>
                         <?php else: ?>
                         <div class="cpay-card">
                             <div class="cpay-title"><i class="material-icons-outlined">qr_code_2</i>Scan &amp; Pay</div>
@@ -352,6 +356,27 @@ $poolStmt->close();
                                 <small class="text-muted d-block mt-1">Max file size: 10 MB.</small>
                                 <div id="cpayUploadStatus" class="mt-1" style="font-size:12.5px;"></div>
                             </div>
+
+                            <!-- "No Transaction ID" exception — a screenshot with no
+                                 readable transaction ID is normally rejected outright;
+                                 this lets a TP with a genuinely ID-less payment (e.g.
+                                 cash/offline) ask Company for a one-time waiver.
+                                 2026-11-28, user-requested. -->
+                            <div style="margin-top:10px;border-top:1px dashed #e5e7eb;padding-top:10px;">
+                                <?php if ($noTxnIdPending): ?>
+                                <div style="color:#92400e;font-size:12px;">Waiting for Company to review your "no Transaction ID" request<?php if ($noTxnIdRequest['note']): ?> — "<?=htmlspecialchars($noTxnIdRequest['note'])?>"<?php endif; ?>.</div>
+                                <?php elseif ($noTxnIdApprovedUnused): ?>
+                                <div style="color:#065f46;font-size:12px;font-weight:600;">&#10003; Approved — you can upload your screenshot above even without a Transaction ID.</div>
+                                <?php else: ?>
+                                <button type="button" class="btn btn-outline-primary btn-sm"
+        onclick="document.getElementById('cpayNoTxnIdModal').style.display='flex';">
+                                    Don't have a Transaction ID?
+                                </button>
+                                <?php if ($noTxnIdRequest && $noTxnIdRequest['status'] === 'rejected' && $noTxnIdRequest['rejection_reason']): ?>
+                                <div style="color:#991b1b;font-size:11.5px;margin-top:4px;">Your last request was rejected: <?=htmlspecialchars($noTxnIdRequest['rejection_reason'])?></div>
+                                <?php endif; ?>
+                                <?php endif; ?>
+                            </div>
                             <?php endif; ?>
                         </div>
 
@@ -392,6 +417,21 @@ $poolStmt->close();
     </div>
     <?php endif; ?>
 
+    <?php if (!$isPaid && !$noTxnIdPending && !$noTxnIdApprovedUnused): ?>
+    <div id="cpayNoTxnIdModal" style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:1050;align-items:center;justify-content:center;padding:16px;">
+        <div style="background:#fff;border-radius:14px;padding:22px;max-width:400px;width:100%;">
+            <div style="font-weight:700;font-size:15px;color:#1f2937;margin-bottom:6px;">Request "No Transaction ID" Exception</div>
+            <div style="font-size:12.5px;color:#6b7280;margin-bottom:12px;">This asks Company to let your next screenshot through without a visible Transaction ID (e.g. a cash/offline payment). Tell them why.</div>
+            <textarea id="cpayNoTxnIdNote" class="form-control" rows="3" placeholder="e.g. paid cash to the courier agent directly" style="font-size:13px;"></textarea>
+            <div id="cpayNoTxnIdStatus" style="font-size:12.5px;margin-top:8px;"></div>
+            <div style="display:flex;gap:10px;margin-top:14px;">
+                <button type="button" class="btn btn-light" style="flex:1;" onclick="document.getElementById('cpayNoTxnIdModal').style.display='none';">Cancel</button>
+                <button type="button" class="btn btn-primary" id="cpayNoTxnIdSubmitBtn" style="flex:1;" onclick="submitCourierNoTxnIdRequest();">Send Request</button>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
     <script src="../../assets/plugins/bootstrap/js/popper.min.js"></script>
     <script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
@@ -424,6 +464,23 @@ $poolStmt->close();
                 }
             })
             .catch(function() { setTimeout(pollCourierAmountRequest, 10000); });
+    })();
+    <?php endif; ?>
+
+    <?php if ($noTxnIdPending): ?>
+    // Same polling pattern as the Change-Amount request above, for the "No
+    // Transaction ID" exception. 2026-11-28.
+    (function pollCourierNoTxnIdRequest() {
+        fetch('check-courier-no-txnid-request-status.php?product_type=<?=urlencode($productType)?>&po_id=<?=(int)$po_id?>')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.status !== 'pending') {
+                    window.location.reload();
+                } else {
+                    setTimeout(pollCourierNoTxnIdRequest, 10000);
+                }
+            })
+            .catch(function() { setTimeout(pollCourierNoTxnIdRequest, 10000); });
     })();
     <?php endif; ?>
 
@@ -523,6 +580,37 @@ $poolStmt->close();
                 + '&total_boxes=' + encodeURIComponent(<?=json_encode($totalBoxes)?>)
                 + '&total_covers=' + encodeURIComponent(<?=json_encode($totalCovers)?>)
                 + '&calculated_amount=' + encodeURIComponent(<?=json_encode($requiredAmount)?>)
+                + '&note=' + encodeURIComponent(note)
+        })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                btn.disabled = false;
+                if (!data.success) {
+                    statusEl.textContent = data.message || 'Could not send request.';
+                    statusEl.style.color = '#991b1b';
+                    return;
+                }
+                window.location.reload();
+            })
+            .catch(function() {
+                btn.disabled = false;
+                statusEl.textContent = 'Could not reach the server — please try again.';
+                statusEl.style.color = '#991b1b';
+            });
+    }
+
+    function submitCourierNoTxnIdRequest() {
+        var note = document.getElementById('cpayNoTxnIdNote').value.trim();
+        var statusEl = document.getElementById('cpayNoTxnIdStatus');
+        var btn = document.getElementById('cpayNoTxnIdSubmitBtn');
+        btn.disabled = true;
+        statusEl.textContent = 'Sending…';
+        statusEl.style.color = '#6b7280';
+
+        fetch('request-courier-no-txnid-action.php', {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'product_type=' + encodeURIComponent(<?=json_encode($productType)?>)
+                + '&po_id=' + encodeURIComponent(<?=(int)$po_id?>)
                 + '&note=' + encodeURIComponent(note)
         })
             .then(function(r) { return r.json(); })
