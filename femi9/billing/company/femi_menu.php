@@ -356,6 +356,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
                         <ul class="sub-menu">
 							<li><a href="add-channel-partner">Add Channel Partner</a></li>
 							<li><a href="manage-channel-partner">Manage Channel Partner</a></li>
+							<li><a href="ms_prorders">DM Shop Invoices</a></li>
 							<li><a href="manage-agreements">Manage Agreements (CP)</a></li>
 							<li><a href="cp-stock">CP Stock</a></li>
 							<li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li>
@@ -740,8 +741,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
                                     <li><a href="ms-location-assignment-report">Location Assignment Report</a></li>
                                 </ul>
                             </li>
-							<?php // "No Orders Report" hidden from menu, 2026-11-12 (user request) -- still reachable by direct URL (used by the Sales BDM bridge + ms-order-invoice-add.php's redirects, so not hard-blocked), file kept on disk. "Product Orders Report" restored below as "DM Shop Invoices" (2026-11-13) -- it's the entry point for Invoice-ing a DM's CP/Company-assigned Get Order (ms-order-invoice-add.php). ?>
-							<li><a href="ms_prorders">DM Shop Invoices</a></li>
+							<?php // "No Orders Report" hidden from menu, 2026-11-12 (user request) -- still reachable by direct URL (used by the Sales BDM bridge + ms-order-invoice-add.php's redirects, so not hard-blocked), file kept on disk. "DM Shop Invoices" moved into the Channel Partner submenu (2026-12-01, user request). ?>
 							<li><a href="ms-shop-coverage-report">New Shop Coverage</a></li>
 							<li><a href="sm-asm-tp-monthly-sales-export">District TP Monthly Sales</a></li>
 							<li><a href="ms_expenses">Expenses Report</a></li>
@@ -888,6 +888,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
 							<li><a href="add-channel-partner">Add Channel Partner</a></li>
 							<?php }?>
 							<li><a href="manage-channel-partner">Manage Channel Partner</a></li>
+							<li><a href="ms_prorders">DM Shop Invoices</a></li>
 							<li><a href="manage-agreements">Manage Agreements (CP)</a></li>
 							<li><a href="cp-stock">CP Stock</a></li>
 							<li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li>
@@ -1263,8 +1264,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
                                     <li><a href="ms-location-assignment-report">Location Assignment Report</a></li>
                                 </ul>
                             </li>
-							<?php // "No Orders Report" hidden from menu, 2026-11-12 (user request). "Product Orders Report" restored below as "DM Shop Invoices" (2026-11-13). ?>
-							<li><a href="ms_prorders">DM Shop Invoices</a></li>
+							<?php // "No Orders Report" hidden from menu, 2026-11-12 (user request). "DM Shop Invoices" moved into the Channel Partner submenu (2026-12-01, user request). ?>
 							<li><a href="ms-shop-coverage-report">New Shop Coverage</a></li>
 							<li><a href="sm-asm-tp-monthly-sales-export">District TP Monthly Sales</a></li>
 							<li><a href="manage-daily-assign-district-tps">Daily Assign District TPs</a></li>
