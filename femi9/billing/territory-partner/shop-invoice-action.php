@@ -28,6 +28,13 @@ $date        = date("Y-m-d", strtotime($_REQUEST['date'] ?? date("Y-m-d")));
 $inv_year    = date("Y", strtotime($date));
 $tp_id       = (int)$Login_user_IDvl;
 
+require_once("include/InvoiceDateWindow.php");
+if (!tpInvoiceDateOk($db_conn, 'user_invoice', $inv_id, $date, $tp_id)) {
+    $_SESSION['errorMessage'] = tpInvoiceDateError();
+    echo "<script>window.location='shop-invoice-add.php?invuser=".urlencode($invuser)."';</script>";
+    exit;
+}
+
 // The District the TP picked on the Invoice - Shop form itself, not the
 // shop's own stored district_id (which is often stale — confirmed
 // 2026-11-21 that 133 of 195 active TPs have shops whose district_id no

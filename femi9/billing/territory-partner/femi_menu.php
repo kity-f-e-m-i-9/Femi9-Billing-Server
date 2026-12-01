@@ -28,7 +28,9 @@ $_tp_can_invoice = $_menu_tp_row && (int)$_menu_tp_row['stock_initialized'] === 
         <li>
             <a href="#"><i class="material-icons-two-tone">shopping_cart</i>Product Order<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
             <ul class="sub-menu">
+                <?php require_once __DIR__ . '/include/PurchaseOrderBlock.php'; if (!tpPurchaseOrderBlocked()): ?>
                 <li><a href="add-purchase-order.php">Purchase Order</a></li>
+                <?php endif; ?>
                 <li><a href="manage-purchase-orders.php">My Purchase Orders</a></li>
                 <li><a href="my-emergency-requests.php">My Emergency Requests</a></li>
                 <li><a href="add-advance-payment.php">Advance Payment</a></li>

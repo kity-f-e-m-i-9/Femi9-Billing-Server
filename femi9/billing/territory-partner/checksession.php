@@ -111,6 +111,10 @@ if (!in_array($__currentPage, ['agreement.php', 'agreement-action.php', 'change-
     }
 }
 
+// Temporary Purchase Order block (switch lives in shared/.env).
+require_once __DIR__ . '/include/PurchaseOrderBlock.php';
+tpEnforcePurchaseOrderBlock();
+
 // "Daily Work Start" — used to be a hard gate here (2026-11-12): once a DM
 // sent a work-start request for one of today's Firkas this TP covers
 // (marketing/daily-work-start.php), this TP could not use ANY other page of

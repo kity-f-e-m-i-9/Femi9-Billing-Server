@@ -4,7 +4,7 @@ include("config.php");
 error_reporting(0);
 date_default_timezone_set("Asia/Kolkata");
 
-if (!isset($_REQUEST['addInvoice2'])) { header("Location: customer-invoice-add.php"); exit; }
+if (!isset($_REQUEST['addInvoice2']) && !isset($_REQUEST['updateHeaderOnly'])) { header("Location: customer-invoice-add.php"); exit; }
 
 $inv_id      = $_REQUEST['inv_id']      ?? '';
 $customer_id = $_REQUEST['customer_id'] ?? '';
@@ -22,10 +22,30 @@ $gst_type   = $invRow['gst_type']     ?? 'inner';
 $buyer_gsttype = $invRow['buyer_gsttype'] ?? 'unregister';
 
 
+require_once("include/InvoiceDateWindow.php");
+if (!tpInvoiceDateOk($db_conn, 'invoice', $inv_id, $date, $tp_id)) {
+    $_SESSION['errorMessage'] = tpInvoiceDateError();
+    echo "<script>window.location='customer-invoice-add.php?InvoiceID=" . base64_encode($inv_id) . "&&action=" . ($_SESSION['ACTIONEDIT'] ?? '') . "';</script>";
+    exit;
+}
+$dateChanged = $date !== tpInvoiceSavedDate($db_conn, 'invoice', $inv_id);
+
 // Update invoice date/customer
 $s = $db_conn->prepare("UPDATE invoice SET customer_id=?,date=?,inv_year=? WHERE inv_id=? AND user_type=? AND user_id=?");
 $s->bind_param('sssss' . 'i', $customer_id, $date, $inv_year, $inv_id, $Login_user_TYPEvl, $tp_id);
 $s->execute(); $s->close();
+
+// Lines already on the invoice move with it, so reports by line date agree.
+if ($dateChanged) {
+    $s = $db_conn->prepare("UPDATE invoice_items SET date=? WHERE inv_id=? AND user_type=? AND user_id=?");
+    $s->bind_param('sssi', $date, $inv_id, $Login_user_TYPEvl, $tp_id);
+    $s->execute(); $s->close();
+}
+
+if (isset($_POST['updateHeaderOnly'])) {
+    echo "<script>window.location='customer-invoice-add.php?InvoiceID=" . base64_encode($inv_id) . "&&DateUpdated&&action=" . ($_SESSION['ACTIONEDIT'] ?? '') . "';</script>";
+    exit;
+}
 
 $pr_id  = (int)($_REQUEST['pr_id']  ?? 0);
 $amount = (float)($_REQUEST['amount'] ?? 0);

@@ -39,3 +39,10 @@ RedirectMatch 403 ^/n8n-api/.*\.bak$
 <If "%{REQUEST_URI} =~ m#/(user_icon|cf_user_icon|outlet_icon|shop_icon|demo_photo|tp_photo|cp_photo|bussiness_logo|po_screenshots|company_signature|advance_payment_screenshots|kyc_documents|expense_uploads|district_note_photos|courier_payment_screenshots|payment_screenshots|screenshot|offers_img|bill_copy_photos|ot_sale_import_uploads|uploads?)/.*\.(php[0-9]?|phtml|phar|pht|shtml)(\.|$)#i">
     Require all denied
 </If>
+
+# php -- BEGIN cPanel-generated handler, do not edit
+# Set the “ea-php82” package as the default “PHP” programming language.
+<IfModule mime_module>
+  AddHandler application/x-httpd-ea-php82 .php .php8 .phtml
+</IfModule>
+# php -- END cPanel-generated handler, do not edit

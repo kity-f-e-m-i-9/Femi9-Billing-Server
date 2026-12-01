@@ -20,6 +20,18 @@ $total_amount   = round($SubTotal - $discount + $courier);
 $tp_id          = (int)$Login_user_IDvl;
 $created_by     = $_SESSION['LOGIN_USER'] ?? 'system';
 
+// A draft can only be submitted with a date inside the allowed window; an
+// already-submitted invoice may keep the date it has.
+require_once 'include/InvoiceDateWindow.php';
+$check_date = !empty($_REQUEST['update_invoice_date'])
+    ? date("Y-m-d", strtotime($_REQUEST['update_invoice_date']))
+    : tpInvoiceSavedDate($db_conn, 'user_invoice', $invoice_id);
+if (!tpInvoiceDateOk($db_conn, 'user_invoice', $invoice_id, $check_date, $tp_id)) {
+    $_SESSION['errorMessage'] = tpInvoiceDateError();
+    header("Location: shop-invoice-add.php?InvoiceID=" . base64_encode($invoice_id) . "&invuser=shop&action=" . urlencode($_SESSION['ACTIONEDIT'] ?? ''));
+    exit;
+}
+
 $db_conn->begin_transaction();
 try {
 
