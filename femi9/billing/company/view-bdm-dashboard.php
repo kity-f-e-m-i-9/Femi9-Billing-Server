@@ -33,6 +33,18 @@ setcookie('femi9_company_bdm_view', $token, [
     'samesite' => 'Lax',
 ]);
 
+// target=kpi (from salesbdm-kpi-report.php's "View Breakdown" link) sends
+// the bridge to the KPI page instead of the normal dashboard — same bridge
+// cookie/token, just a different allowlisted destination.
+if (($_GET['target'] ?? '') === 'kpi') {
+    $_fwdKpi = [];
+    foreach (['from_date', 'to_date'] as $_k) {
+        if (isset($_GET[$_k]) && $_GET[$_k] !== '') { $_fwdKpi[$_k] = $_GET[$_k]; }
+    }
+    header('Location: ../salesbdm/salesbdm-kpi.php' . ($_fwdKpi ? ('?' . http_build_query($_fwdKpi)) : ''));
+    exit;
+}
+
 // Forward the district + date-range filter straight through to the real
 // dashboard — lets MIS Report's "Sales BDM" tab (district + from/to +
 // Search) land on the exact filtered view it asked for instead of the

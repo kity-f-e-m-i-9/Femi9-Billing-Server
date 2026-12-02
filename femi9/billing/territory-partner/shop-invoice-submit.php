@@ -1,7 +1,6 @@
 <?php
 include("checksession.php");
 include("config.php");
-require_once 'include/invoice-reward-integration.php';
 error_reporting(0);
 date_default_timezone_set("Asia/Kolkata");
 
@@ -159,14 +158,6 @@ try {
     $existingReceipt = $s->get_result()->fetch_assoc();
     $s->close();
 
-    // Whether this invoice was ever actually submitted before THIS call — the
-    // real signal for "first submission" vs "re-editing an already-submitted
-    // invoice". NOT the same as $_SESSION['ACTIONEDIT'] !== 'edit': a field
-    // order (order-to-invoice.php) always redirects into shop-invoice-add.php
-    // with action=edit even on its very first submission, so that flag alone
-    // wrongly looked like a re-edit and skipped the reward below.
-    $isFirstSubmission = !$existingReceipt;
-
     if ($existingReceipt) {
         $new_received   = (float)$existingReceipt['received'] + $receivedamount;
         $new_receivable = round($total_amount - $new_received);
@@ -205,23 +196,6 @@ try {
     $_SESSION['errorMessage'] = "An error occurred while submitting the invoice. Please try again.";
     header("Location: shop-manage-invoice.php?submiterror");
     exit;
-}
-
-if ($isFirstSubmission) {
-    $invoice_number = $inv['inv_number'] ?? '';
-    $rewardResult = checkAndAwardDailyReward(
-        $db_conn,
-        $Login_user_TYPEvl,
-        $Login_user_IDvl,
-        $invoice_id,
-        $invoice_number
-    );
-    if (isset($rewardResult['success']) && $rewardResult['success']) {
-        $_SESSION['reward_notification'] = $rewardResult;
-    }
-    if (!$rewardResult['success'] && !isset($rewardResult['already_rewarded'])) {
-        error_log("Daily Reward Error: " . ($rewardResult['message'] ?? 'Unknown error'));
-    }
 }
 
 unset($_SESSION['ACTIONEDIT']);

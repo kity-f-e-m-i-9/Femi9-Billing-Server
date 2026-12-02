@@ -218,20 +218,6 @@ $formattedLegacySales = $legacyPoints ? inr_format($legacyPoints['sales'], 2) : 
                             </div>
                         </div>
                     </div>
-                    <?php if ($legacyPoints): ?>
-                    <div class="row" style="margin-top:20px;">
-                        <div class="col-md-4">
-                            <div class="breakdown-card" style="border:2px solid #fde68a;">
-                                <h6 style="color:#111827;font-weight:600;margin-bottom:10px;">
-                                    <i class="material-icons" style="vertical-align:middle;color:#b45309;">history</i>
-                                    Your <?php echo htmlspecialchars($legacyPoints['role_label'], ENT_QUOTES, 'UTF-8'); ?> Points
-                                </h6>
-                                <div style="font-size:28px;font-weight:700;color:#b45309;"><?php echo $formattedLegacySales; ?></div>
-                                <div style="font-size:12px;color:#9ca3af;margin-top:6px;">Sales points earned as <?php echo htmlspecialchars($legacyPoints['role_label'], ENT_QUOTES, 'UTF-8'); ?> in Jun 2026 (before TP)</div>
-                            </div>
-                        </div>
-                    </div>
-                    <?php endif; ?>
                     <div class="row" style="margin-top:20px;">
                         <div class="col">
                             <div class="card">

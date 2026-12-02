@@ -302,11 +302,17 @@ if ($currentTeamLevelId) {
 
 <label class="form-label">Assign Location</label>
 <div id="lpZoneFill" style="display:none;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:12px;">
-    <label class="form-label" style="font-size:12.5px;font-weight:700;color:#475569;margin-bottom:6px;">Fill from Zone</label>
-    <select class="form-control" id="lpZoneSelect" style="background-color:#fff !important;-webkit-box-shadow:0 0 0 1000px #fff inset;">
-        <option value="">-- select a zone --</option>
-    </select>
-    <small class="text-muted d-block mt-2" id="lpZoneFillStatus">Picking a zone replaces the selection below with every district in that zone — pick a different zone to start over from it instead.</small>
+    <label class="form-label" style="font-size:12.5px;font-weight:700;color:#475569;margin-bottom:6px;">Fill from Zone (pick one or more)</label>
+    <div class="lp-wrapper" id="zonePickerWrapper">
+        <div class="lp-control" id="zonePickerControl">
+            <div class="lp-value" id="zpValue"><span class="lp-placeholder">-- select zone(s) --</span></div>
+            <div class="lp-arrow"><i class="material-icons" style="font-size:18px;color:#999;">arrow_drop_down</i></div>
+        </div>
+        <div class="lp-panel" id="zonePanel" style="display:none;">
+            <div class="lp-body" id="zpBody"><div class="lp-loading">Loading&hellip;</div></div>
+        </div>
+    </div>
+    <small class="text-muted d-block mt-2" id="lpZoneFillStatus">Picking one or more zones replaces the selection below with every district across them — change the selection to start over.</small>
 </div>
 <div id="lpLayerToggle" style="display:none;margin-bottom:8px;">
     <div class="btn-group btn-group-sm" role="group">
@@ -611,60 +617,136 @@ if ($currentTeamLevelId) {
         // above (re-fetched by loadNodes() every time team level/manager
         // changes) — a DM under a given ASM should only see that ASM's own
         // zone(s), not every zone in the company, same as the district list.
+        // ---- Zone picker: searchable, checkbox-style multi-select, same
+        // lp-wrapper/lp-control/lp-panel/lp-row CSS the District picker and
+        // Team Level/Manager single-selects already use, just with toggle
+        // (not replace-on-click) selection + chips, matching the District
+        // picker's own UI exactly. Rebuilt 2026-12-02 from a plain native
+        // <select multiple> per user request ("district select pannurom la
+        // athula vara mathiri features vechu kudu zone ku").
+        var zoneList = [];
+        var zoneSelectedIds = [];
+        var zpOpen = false;
+
+        function renderZoneChips() {
+            var $value = $('#zpValue').empty();
+            if (!zoneSelectedIds.length) {
+                $value.append($('<span class="lp-placeholder">').text('-- select zone(s) --'));
+                return;
+            }
+            $.each(zoneSelectedIds, function (_, id) {
+                var z = zoneList.find(function (n) { return n.id == id; });
+                if (!z) return;
+                var $chip = $('<span class="lp-chip">');
+                $chip.append($('<span>').text(z.name));
+                var $remove = $('<span class="lp-chip-remove">').html('&times;');
+                $remove.on('click', function (e) { e.stopPropagation(); toggleZone(z); });
+                $chip.append($remove);
+                $value.append($chip);
+            });
+        }
+
+        function renderZoneRows() {
+            var $body = $('#zpBody').empty();
+            if (!zoneList.length) {
+                $body.html('<div class="lp-empty">No zones available.</div>');
+                return;
+            }
+            $.each(zoneList, function (_, z) {
+                var isSel = zoneSelectedIds.indexOf(z.id) >= 0;
+                var $row = $('<div class="lp-row lp-row-selectable' + (isSel ? ' lp-row-selected' : '') + '"></div>');
+                if (isSel) { $row.append('<i class="material-icons lp-check" style="font-size:16px;">check</i>'); }
+                $row.append($('<span>').text(z.name));
+                $row.on('click', function () { toggleZone(z); });
+                $body.append($row);
+            });
+        }
+
+        function toggleZone(z) {
+            var idx = zoneSelectedIds.indexOf(z.id);
+            if (idx >= 0) { zoneSelectedIds.splice(idx, 1); } else { zoneSelectedIds.push(z.id); }
+            renderZoneChips();
+            renderZoneRows();
+            if (zoneSelectedIds.length) {
+                var names = zoneSelectedIds.map(function (id) {
+                    var n = zoneList.find(function (z2) { return z2.id == id; });
+                    return n ? n.name : '';
+                });
+                applyZoneFill(zoneSelectedIds, names, false);
+            }
+        }
+
+        function openZonePanel() {
+            zpOpen = true;
+            $('#zonePickerControl').addClass('open');
+            $('#zonePanel').show();
+        }
+        function closeZonePanel() {
+            zpOpen = false;
+            $('#zonePickerControl').removeClass('open');
+            $('#zonePanel').hide();
+        }
+        $('#zonePanel').on('click', function (e) { e.stopPropagation(); });
+        $('#zonePickerControl').on('click', function (e) {
+            e.stopPropagation();
+            if (!zpOpen) { openZonePanel(); } else { closeZonePanel(); }
+        });
+        $(document).on('click', function () { if (zpOpen) closeZonePanel(); });
+
         function loadZones(managerId, ownLayerDepth) {
             var url = 'get-ms-zones.php' + (managerId && ownLayerDepth ? '?manager_id=' + managerId + '&depth=' + ownLayerDepth : '');
             $.getJSON(url, function (zones) {
-                var $sel = $('#lpZoneSelect');
-                var keepVal = $sel.val();
-                $sel.empty().append($('<option>').val('').text('-- select a zone --'));
-                $.each(zones, function (_, z) {
-                    $sel.append($('<option>').val(z.id).text(z.name));
-                });
+                var keepIds = zoneSelectedIds.slice();
+                zoneList = zones;
+                zoneSelectedIds = [];
                 // A manager was just picked and they have exactly one zone
                 // of their own — apply it automatically instead of making
-                // the admin pick it again from a dropdown that only has one
+                // the admin pick it again from a list that only has one
                 // option anyway. Skips districts already taken by someone
                 // else (an automatic action shouldn't silently steal
                 // another staff member's territory the way a deliberate
                 // manual zone-pick does).
                 if (autoFillZoneOnLoad && zones.length === 1) {
                     autoFillZoneOnLoad = false;
-                    $sel.val(zones[0].id);
-                    applyZoneFill(zones[0].id, zones[0].name, true);
+                    zoneSelectedIds = [zones[0].id];
+                    renderZoneChips();
+                    renderZoneRows();
+                    applyZoneFill([zones[0].id], [zones[0].name], true);
                     return;
                 }
                 autoFillZoneOnLoad = false;
-                if (keepVal && $sel.find('option[value="' + keepVal + '"]').length) {
-                    $sel.val(keepVal);
-                }
+                zoneSelectedIds = keepIds.filter(function (id) { return zones.some(function (z) { return z.id == id; }); });
+                renderZoneChips();
+                renderZoneRows();
             });
         }
 
-        // Picking a zone replaces the current selection with every district
-        // in it, matched against whatever allNodes already holds (a
-        // district outside this manager's own scope is silently skipped
-        // exactly like picking it manually from the list would behave,
-        // rather than trusting the zone's district list blindly). Picking a
-        // different zone afterward starts over from that zone's districts
-        // rather than piling on top.
+        // Picking one or more zones replaces the current selection with the
+        // union of every district across them, matched against whatever
+        // allNodes already holds (a district outside this manager's own
+        // scope is silently skipped exactly like picking it manually from
+        // the list would behave, rather than trusting the zone's district
+        // list blindly). Changing the zone selection afterward starts over
+        // from scratch rather than piling on top. Multi-zone support added
+        // 2026-12-02, user request ("multiple zone selected option").
         //
         // skipTaken=true (used for the automatic apply-on-manager-pick path
         // above) leaves out districts already assigned to someone else
         // instead of reassigning them — a manual pick from the dropdown
         // still reassigns, since that's a deliberate "this is now their
         // territory" action, not an automatic one.
-        function applyZoneFill(zoneId, zoneName, skipTaken) {
+        function applyZoneFill(zoneIds, zoneNames, skipTaken) {
             var $status = $('#lpZoneFillStatus');
-            if (useNextLayer) { $status.text('Switch back to District first — a Zone fills in whole districts, not divisions.'); $('#lpZoneSelect').val(''); return; }
+            if (useNextLayer) { $status.text('Switch back to District first — a Zone fills in whole districts, not divisions.'); zoneSelectedIds = []; renderZoneChips(); renderZoneRows(); return; }
             if (!loaded || !allNodes.length) { $status.text('Locations are still loading — please wait a moment and try again.'); return; }
 
             $status.text('Adding…');
-            $.getJSON('get-ms-zone-districts.php?zone_id=' + zoneId, function (zoneDistricts) {
+            $.getJSON('get-ms-zone-districts.php?zone_id=' + zoneIds.join(','), function (zoneDistricts) {
                 var byId = {};
                 $.each(allNodes, function (_, n) { byId[n.id] = n; });
 
-                // Picking a zone replaces the whole selection — it's meant
-                // as "this person's territory is now exactly this zone",
+                // Picking zone(s) replaces the whole selection — it's meant
+                // as "this person's territory is now exactly these zones",
                 // not an additive pick. Whatever was selected before
                 // (manually, from the person's existing assignment, or from
                 // a previously-picked zone) is cleared first.
@@ -688,18 +770,11 @@ if ($currentTeamLevelId) {
                 if (reassigned) parts.push(reassigned + ' moved from whoever else had them (on Update)');
                 if (skippedTaken) parts.push(skippedTaken + ' already assigned to someone else (skipped)');
                 if (skippedOutOfScope) parts.push(skippedOutOfScope + ' outside this manager\'s own district(s)');
-                $status.text((zoneName ? zoneName + ': ' : '') + (parts.length ? parts.join(', ') + '.' : 'Nothing to add.'));
+                $status.text((zoneNames.length ? zoneNames.join(' + ') + ': ' : '') + (parts.length ? parts.join(', ') + '.' : 'Nothing to add.'));
             }).fail(function () {
-                $status.text('Failed to load that Zone\'s districts. Please try again.');
+                $status.text('Failed to load those Zones\' districts. Please try again.');
             });
         }
-
-        $('#lpZoneSelect').on('change', function () {
-            var zoneId = $(this).val();
-            var zoneName = $(this).find('option:selected').text();
-            if (!zoneId) return;
-            applyZoneFill(zoneId, zoneName, false);
-        });
 
         $('#locationPanel').on('click', function (e) { e.stopPropagation(); });
 

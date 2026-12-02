@@ -729,7 +729,7 @@ $i= $start_from;
                                          <table id="datatable1" style="width:100%;">
                                             <thead>
                                                 <tr>
-                                                    <th onclick="event.stopPropagation(); event.stopImmediatePropagation();"><input type="checkbox" id="msReleaseSelectAll" title="Select all" onclick="event.stopPropagation(); event.stopImmediatePropagation();"></th>
+                                                    <th onclick="event.stopPropagation(); event.stopImmediatePropagation();"><input type="checkbox" id="msReleaseSelectAll" title="Select all"></th>
                                                     <th>#</th>
 													<th>Marketing Staff</th>
 													<th>Shop Name</th>
@@ -944,10 +944,12 @@ $orderTotalQty = array_sum($orderProducts);
 						<?php
 						// Only Company-fulfilled DM order invoices go through the
 						// release gate — a CP-fulfilled one deducts the CP's own
-						// stock immediately at creation and never needs this
-						// (2026-11-17, user request: checkbox-select which specific
-						// orders' stock gets released, instead of the Auto Transfer
-						// page's blanket "release everything that can" button).
+						// stock immediately at creation and never needs this.
+						// Multi-select checkbox restored 2026-12-01 (user
+						// request: do the real stock transfer for a batch of
+						// orders first, then come back here and convert several
+						// at once, instead of being prompted per-invoice on the
+						// invoice edit page).
 						$releaseEligible = isset($invoicedMap[$orderid]) && empty($invoiceFulfilledCpMap[$orderid]) && !isset($receiptedMap[$orderid]);
 						if ($releaseEligible):
 						?>
@@ -1066,7 +1068,7 @@ $orderTotalQty = array_sum($orderProducts);
                                         </table>
                                         <div style="margin-top:10px;">
                                             <button type="submit" class="btn btn-sm" style="background:#9a3412;color:#fff;">
-                                                <i class="material-icons" style="font-size:16px;vertical-align:middle;">local_shipping</i> Release Stock for Selected Orders
+                                                <i class="material-icons" style="font-size:16px;vertical-align:middle;">check_circle</i> Convert Invoice
                                             </button>
                                             <span class="text-muted" style="font-size:12px;margin-left:8px;">Only checked orders' stock is released — pick which ones to convert, instead of releasing every eligible order at once.</span>
                                         </div>
@@ -1088,10 +1090,10 @@ $orderTotalQty = array_sum($orderProducts);
                                         function msOrdersConfirmRelease() {
                                             var checked = document.querySelectorAll('#releaseStockForm input[name="inv_ids[]"]:checked');
                                             if (checked.length === 0) {
-                                                alert('Select at least one order to release stock for.');
+                                                alert('Select at least one order to convert.');
                                                 return false;
                                             }
-                                            return confirm('Release stock for ' + checked.length + ' selected order(s)? Any line still short on stock is left pending.');
+                                            return confirm('Convert ' + checked.length + ' selected order(s) to invoice now? Any line still short on stock is left pending.');
                                         }
                                         </script>
                                     </div>

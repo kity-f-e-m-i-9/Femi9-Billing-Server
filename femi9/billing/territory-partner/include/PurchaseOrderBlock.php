@@ -3,12 +3,11 @@
  * Temporary switch to stop Territory Partners MAKING new Purchase Orders.
  * Their existing orders (My Purchase Orders, courier payment, delete) stay open.
  *
- * CLOSED by default since 30-11-2026. To re-open everywhere, set
- * TP_PURCHASE_ORDER_CLOSED to false and deploy. A TP_BLOCK_PURCHASE_ORDER
- * line in shared/.env (never deployed) overrides it on that one machine:
- * 1 closes, 0 opens.
+ * Re-opened 2026-12-01 (user request) after being closed 2026-11-30. A
+ * TP_BLOCK_PURCHASE_ORDER line in shared/.env (never deployed) overrides
+ * this on that one machine: 1 closes, 0 opens.
  */
-const TP_PURCHASE_ORDER_CLOSED = true;
+const TP_PURCHASE_ORDER_CLOSED = false;
 
 function tpPurchaseOrderBlocked(): bool
 {

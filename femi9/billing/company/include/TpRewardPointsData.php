@@ -103,6 +103,74 @@ function getTpTeamPointsBreakdown(int $referrer_id, string $current_from_date, s
     return $members;
 }
 
+// ── Monthly Napkin-only Shop Invoice Points (reward_points_tp.php) ─────────
+// User-requested per-calendar-month column: 0.1% of a TP's Shop Invoice
+// amount for that month, counting ONLY the Napkin portion of each invoice —
+// an invoice billing both Napkin+Diaper contributes just its Napkin slice,
+// a pure-Diaper invoice contributes nothing. Informational only, same as
+// Sales Points — never folds into Total Points.
+const TP_MONTHLY_NAPKIN_POINT_RATE = 0.001; // 0.1%
+
+// Batched per-TP totals for one calendar month, used for the main table's
+// column value (one query across every TP, not one per row).
+function getTpMonthlyNapkinShopInvoicePointsForAll(mysqli $db_conn, string $monthStart, string $monthEnd): array {
+    $stmt = $db_conn->prepare("
+        SELECT ui.from_user_id AS tp_id,
+               COALESCE(SUM((
+                   SELECT SUM(uii.total) FROM user_invoice_items uii JOIN products p ON p.id = uii.pr_id
+                   WHERE uii.inv_id = ui.inv_id AND p.category = 'napkin'
+               )), 0) AS napkin_total
+        FROM user_invoice ui
+        WHERE ui.from_user_type = 'territory_partner' AND ui.to_user_type = 'shop'
+          AND ui.sub_total > 0 AND ui.`date` BETWEEN ? AND ?
+        GROUP BY ui.from_user_id
+    ");
+    $stmt->bind_param('ss', $monthStart, $monthEnd);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $out = [];
+    foreach ($rows as $r) {
+        $napkin = (float)$r['napkin_total'];
+        $out[(int)$r['tp_id']] = ['napkin_total' => $napkin, 'points' => round($napkin * TP_MONTHLY_NAPKIN_POINT_RATE, 2)];
+    }
+    return $out;
+}
+
+// Invoice-wise breakdown behind one TP's napkin-only Shop Invoice points for
+// one calendar month — powers the click-to-drill-down modal. Only invoices
+// that actually carry a Napkin line are returned (a pure-Diaper invoice
+// contributes/shows nothing here).
+function getTpMonthlyNapkinShopInvoiceBreakdown(mysqli $db_conn, int $tpId, string $monthStart, string $monthEnd): array {
+    $stmt = $db_conn->prepare("
+        SELECT ui.inv_id, ui.inv_number,
+               COALESCE((
+                   SELECT SUM(uii.total) FROM user_invoice_items uii JOIN products p ON p.id = uii.pr_id
+                   WHERE uii.inv_id = ui.inv_id AND p.category = 'napkin'
+               ), 0) AS napkin_amount
+        FROM user_invoice ui
+        WHERE ui.from_user_type = 'territory_partner' AND ui.from_user_id = ? AND ui.to_user_type = 'shop'
+          AND ui.sub_total > 0 AND ui.`date` BETWEEN ? AND ?
+        HAVING napkin_amount > 0
+        ORDER BY ui.inv_number ASC
+    ");
+    $stmt->bind_param('iss', $tpId, $monthStart, $monthEnd);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $out = [];
+    foreach ($rows as $r) {
+        $amt = (float)$r['napkin_amount'];
+        $out[] = [
+            'inv_id'        => $r['inv_id'],
+            'inv_number'    => $r['inv_number'],
+            'napkin_amount' => $amt,
+            'points'        => round($amt * TP_MONTHLY_NAPKIN_POINT_RATE, 2),
+        ];
+    }
+    return $out;
+}
+
 function getTpRewardPointsData(string $current_from_date, string $current_to_date, string $target_range = ''): array {
     global $servername, $db_port, $dbname, $username, $password;
 

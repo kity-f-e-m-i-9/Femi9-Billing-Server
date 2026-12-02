@@ -75,6 +75,26 @@ try {
     die("Failed to load reward points data.");
 }
 
+// Same fixed last-2-completed-months Napkin-only Shop Invoice Points columns
+// as the on-screen table (reward_points_tp.php) — independent of the
+// From/To filter above.
+$napkinMonth1Start = date('Y-m-01', strtotime('first day of -2 month'));
+$napkinMonth1End   = date('Y-m-t', strtotime($napkinMonth1Start));
+$napkinMonth1Label = date('F Y', strtotime($napkinMonth1Start));
+$napkinMonth2Start = date('Y-m-01', strtotime('first day of -1 month'));
+$napkinMonth2End   = date('Y-m-t', strtotime($napkinMonth2Start));
+$napkinMonth2Label = date('F Y', strtotime($napkinMonth2Start));
+$napkinMonth1ByTp = getTpMonthlyNapkinShopInvoicePointsForAll($db_conn, $napkinMonth1Start, $napkinMonth1End);
+$napkinMonth2ByTp = getTpMonthlyNapkinShopInvoicePointsForAll($db_conn, $napkinMonth2Start, $napkinMonth2End);
+foreach ($usersByBand as &$combined_users) {
+    foreach ($combined_users as &$u) {
+        $u['napkin_month1'] = $napkinMonth1ByTp[$u['user_id']] ?? ['napkin_total' => 0.0, 'points' => 0.0];
+        $u['napkin_month2'] = $napkinMonth2ByTp[$u['user_id']] ?? ['napkin_total' => 0.0, 'points' => 0.0];
+    }
+    unset($u);
+}
+unset($combined_users);
+
 // June 2026 legacy role points (Stockist/Super Stockist/Distributor/Super
 // Distributor), matched by phone number — same as the on-screen table.
 foreach ($usersByBand as &$combined_users) {
@@ -118,9 +138,11 @@ $headers = [
     'R' => 'Old Role Sales (Jun)',
     'S' => 'Grand Total (Total Points + Old Role)',
     'T' => 'Sales Grand Total (Sales + Old Role)',
+    'U' => $napkinMonth1Label . ' Pts (0.1% Napkin Shop Inv., not in total)',
+    'V' => $napkinMonth2Label . ' Pts (0.1% Napkin Shop Inv., not in total)',
 ];
-$lastCol = 'T';
-$numericCols = ['F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'P', 'Q', 'R', 'S', 'T'];
+$lastCol = 'V';
+$numericCols = ['F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'P', 'Q', 'R', 'S', 'T', 'U', 'V'];
 
 $sheetIndex = 0;
 foreach ($sheetBands as $rangeKey => $label) {
@@ -183,6 +205,8 @@ foreach ($sheetBands as $rangeKey => $label) {
         $sheet->setCellValue("R{$rowNum}", (float)$u['legacy_sales_total']);
         $sheet->setCellValue("S{$rowNum}", (float)$u['grand_total']);
         $sheet->setCellValue("T{$rowNum}", (float)$u['sales_grand_total']);
+        $sheet->setCellValue("U{$rowNum}", (float)$u['napkin_month1']['points']);
+        $sheet->setCellValue("V{$rowNum}", (float)$u['napkin_month2']['points']);
         if (!empty($u['legacy_all'])) {
             $sheet->getStyle("N{$rowNum}:O{$rowNum}")->getAlignment()->setWrapText(true);
         }
@@ -215,7 +239,7 @@ foreach ($sheetBands as $rangeKey => $label) {
     $sheet->mergeCells("A{$totalsRow}:E{$totalsRow}");
 
     if ($dataEnd >= $dataStart) {
-        foreach (['F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'P', 'Q', 'R', 'S', 'T'] as $nc) {
+        foreach (['F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'P', 'Q', 'R', 'S', 'T', 'U', 'V'] as $nc) {
             $sheet->setCellValue("{$nc}{$totalsRow}", "=SUM({$nc}{$dataStart}:{$nc}{$dataEnd})");
         }
     }
@@ -239,6 +263,7 @@ foreach ($sheetBands as $rangeKey => $label) {
     $sheet->getColumnDimension('N')->setWidth(20);
     $sheet->getColumnDimension('O')->setWidth(24);
     foreach (['P', 'Q', 'R', 'S', 'T'] as $nc) $sheet->getColumnDimension($nc)->setWidth(18);
+    foreach (['U', 'V'] as $nc) $sheet->getColumnDimension($nc)->setWidth(20);
 
     // ── Freeze + filter ──
     $sheet->freezePane('A3');

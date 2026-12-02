@@ -7,13 +7,18 @@ error_reporting(0);
 date_default_timezone_set("Asia/Kolkata");
 $title = "Received";
 $today = date("Y-m-d");
+$from_date = $_GET['from_date'] ?? $today;
+$to_date   = $_GET['to_date']   ?? $today;
+if (strtotime($from_date) > strtotime($to_date)) { [$from_date, $to_date] = [$to_date, $from_date]; }
 
 $statusFilter = in_array($_GET['status'] ?? '', ['pending_review', 'accepted', 'rejected'], true) ? $_GET['status'] : 'pending_review';
 
-// Today's purchase orders whose courier payment is in the selected status —
-// same underlying tp_courier_payments table the company's own Courier
-// Payments review page uses, so an Accept/Reject here is the SAME action,
-// visible on both sides immediately (not a separate parallel approval).
+// Purchase orders (in the selected date range) whose courier payment is in
+// the selected status — same underlying tp_courier_payments table the
+// company's own Courier Payments review page uses, so an Accept/Reject here
+// is the SAME action, visible on both sides immediately (not a separate
+// parallel approval). Defaults to today only, same as before the date filter
+// was added (2026-12-02, user request).
 $stmt = $db_conn->prepare("
     SELECT c.id AS courier_payment_id, c.total_boxes, c.total_covers, c.required_amount, c.detected_amount,
            c.file_path, c.status, c.rejection_reason, c.created_at,
@@ -22,10 +27,10 @@ $stmt = $db_conn->prepare("
     FROM tp_courier_payments c
     JOIN tp_purchase_orders po ON po.id = c.po_id
     JOIN territory_partners tp ON tp.id = po.territory_partner_id
-    WHERE po.order_date = ? AND c.status = ?
+    WHERE po.order_date BETWEEN ? AND ? AND c.status = ?
     ORDER BY c.created_at DESC
 ");
-$stmt->bind_param('ss', $today, $statusFilter);
+$stmt->bind_param('sss', $from_date, $to_date, $statusFilter);
 $stmt->execute();
 $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
@@ -59,7 +64,7 @@ if (!empty($poIds)) {
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <title><?php echo $title;?> : <?php echo $business_name;?></title>
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css?family=Material+Icons|Material+Icons+Outlined|Material+Icons+Two+Tone|Material+Icons+Round|Material+Icons+Sharp" rel="stylesheet">
     <link href="../../assets/plugins/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link href="../../assets/css/main.min.css" rel="stylesheet">
@@ -91,17 +96,40 @@ if (!empty($poIds)) {
             <div class="app-content">
                 <div class="content-wrapper">
                     <div class="container-fluid">
-                        <h1 style="font-size:20px;margin-bottom:4px;"><?php echo $title;?></h1>
-                        <p style="color:#6b7280;font-size:13px;margin-bottom:14px;">Purchase orders placed today — courier payment review.</p>
+                        <h1 style="font-size:26px;font-weight:700;color:#1f2937;margin-bottom:4px;"><?php echo $title;?></h1>
+                        <p style="color:#6b7280;font-size:13px;margin-bottom:14px;">Purchase orders placed — courier payment review.</p>
 
-                        <div class="trk-filter mb-3">
-                            <a href="?status=pending_review" class="<?=$statusFilter==='pending_review'?'active':''?>">Pending Review</a>
-                            <a href="?status=accepted" class="<?=$statusFilter==='accepted'?'active':''?>">Accepted</a>
-                            <a href="?status=rejected" class="<?=$statusFilter==='rejected'?'active':''?>">Rejected</a>
+                        <div class="trk-filter-card" style="background:#fff;border-radius:14px;padding:16px 20px;margin-bottom:14px;box-shadow:0 1px 3px rgba(16,24,40,.06);">
+                            <form method="get" class="row g-2 align-items-end">
+                                <input type="hidden" name="status" value="<?=htmlspecialchars($statusFilter)?>">
+                                <div class="col-md-4 col-6">
+                                    <label class="form-label" style="font-size:11.5px;font-weight:600;color:#6b7280;">From Date</label>
+                                    <input type="date" name="from_date" value="<?=htmlspecialchars($from_date)?>" class="form-control" max="<?=htmlspecialchars($today)?>">
+                                </div>
+                                <div class="col-md-4 col-6">
+                                    <label class="form-label" style="font-size:11.5px;font-weight:600;color:#6b7280;">To Date</label>
+                                    <input type="date" name="to_date" value="<?=htmlspecialchars($to_date)?>" class="form-control" max="<?=htmlspecialchars($today)?>">
+                                </div>
+                                <div class="col-md-4 col-12 d-flex gap-2">
+                                    <button type="submit" class="btn btn-primary">Filter</button>
+                                    <a href="?status=<?=urlencode($statusFilter)?>" class="btn btn-outline-secondary">Today</a>
+                                </div>
+                            </form>
+                        </div>
+
+                        <div class="trk-filter mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div>
+                                <a href="?status=pending_review&from_date=<?=urlencode($from_date)?>&to_date=<?=urlencode($to_date)?>" class="<?=$statusFilter==='pending_review'?'active':''?>">Pending Review</a>
+                                <a href="?status=accepted&from_date=<?=urlencode($from_date)?>&to_date=<?=urlencode($to_date)?>" class="<?=$statusFilter==='accepted'?'active':''?>">Accepted</a>
+                                <a href="?status=rejected&from_date=<?=urlencode($from_date)?>&to_date=<?=urlencode($to_date)?>" class="<?=$statusFilter==='rejected'?'active':''?>">Rejected</a>
+                            </div>
+                            <a class="btn btn-outline-primary btn-sm" href="export-received-xlsx.php?status=<?=urlencode($statusFilter)?>&from_date=<?=urlencode($from_date)?>&to_date=<?=urlencode($to_date)?>">
+                                <i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;">download</i> Export Excel
+                            </a>
                         </div>
 
                         <?php if (empty($rows)): ?>
-                        <div class="text-muted" style="font-size:13.5px;">No orders in this status today.</div>
+                        <div class="text-muted" style="font-size:13.5px;">No orders in this status for the selected date range.</div>
                         <?php else: foreach ($rows as $r): ?>
                         <div class="trk-card" data-id="<?=htmlspecialchars((string)($r['courier_payment_id']), ENT_QUOTES, 'ISO-8859-1', false)?>">
                             <a href="../territory-partner/courier_payment_screenshots/<?=htmlspecialchars($r['file_path'])?>" target="_blank">

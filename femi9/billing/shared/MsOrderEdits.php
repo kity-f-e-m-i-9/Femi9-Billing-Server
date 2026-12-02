@@ -36,8 +36,19 @@ function msOrderEditsEnsureSchema($db_conn): void {
 
 // $qtyChanges: [pr_id => newQty, ...] -- only products actually present on
 // this order_id are touched; anything else in the array is ignored.
-// $priceChanges: same shape, company-only (null for a CP edit). Returns
-// ['success' => bool, 'error' => ?string, 'changed' => int].
+// $priceChanges: same shape, company-only (null for a CP edit).
+// $newLines: [['pr_id' => int, 'qty' => int], ...] -- brand-new product lines
+// to add to this order (2026-12-01, user request: CP wanted to add a product
+// the DM never originally ordered, not just adjust an existing line's qty).
+// Each clones the order's other fixed fields (shop_id/ms_id/tp_id/
+// assigned_cp_id/order_date/new_order/order_category/discount_percentage/
+// lat-long) from the order's own first existing row -- a pr_id already on
+// the order is skipped here (use $qtyChanges to adjust an existing line
+// instead), never duplicated. The caller is responsible for checking the new
+// pr_id's Napkin/Diaper category actually matches the order's own category
+// (tpProductTypeOfProducts) -- this function itself doesn't re-derive that,
+// same "caller validates, this just writes" split as the rest of this file.
+// Returns ['success' => bool, 'error' => ?string, 'changed' => int].
 function msOrderApplyEdit(
     $db_conn,
     string $orderId,
@@ -45,7 +56,8 @@ function msOrderApplyEdit(
     string $editedByName,
     array $qtyChanges,
     ?array $priceChanges,
-    string $reason
+    string $reason,
+    array $newLines = []
 ): array {
     if (trim($reason) === '') {
         return ['success' => false, 'error' => 'A reason is required.', 'changed' => 0];
@@ -56,7 +68,7 @@ function msOrderApplyEdit(
 
     msOrderEditsEnsureSchema($db_conn);
 
-    $stmt = $db_conn->prepare("SELECT id, pr_id, qty, price_override FROM ms_orders WHERE order_id = ?");
+    $stmt = $db_conn->prepare("SELECT * FROM ms_orders WHERE order_id = ?");
     $stmt->bind_param('s', $orderId);
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -65,6 +77,9 @@ function msOrderApplyEdit(
     if (empty($rows)) {
         return ['success' => false, 'error' => 'Order not found.', 'changed' => 0];
     }
+
+    $existingPrIds = array_map(fn($r) => (int)$r['pr_id'], $rows);
+    $template = $rows[0];
 
     $changed = 0;
     $db_conn->begin_transaction();
@@ -100,6 +115,39 @@ function msOrderApplyEdit(
 
             $changed++;
         }
+
+        foreach ($newLines as $nl) {
+            $newPrId = (int)($nl['pr_id'] ?? 0);
+            $newLineQty = (int)($nl['qty'] ?? 0);
+            if ($newPrId <= 0 || $newLineQty <= 0) { continue; }
+            if (in_array($newPrId, $existingPrIds, true)) { continue; }
+
+            $stmtIns = $db_conn->prepare(
+                "INSERT INTO ms_orders
+                    (order_id, shop_id, ms_id, tp_id, assigned_cp_id, order_date, new_order, order_category, noorder_reason, marketing_tool, pr_id, qty, price_override, discount_percentage, latitude, longitude)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)"
+            );
+            $stmtIns->bind_param(
+                'siiiisssssiiddd',
+                $orderId, $template['shop_id'], $template['ms_id'], $template['tp_id'], $template['assigned_cp_id'],
+                $template['order_date'], $template['new_order'], $template['order_category'], $template['noorder_reason'], $template['marketing_tool'],
+                $newPrId, $newLineQty, $template['discount_percentage'], $template['latitude'], $template['longitude']
+            );
+            $stmtIns->execute();
+            $stmtIns->close();
+
+            $stmtLog = $db_conn->prepare(
+                "INSERT INTO ms_order_edits (order_id, pr_id, old_qty, new_qty, old_price, new_price, reason, edited_by_type, edited_by_name)
+                 VALUES (?, ?, 0, ?, NULL, NULL, ?, ?, ?)"
+            );
+            $stmtLog->bind_param('siisss', $orderId, $newPrId, $newLineQty, $reason, $editedByType, $editedByName);
+            $stmtLog->execute();
+            $stmtLog->close();
+
+            $existingPrIds[] = $newPrId;
+            $changed++;
+        }
+
         $db_conn->commit();
     } catch (\Throwable $e) {
         $db_conn->rollback();

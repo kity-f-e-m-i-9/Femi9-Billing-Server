@@ -47,6 +47,37 @@ if ($prefill_po_id > 0) {
     $poRow = $poStmt->get_result()->fetch_assoc();
     $poStmt->close();
     if ($poRow) {
+        // Block invoicing while this PO's courier payment is still pending
+        // review -- it must be Accepted first. A PO with no courier payment
+        // entry at all is let through unchanged (not every order has one).
+        // 2026-12-01, user request.
+        $cpStmt = $db_conn->prepare("SELECT id FROM tp_courier_payments WHERE po_id = ? AND status = 'pending_review' LIMIT 1");
+        $cpStmt->bind_param("i", $prefill_po_id);
+        $cpStmt->execute();
+        $hasPendingCourier = (bool)$cpStmt->get_result()->fetch_assoc();
+        $cpStmt->close();
+        if ($hasPendingCourier) {
+            $_SESSION['errorMessage'] = 'This order has a Courier Payment entry pending review. Please check and accept the courier payment before invoicing this order.';
+            header('Location: tp-today-orders.php');
+            exit;
+        }
+
+        // Records which of the two "courier payment not submitted yet"
+        // confirm-modal options (tp-today-orders.php) the staff picked, so
+        // Track On's own "Auto Later Pay" tab can list exactly those orders
+        // for later courier-amount collection. 2026-12-02, user request.
+        $resolution = $_GET['resolution'] ?? '';
+        if (in_array($resolution, ['auto_later_pay', 'pickup_later'], true)) {
+            $_colCheck = $db_conn->query("SHOW COLUMNS FROM tp_purchase_orders LIKE 'courier_resolution_method'");
+            if ($_colCheck && $_colCheck->num_rows === 0) {
+                $db_conn->query("ALTER TABLE tp_purchase_orders ADD COLUMN courier_resolution_method ENUM('auto_later_pay','pickup_later') NULL DEFAULT NULL AFTER manual_courier_note_amount");
+            }
+            $resStmt = $db_conn->prepare("UPDATE tp_purchase_orders SET courier_resolution_method = ? WHERE id = ?");
+            $resStmt->bind_param('si', $resolution, $prefill_po_id);
+            $resStmt->execute();
+            $resStmt->close();
+        }
+
         $prefill_tp_id = (int)$poRow['territory_partner_id'];
         $prefill_cp_id = (int)($poRow['preferred_cp_id'] ?? 0);
         $prefill_force_godown = ($prefill_cp_id === 0);

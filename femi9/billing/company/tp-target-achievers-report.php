@@ -10,6 +10,10 @@ require_once("include/PermissionCheck.php"); requirePermission('ms');
 include("config.php");
 error_reporting(0);
 
+// Reuses the same 0.1% Napkin-only points rate as reward_points_tp.php's
+// October/November Pts columns — user-requested, same formula here too.
+require_once __DIR__ . '/include/TpRewardPointsData.php';
+
 // User-requested (2026-11-30): From/To picked as real calendar DATES, not
 // a month-picker — the underlying scoring is still per full calendar month
 // (target is a monthly figure), so only the Y-m part of each picked date is
@@ -289,6 +293,7 @@ foreach ($months as $ym) {
                                             <th>District(s)</th>
                                             <th>Target Amount</th>
                                             <th>Napkin Invoiced</th>
+                                            <th>Napkin Points <small class="text-muted">(0.1%)</small></th>
                                             <th>Diaper Invoiced</th>
                                             <th>Total Invoiced</th>
                                             <th>% Achieved</th>
@@ -305,6 +310,7 @@ foreach ($months as $ym) {
                                             <td><?=htmlspecialchars($row['district_names'])?></td>
                                             <td class="num"><?=number_format($row['target_amount'], 2)?></td>
                                             <td class="num"><?=number_format($row['napkin'], 2)?></td>
+                                            <td class="num"><?=number_format(round($row['napkin'] * TP_MONTHLY_NAPKIN_POINT_RATE, 2), 2)?></td>
                                             <td class="num"><?=number_format($row['diaper'], 2)?></td>
                                             <td class="num"><?=number_format($row['achieved'], 2)?></td>
                                             <td class="num"><span class="pct-badge"><?=number_format($row['pct'], 1)?>%</span></td>
@@ -419,8 +425,8 @@ foreach ($months as $ym) {
         // what the server already sorted by (Invoiced, highest first).
         $('.month-datatable').each(function () {
             $(this).DataTable({
-                order: [[8, 'desc']],
-                columnDefs: [{ targets: [0, 10], orderable: false }],
+                order: [[9, 'desc']],
+                columnDefs: [{ targets: [0, 11], orderable: false }],
                 paging: true,
                 pageLength: 25,
                 lengthMenu: [10, 25, 50, 100],

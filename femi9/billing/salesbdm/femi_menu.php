@@ -74,6 +74,10 @@ if (!empty($salesBdmID) && empty($_companyBridgeView)) {
     </li>
 
     <li>
+        <a href="<?php echo $_bdmBase; ?>salesbdm-kpi"><i class="material-icons-two-tone">star_rate</i>KPI</a>
+    </li>
+
+    <li>
         <a href="<?php echo $_bdmBase; ?>tp-purchase-order"><i class="material-icons-two-tone">receipt_long</i>TP Purchase Order</a>
     </li>
 

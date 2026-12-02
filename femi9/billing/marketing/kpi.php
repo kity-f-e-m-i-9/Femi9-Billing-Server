@@ -248,7 +248,7 @@ $myLayer2CanSeeBreakdown = !empty($_SESSION['LOGGED_IN_VIA_COMPANY']) || !empty(
                                             <div style="max-height:180px;overflow-y:auto;">
                                                 <?php foreach ($myLayer2Score['rows'] as $_r2): ?>
                                                 <div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;border-bottom:1px dotted #f1f5f9;">
-                                                    <span><?php echo htmlspecialchars($_r2['tp_name'] ?? '-'); ?> (<?php echo htmlspecialchars($_r2['tp_code'] ?? '-'); ?>) &mdash; <?php echo htmlspecialchars($_r2['period_month']); ?></span>
+                                                    <span><?php echo htmlspecialchars($_r2['tp_name'] ?? '-'); ?> (<?php echo htmlspecialchars($_r2['tp_code'] ?? '-'); ?>) &mdash; <?php echo htmlspecialchars($_r2['period_month']); ?><?php if (!empty($_r2['submitted_at'])): ?> <span style="color:#9ca3af;">(<?php echo date('d-m-Y h:i A', strtotime($_r2['submitted_at'])); ?> IST)</span><?php endif; ?></span>
                                                     <span style="font-weight:600;"><?php echo number_format((float)$_r2['score_5'], 1); ?> / 5</span>
                                                 </div>
                                                 <?php endforeach; ?>

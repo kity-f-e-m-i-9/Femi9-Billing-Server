@@ -6,6 +6,7 @@
 include("checksession.php");
 include("config.php");
 require_once(__DIR__ . '/../shared/MsOrderEdits.php');
+require_once(__DIR__ . '/../shared/TpProductType.php');
 error_reporting(0);
 
 $cpId = (int)$Login_user_IDvl;
@@ -45,6 +46,20 @@ if (!empty($prodIds)) {
 
 $isInvoiced = msOrderIsInvoiced($db_conn, $order_id);
 $editLog = msOrderFetchEditLog($db_conn, $order_id);
+
+// This order's own Napkin/Diaper category -- a new product the CP adds below
+// must stay the same category as what the DM already ordered ("napkin na
+// napkin thaan, diaper na diaper thaan", same rule add_order.php's own cart
+// already enforces). $orderType['type'] is null only if every existing line
+// was somehow deleted, which can't happen here since $lines is non-empty.
+$orderType = tpProductTypeOfProducts($db_conn, $prodIds);
+$addableProducts = [];
+if (!$isInvoiced && $orderType['type'] !== null && !$orderType['mixed']) {
+    $typeFilter = tpProductTypeSqlFilter($orderType['type'], 'p');
+    $excludeIds = implode(',', array_map('intval', $prodIds)) ?: '0';
+    $r = $db_conn->query("SELECT id, productName FROM products p WHERE visible_in_get_order = 1 AND ($typeFilter) AND id NOT IN ($excludeIds) AND (temp_id NOT LIKE 'NKS-%' OR temp_id IS NULL) ORDER BY productName ASC");
+    while ($p = $r->fetch_assoc()) { $addableProducts[] = $p; }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -122,8 +137,28 @@ $editLog = msOrderFetchEditLog($db_conn, $order_id);
                                     </table>
                                     </div>
 
+                                    <?php if (!$isInvoiced && !empty($addableProducts)): ?>
+                                    <div style="margin-bottom:16px;padding:12px;border:1px dashed #d1d5db;border-radius:8px;">
+                                        <label class="form-label" style="margin-bottom:6px;">Add Product (<?php echo htmlspecialchars(tpProductTypeLabel($orderType['type'])); ?> only)</label>
+                                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                                            <select id="addProductSelect" class="form-control" style="max-width:320px;">
+                                                <option value="">-- Select a product --</option>
+                                                <?php foreach ($addableProducts as $ap): ?>
+                                                <option value="<?php echo (int)$ap['id']; ?>"><?php echo htmlspecialchars($ap['productName']); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                            <input type="number" id="addProductQty" class="form-control qty-input" min="1" value="1">
+                                            <button type="button" id="addProductBtn" class="btn btn-outline-primary btn-sm">
+                                                <i class="material-icons" style="font-size:16px;vertical-align:middle;">add</i> Add
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <?php elseif (!$isInvoiced && $orderType['mixed']): ?>
+                                    <div class="alert alert-warning" style="font-size:12.5px;">This order already mixes Napkin and Diaper products -- new products can't be added here until that's resolved.</div>
+                                    <?php endif; ?>
+
                                     <?php if (!$isInvoiced): ?>
-                                    <label class="form-label">Reason for edit (required if you change any qty)</label>
+                                    <label class="form-label">Reason for edit (required if you change any qty or add a product)</label>
                                     <textarea id="editReason" class="form-control" rows="2" placeholder="e.g. Only 5 in stock, giving 5 instead of 8"></textarea>
                                     <br/>
                                     <button type="button" id="saveEditBtn" class="btn btn-primary">
@@ -172,17 +207,41 @@ $editLog = msOrderFetchEditLog($db_conn, $order_id);
 <script src="../../assets/js/custom.js"></script>
 <script>
 (function ($) {
+    $('#addProductBtn').on('click', function () {
+        var sel = $('#addProductSelect');
+        var prId = sel.val();
+        var prName = sel.find('option:selected').text();
+        var qty = parseInt($('#addProductQty').val(), 10) || 0;
+        if (!prId) { alert('Choose a product first.'); return; }
+        if (qty <= 0) { alert('Enter a quantity greater than 0.'); return; }
+
+        var row = $('<tr data-pr-id="' + prId + '" data-new="1"></tr>');
+        row.append($('<td></td>').text(prName + ' (new)'));
+        row.append($('<td></td>').html('<input type="number" min="1" class="form-control qty-input" value="' + qty + '">'));
+        $('#prodTable tbody').append(row);
+
+        // Remove this product from the add-dropdown so it can't be added twice.
+        sel.find('option[value="' + prId + '"]').remove();
+        sel.val('');
+        $('#addProductQty').val(1);
+    });
+
     $('#saveEditBtn').on('click', function () {
         var qty = {};
+        var newProducts = [];
         $('#prodTable tbody tr').each(function () {
             var prId = $(this).data('pr-id');
             var val = $(this).find('.qty-input').val();
-            qty[prId] = val;
+            if ($(this).data('new')) {
+                newProducts.push({ pr_id: prId, qty: val });
+            } else {
+                qty[prId] = val;
+            }
         });
         var reason = $.trim($('#editReason').val());
         if (!reason) { alert('Please enter a reason.'); return; }
         $('#saveEditBtn').prop('disabled', true);
-        $.post('dm-order-edit-action.php', { order_id: <?php echo json_encode($order_id); ?>, qty: qty, reason: reason }, function (resp) {
+        $.post('dm-order-edit-action.php', { order_id: <?php echo json_encode($order_id); ?>, qty: qty, new_products: newProducts, reason: reason }, function (resp) {
             if (resp && resp.success) {
                 window.location.href = 'dm-orders.php';
             } else {

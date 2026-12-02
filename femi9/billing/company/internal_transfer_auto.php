@@ -451,17 +451,6 @@ foreach ($rows as $r) {
                                                 </div>
                                             </div>
                                         </div>
-                                        <!-- Deliberately separate from "Transfer Now" below (which only
-                                             replenishes TP/CP/OT into LLP) -- Shop Invoices (DM Get Orders)
-                                             only ever release their stock when this is explicitly clicked,
-                                             never automatically. Releases straight from each invoice's own
-                                             warehouse's CURRENT stock (whatever it has right now), not tied
-                                             to this page's TP/CP/OT replenishment math. 2026-11-17, user request. -->
-                                        <form method="post" action="release-shop-invoice-stock-action.php" style="display:inline-block;align-self:center;margin-left:8px;" onsubmit="return confirm('Release stock for every Shop Invoice whose own warehouse currently has enough? Invoices still short on stock are left untouched.');">
-                                            <button type="submit" class="btn" style="background:#9a3412;color:#fff;">
-                                                <i class="material-icons" style="font-size:16px;vertical-align:middle;">local_shipping</i> Release Shop Invoice Stock
-                                            </button>
-                                        </form>
                                         <?php endif; ?>
                                         <div class="ata-stat ata-stat-hoverable" tabindex="0">
                                             <div class="num"><?php echo $totalProducts; ?></div>

@@ -51,6 +51,25 @@ try {
     $combined_users = [];
 }
 
+// User-requested: two fixed calendar-month columns (the last 2 completed
+// months relative to today — resolves to October/November when run in
+// December) showing 0.1% of each TP's Napkin-only Shop Invoice amount for
+// that month. Independent of the From/To date filter above.
+$napkinMonth1Start = date('Y-m-01', strtotime('first day of -2 month'));
+$napkinMonth1End   = date('Y-m-t', strtotime($napkinMonth1Start));
+$napkinMonth1Label = date('F Y', strtotime($napkinMonth1Start));
+$napkinMonth2Start = date('Y-m-01', strtotime('first day of -1 month'));
+$napkinMonth2End   = date('Y-m-t', strtotime($napkinMonth2Start));
+$napkinMonth2Label = date('F Y', strtotime($napkinMonth2Start));
+
+$napkinMonth1ByTp = getTpMonthlyNapkinShopInvoicePointsForAll($db_conn, $napkinMonth1Start, $napkinMonth1End);
+$napkinMonth2ByTp = getTpMonthlyNapkinShopInvoicePointsForAll($db_conn, $napkinMonth2Start, $napkinMonth2End);
+foreach ($combined_users as &$u) {
+    $u['napkin_month1'] = $napkinMonth1ByTp[$u['user_id']] ?? ['napkin_total' => 0.0, 'points' => 0.0];
+    $u['napkin_month2'] = $napkinMonth2ByTp[$u['user_id']] ?? ['napkin_total' => 0.0, 'points' => 0.0];
+}
+unset($u);
+
 // June 2026 legacy role points — if a TP's mobile number matches an old-role
 // account (Stockist / Super Stockist / Distributor / Super Distributor),
 // show the points they earned under that role in June 2026 (the last month
@@ -201,6 +220,8 @@ unset($u);
                                             <th>Returns (–)</th>
                                             <th class="legacy-col">Total Points</th>
                                             <th class="legacy-col">Sales Pts <small class="text-muted">(not in total)</small></th>
+                                            <th class="legacy-col"><?php echo htmlspecialchars($napkinMonth1Label, ENT_QUOTES, 'UTF-8'); ?> Pts <small class="text-muted">(0.1% Napkin Shop Inv., not in total)</small></th>
+                                            <th class="legacy-col"><?php echo htmlspecialchars($napkinMonth2Label, ENT_QUOTES, 'UTF-8'); ?> Pts <small class="text-muted">(0.1% Napkin Shop Inv., not in total)</small></th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -251,6 +272,24 @@ unset($u);
                                                 <span class="legacy-grand-total">Grand Total: <?php echo inr_format($u['sales_grand_total'], 2); ?></span>
                                                 <?php endif; ?>
                                             </td>
+                                            <td>
+                                                <?php if ($u['napkin_month1']['points'] > 0): ?>
+                                                <button type="button" class="badge-sales napkin-points-trigger" style="border:none;cursor:pointer;"
+                                                    data-tp-id="<?php echo (int)$u['user_id']; ?>" data-tp-name="<?php echo htmlspecialchars($d['name'] ?? '–', ENT_QUOTES, 'UTF-8'); ?>"
+                                                    data-month-start="<?php echo $napkinMonth1Start; ?>" data-month-end="<?php echo $napkinMonth1End; ?>"
+                                                    data-month-label="<?php echo htmlspecialchars($napkinMonth1Label, ENT_QUOTES, 'UTF-8'); ?>"
+                                                    title="Click to see the shop invoices"><?php echo inr_format($u['napkin_month1']['points'], 2); ?></button>
+                                                <?php else: ?>–<?php endif; ?>
+                                            </td>
+                                            <td>
+                                                <?php if ($u['napkin_month2']['points'] > 0): ?>
+                                                <button type="button" class="badge-sales napkin-points-trigger" style="border:none;cursor:pointer;"
+                                                    data-tp-id="<?php echo (int)$u['user_id']; ?>" data-tp-name="<?php echo htmlspecialchars($d['name'] ?? '–', ENT_QUOTES, 'UTF-8'); ?>"
+                                                    data-month-start="<?php echo $napkinMonth2Start; ?>" data-month-end="<?php echo $napkinMonth2End; ?>"
+                                                    data-month-label="<?php echo htmlspecialchars($napkinMonth2Label, ENT_QUOTES, 'UTF-8'); ?>"
+                                                    title="Click to see the shop invoices"><?php echo inr_format($u['napkin_month2']['points'], 2); ?></button>
+                                                <?php else: ?>–<?php endif; ?>
+                                            </td>
                                         </tr>
                                         <?php endforeach; ?>
                                     </tbody>
@@ -278,6 +317,26 @@ unset($u);
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body" id="teamPointsModalBody" style="min-height:120px;">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Monthly Napkin Shop Invoice Points Breakdown Modal -->
+<div class="modal fade" id="napkinPointsModal" tabindex="-1" aria-labelledby="napkinPointsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title" id="napkinPointsModalLabel" style="font-weight:700;">
+                    <i class="material-icons" style="vertical-align:middle;font-size:19px;color:#0ea5e9;">receipt_long</i>
+                    Napkin Shop Invoice Points
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="napkinPointsModalBody" style="min-height:120px;">
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
@@ -371,6 +430,67 @@ $(document).on('click', '.team-points-trigger', function () {
         })
         .fail(function () {
             $('#teamPointsModalBody').html('<div style="color:#dc2626;padding:20px;">Could not reach the server. Please try again.</div>');
+        });
+});
+
+$(document).on('click', '.napkin-points-trigger', function () {
+    var tpId        = $(this).data('tp-id');
+    var tpName      = $(this).data('tp-name');
+    var monthStart  = $(this).data('month-start');
+    var monthEnd    = $(this).data('month-end');
+    var monthLabel  = $(this).data('month-label');
+
+    $('#napkinPointsModalLabel').html(
+        '<i class="material-icons" style="vertical-align:middle;font-size:19px;color:#0ea5e9;">receipt_long</i> ' +
+        'Napkin Shop Invoice Points — ' + $('<span>').text(tpName).html() + ' — ' + $('<span>').text(monthLabel).html()
+    );
+    $('#napkinPointsModalBody').html('<div style="text-align:center;padding:30px;color:#9ca3af;">Loading…</div>');
+    $('#napkinPointsModal').modal('show');
+
+    $.get('get-tp-napkin-shop-invoice-breakdown.php', {
+        tp_id: tpId,
+        month_start: monthStart,
+        month_end: monthEnd
+    })
+        .done(function (data) {
+            if (!data.success) {
+                $('#napkinPointsModalBody').html('<div style="color:#dc2626;padding:20px;">' + (data.message || 'Could not load breakdown.') + '</div>');
+                return;
+            }
+            if (!data.invoices.length) {
+                $('#napkinPointsModalBody').html('<div style="text-align:center;padding:30px;color:#9ca3af;">No Napkin shop invoices found for this month.</div>');
+                return;
+            }
+
+            var html = '<div style="font-size:12.5px;color:#6b7280;margin-bottom:14px;">' +
+                'Shop invoices contributing Napkin amount for ' + $('<span>').text(monthLabel).html() +
+                '. A Napkin+Diaper mixed invoice shows only its Napkin portion here.</div>';
+            html += '<table style="width:100%;font-size:13.5px;border-collapse:collapse;">' +
+                    '<thead><tr style="color:#6b7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;border-bottom:2px solid #f3f4f6;">' +
+                    '<th style="text-align:left;padding:8px 10px 8px 0;">S.No</th>' +
+                    '<th style="text-align:left;padding:8px 10px;">Invoice Number</th>' +
+                    '<th style="text-align:right;padding:8px 10px;">Napkin Amount</th>' +
+                    '<th style="text-align:right;padding:8px 0;">Points</th>' +
+                    '</tr></thead><tbody>';
+            $.each(data.invoices, function (i, inv) {
+                var invUrl = 'shop-user-invoice-print?invoiceid=' + btoa(String(inv.inv_id));
+                html += '<tr style="border-bottom:1px dotted #f3f4f6;">' +
+                        '<td style="padding:10px 10px 10px 0;">' + (i + 1) + '</td>' +
+                        '<td style="padding:10px;"><a href="' + invUrl + '" target="_blank">' + $('<span>').text(inv.inv_number).html() + '</a></td>' +
+                        '<td style="text-align:right;padding:10px;color:#374151;">₹' + (parseFloat(inv.napkin_amount) || 0).toFixed(2) + '</td>' +
+                        '<td style="text-align:right;padding:10px 0;"><span class="badge-sales">' + (parseFloat(inv.points) || 0).toFixed(2) + '</span></td>' +
+                        '</tr>';
+            });
+            html += '</tbody><tfoot><tr>' +
+                    '<td colspan="2" style="text-align:right;padding:14px 10px 0 0;font-weight:700;color:#374151;">Total</td>' +
+                    '<td style="text-align:right;padding:14px 10px 0;font-weight:700;color:#374151;">₹' + (parseFloat(data.napkin_total) || 0).toFixed(2) + '</td>' +
+                    '<td style="text-align:right;padding:14px 0 0;font-weight:700;color:#0ea5e9;font-size:16px;">' + (parseFloat(data.points_total) || 0).toFixed(2) + '</td>' +
+                    '</tr></tfoot></table>';
+
+            $('#napkinPointsModalBody').html(html);
+        })
+        .fail(function () {
+            $('#napkinPointsModalBody').html('<div style="color:#dc2626;padding:20px;">Could not reach the server. Please try again.</div>');
         });
 });
 </script>

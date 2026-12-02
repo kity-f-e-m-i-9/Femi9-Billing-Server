@@ -766,6 +766,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
                                     <li><a href="salesbdm-team-report">Our Team Report</a></li>
                                 </ul>
                             </li>
+                            <li><a href="salesbdm-kpi-report">KPI</a></li>
                             <li><a href="manage-district-notes">District Notes</a></li>
                             <li><a href="location-change-requests">Location Change Requests</a></li>
                             <li><a href="salesbdm-tp-coverage-export">TP Coverage Export (per BDM)</a></li>
@@ -1289,6 +1290,7 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
                                     <li><a href="salesbdm-team-report">Our Team Report</a></li>
                                 </ul>
                             </li>
+                            <li><a href="salesbdm-kpi-report">KPI</a></li>
                             <li><a href="manage-district-notes">District Notes</a></li>
                             <li><a href="location-change-requests">Location Change Requests</a></li>
                             <li><a href="salesbdm-tp-coverage-export">TP Coverage Export (per BDM)</a></li>

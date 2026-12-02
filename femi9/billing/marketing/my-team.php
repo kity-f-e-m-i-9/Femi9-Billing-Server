@@ -85,11 +85,18 @@ foreach ($staffRows as $row) {
 
 // ── Raw per-person shop/order counts across the whole team, in one pass ────
 $rawStats = [];
-foreach ($subtreeIds as $id) { $rawStats[$id] = ['shops' => 0, 'oldshops' => 0, 'got' => 0, 'no' => 0, 'target' => 0.0, 'achieved' => 0.0]; }
+foreach ($subtreeIds as $id) { $rawStats[$id] = ['shops' => 0, 'totalshop' => 0, 'oldshops' => 0, 'newgotshops' => 0, 'got' => 0, 'no' => 0, 'target' => 0.0, 'achieved' => 0.0]; }
 $shopDateWhere = $hasDateFilter ? " AND DATE(created_at) BETWEEN '$fromDate' AND '$toDate'" : '';
 $orderDateWhere = $hasDateFilter ? " AND order_date BETWEEN '$fromDate' AND '$toDate'" : '';
+// "Day New Shop" — shops the DM themselves added (ms_shop), never combined
+// with TP-added shops; a different universe entirely (shop table), never
+// touched by this query.
 $_rs = $db_conn->query("SELECT ms_id, COUNT(*) AS cnt FROM ms_shop WHERE ms_id IN ($idList)$shopDateWhere GROUP BY ms_id");
 if ($_rs) { while ($r = $_rs->fetch_assoc()) { $rawStats[(int)$r['ms_id']]['shops'] = (int)$r['cnt']; } }
+// "Day Total Shop" — distinct shops this DM took a Get Order OR No Order
+// action against in the selected range (not new-shop additions).
+$_rs = $db_conn->query("SELECT ms_id, COUNT(DISTINCT shop_id) AS cnt FROM ms_orders WHERE ms_id IN ($idList)$orderDateWhere GROUP BY ms_id");
+if ($_rs) { while ($r = $_rs->fetch_assoc()) { $rawStats[(int)$r['ms_id']]['totalshop'] = (int)$r['cnt']; } }
 // Old Shop — shops added BEFORE the range that actually got an order WITHIN
 // it (existing shops still active this period), not just a headcount.
 if ($hasDateFilter) {
@@ -102,6 +109,23 @@ if ($hasDateFilter) {
          GROUP BY o.ms_id"
     );
     if ($_rs) { while ($r = $_rs->fetch_assoc()) { $rawStats[(int)$r['ms_id']]['oldshops'] = (int)$r['cnt']; } }
+
+    // "Get Order New Shop" table column — the symmetric counterpart to Old
+    // Shop above: shops newly added WITHIN this same range that also got a
+    // Get Order within it (not just any shop the DM added, whether ordered
+    // or not — that's the unrelated top "New Shop"/"Total Shops" KPI card's
+    // $rawStats['shops'], deliberately left untouched). 2026-12-01, user
+    // request: table column should reflect Get Order activity, not raw
+    // shop-additions.
+    $_rs = $db_conn->query(
+        "SELECT o.ms_id, COUNT(DISTINCT o.shop_id) AS cnt
+         FROM ms_orders o JOIN ms_shop s ON s.id = o.shop_id
+         WHERE o.ms_id IN ($idList) AND o.new_order='yes'
+               AND o.order_date BETWEEN '".db_esc($fromDate)."' AND '".db_esc($toDate)."'
+               AND DATE(s.created_at) BETWEEN '".db_esc($fromDate)."' AND '".db_esc($toDate)."'
+         GROUP BY o.ms_id"
+    );
+    if ($_rs) { while ($r = $_rs->fetch_assoc()) { $rawStats[(int)$r['ms_id']]['newgotshops'] = (int)$r['cnt']; } }
 }
 $_rs = $db_conn->query("SELECT ms_id, COUNT(DISTINCT order_id) AS cnt FROM ms_orders WHERE ms_id IN ($idList) AND new_order='yes'$orderDateWhere GROUP BY ms_id");
 if ($_rs) { while ($r = $_rs->fetch_assoc()) { $rawStats[(int)$r['ms_id']]['got'] = (int)$r['cnt']; } }
@@ -123,7 +147,7 @@ foreach ($subtreeIds as $id) {
 // Sum a person's own stats + everyone below them, and collect the id list
 // that "View Shop List" should link to.
 function subtreeSumAndIds(int $id, array $byManager, array $rawStats): array {
-    $sum = $rawStats[$id] ?? ['shops' => 0, 'oldshops' => 0, 'got' => 0, 'no' => 0, 'target' => 0.0, 'achieved' => 0.0];
+    $sum = $rawStats[$id] ?? ['shops' => 0, 'totalshop' => 0, 'oldshops' => 0, 'newgotshops' => 0, 'got' => 0, 'no' => 0, 'target' => 0.0, 'achieved' => 0.0];
     $children = $byManager[$id] ?? [];
     // Target is a quota, not a performance stat — once someone has a team
     // below them, their own monthly_target_amount (if anyone mistakenly set
@@ -134,8 +158,10 @@ function subtreeSumAndIds(int $id, array $byManager, array $rawStats): array {
     $ids = [$id];
     foreach ($children as $child) {
         [$childSum, $childIds] = subtreeSumAndIds((int)$child['id'], $byManager, $rawStats);
-        $sum['shops']    += $childSum['shops'];
-        $sum['oldshops'] += $childSum['oldshops'];
+        $sum['shops']     += $childSum['shops'];
+        $sum['totalshop'] += $childSum['totalshop'];
+        $sum['oldshops']  += $childSum['oldshops'];
+        $sum['newgotshops'] += $childSum['newgotshops'];
         $sum['got']      += $childSum['got'];
         $sum['no']       += $childSum['no'];
         $sum['target']   += $childSum['target'];
@@ -168,31 +194,90 @@ $kpiOldShops = $kpiSum['oldshops'];
 $kpiGot      = $kpiSum['got'];
 $kpiNo       = $kpiSum['no'];
 
-function renderStatRow(mysqli $db_conn, array $row, array $byManager, array $rawStats, array $levelColorMap, int $rank = 0, bool $indent = false, string $dateParam = '', array $districtsByMs = [], string $ordersDateParam = '', string $valueFromDate = '', string $valueToDate = ''): string {
+// Builds the "which shops" modal body for a Get Order / No Order click —
+// one row per shop, how many times, and the exact dates, so a manager can
+// see "ippadiye intha shop ku 2 thadava potteenga" instead of just a count.
+function buildOrderListModalHtml(string $modalId, string $title, array $rows): string {
+    $html = '<div class="modal fade" id="' . $modalId . '" tabindex="-1" aria-hidden="true">';
+    $html .= '<div class="modal-dialog modal-dialog-scrollable modal-lg"><div class="modal-content">';
+    $html .= '<div class="modal-header"><h5 class="modal-title">' . htmlspecialchars($title) . '</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>';
+    $html .= '<div class="modal-body">';
+    if (empty($rows)) {
+        $html .= '<p class="text-muted mb-0">No shops found for this range.</p>';
+    } else {
+        $html .= '<div style="overflow-x:auto;"><table class="mt" style="width:100%;"><thead><tr><th>S.No</th><th>Shop Name</th><th>Count</th><th>Date(s)</th></tr></thead><tbody>';
+        $sno = 0;
+        foreach ($rows as $r) {
+            $sno++;
+            $html .= '<tr><td>' . $sno . '</td><td>' . htmlspecialchars($r['shop_name']) . '</td><td>' . (int)$r['cnt'] . '</td><td>' . htmlspecialchars($r['dates'] ?? '') . '</td></tr>';
+        }
+        $html .= '</tbody></table></div>';
+    }
+    $html .= '</div></div></div></div>';
+    return $html;
+}
+
+function renderStatRow(mysqli $db_conn, array $row, array $byManager, array $rawStats, array $levelColorMap, array &$modalsOut, int $rank = 0, bool $indent = false, string $dateParam = '', array $districtsByMs = [], string $ordersDateParam = '', string $valueFromDate = '', string $valueToDate = '', string $orderFromDate = '', string $orderToDate = ''): string {
     $id = (int)$row['id'];
     $color = $levelColorMap[(int)$row['team_level_id']] ?? '#999999';
     [$sum, $ids] = subtreeSumAndIds($id, $byManager, $rawStats);
     $idsParam = implode(',', $ids);
 
-    // Day Napkin Value / Day Lumi Value — this row's own + whole downline's
-    // napkin/diaper TP Invoice Amount for the selected range, same
-    // scope-node -> TP ids -> district ids resolution marketing/dashboard.php
-    // already uses per DM, just unioned across every id in this row's subtree.
-    $rowScopeNodeIds = [];
-    foreach ($ids as $memberId) {
-        foreach (getMsAssignedTargetScopeNodes($db_conn, $memberId) as $node) {
-            $rowScopeNodeIds[(int)$node['id']] = true;
+    // Get Order / No Order "which shop" modals — same ids + same date range
+    // this row's own got/no counts above are computed from, so the modal
+    // list always reconciles with the number the manager clicked on.
+    $orderDateClause = ($orderFromDate !== '' && $orderToDate !== '')
+        ? " AND o.order_date BETWEEN '" . $db_conn->real_escape_string($orderFromDate) . "' AND '" . $db_conn->real_escape_string($orderToDate) . "'"
+        : '';
+    // Day Napkin Value / Day Lumi Value — the raw Get Order value itself (what
+    // the DM recorded when taking the order), split Napkin vs Diaper by
+    // product category, NOT whether a TP has actually invoiced it yet. Same
+    // qty * outlet_price * (1 - discount%) estimate convention
+    // manage_order_product.php's own "Get Order Value" card already uses, just
+    // grouped by category and scoped to this row's own ids. User explicitly
+    // asked for this instead of TP Invoice Amount, since Get Order and
+    // TP-invoiced can legitimately differ/lag by day.
+    $napkinValue = 0.0;
+    $lumiValue = 0.0;
+    $_vr = $db_conn->query("
+        SELECT p.category,
+               SUM(o.qty * p.outlet_price * (1 - o.discount_percentage/100)) AS value
+        FROM ms_orders o LEFT JOIN products p ON p.id = o.pr_id
+        WHERE o.ms_id IN ($idsParam) AND o.new_order='yes'$orderDateClause
+        GROUP BY p.category
+    ");
+    if ($_vr) {
+        while ($vr = $_vr->fetch_assoc()) {
+            $val = (float)($vr['value'] ?? 0);
+            if ($vr['category'] === 'diaper') { $lumiValue += $val; }
+            else { $napkinValue += $val; } // napkin + NULL/unknown category, same convention as the KPI Achieved filter ("!= 'diaper'")
         }
     }
-    $rowScopeNodeIds = array_keys($rowScopeNodeIds);
-    $rowTpIds = !empty($rowScopeNodeIds) ? getMsNodeTpIds($db_conn, $rowScopeNodeIds, true) : [];
-    $rowDistrictIds = !empty($rowScopeNodeIds) ? districtIdsFromScopeNodeIds($db_conn, $rowScopeNodeIds) : [];
-    $napkinValue = (!empty($rowTpIds) && !empty($rowDistrictIds))
-        ? getTpInvoiceAmountForDistricts($db_conn, $rowTpIds, $rowDistrictIds, $valueFromDate, $valueToDate)
-        : 0.0;
-    $lumiValue = (!empty($rowTpIds) && !empty($rowDistrictIds))
-        ? getTpDiaperInvoiceAmountForDistricts($db_conn, $rowTpIds, $rowDistrictIds, $valueFromDate, $valueToDate)
-        : 0.0;
+    $gotShopRows = [];
+    $_gr = $db_conn->query("
+        SELECT COALESCE(s.name, CONCAT('Shop #', o.shop_id)) AS shop_name, COUNT(DISTINCT o.order_id) AS cnt,
+               GROUP_CONCAT(DISTINCT DATE_FORMAT(o.order_date, '%d-%m-%Y') ORDER BY o.order_date SEPARATOR ', ') AS dates
+        FROM ms_orders o LEFT JOIN ms_shop s ON s.id = o.shop_id
+        WHERE o.ms_id IN ($idsParam) AND o.new_order='yes'$orderDateClause
+        GROUP BY o.shop_id
+        ORDER BY cnt DESC, shop_name ASC
+    ");
+    if ($_gr) { $gotShopRows = $_gr->fetch_all(MYSQLI_ASSOC); }
+    $noShopRows = [];
+    $_nr = $db_conn->query("
+        SELECT COALESCE(s.name, CONCAT('Shop #', o.shop_id)) AS shop_name, COUNT(*) AS cnt,
+               GROUP_CONCAT(DATE_FORMAT(o.order_date, '%d-%m-%Y') ORDER BY o.order_date SEPARATOR ', ') AS dates
+        FROM ms_orders o LEFT JOIN ms_shop s ON s.id = o.shop_id
+        WHERE o.ms_id IN ($idsParam) AND o.new_order='no'$orderDateClause
+        GROUP BY o.shop_id
+        ORDER BY cnt DESC, shop_name ASC
+    ");
+    if ($_nr) { $noShopRows = $_nr->fetch_all(MYSQLI_ASSOC); }
+    $gotModalId = 'gotOrderModal' . $id;
+    $noModalId  = 'noOrderModal' . $id;
+    $modalsOut[] = buildOrderListModalHtml($gotModalId, $row['ms_name'] . ' — Get Order Shops', $gotShopRows);
+    $modalsOut[] = buildOrderListModalHtml($noModalId, $row['ms_name'] . ' — No Order Shops', $noShopRows);
+
     $district = $districtsByMs[$id] ?? '';
     // SM/ASM rows don't carry their own location assignment (only individual
     // DMs do) — show the union of districts their whole team covers instead
@@ -211,10 +296,11 @@ function renderStatRow(mysqli $db_conn, array $row, array $byManager, array $raw
     $html .= '<td>' . ($indent ? '&#8618;&nbsp;' : '') . ($indent ? '' : '<b>') . htmlspecialchars($row['ms_name']) . ($indent ? '' : '</b>') . '</td>';
     $html .= '<td><span class="tp-tag" style="color:' . $color . ';background:' . $color . '1a;">' . htmlspecialchars($row['level_name'] ?: '-') . '</span></td>';
     $html .= '<td style="max-width:220px;">' . ($district !== '' ? '<span style="display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;" title="' . htmlspecialchars($district) . '">' . htmlspecialchars($district) . '</span>' : '<span class="text-muted" style="font-size:11px;">&mdash;</span>') . '</td>';
-    $html .= '<td><span class="stat-pill">' . htmlspecialchars((string)($sum['shops']), ENT_QUOTES, 'ISO-8859-1', false) . '</span></td>';
-    $html .= '<td><span class="stat-pill">' . htmlspecialchars((string)($sum['got']), ENT_QUOTES, 'ISO-8859-1', false) . '</span></td>';
+    $html .= '<td><span class="stat-pill">' . htmlspecialchars((string)($sum['totalshop']), ENT_QUOTES, 'ISO-8859-1', false) . '</span></td>';
+    $html .= '<td><span class="stat-pill">' . htmlspecialchars((string)($sum['newgotshops']), ENT_QUOTES, 'ISO-8859-1', false) . '</span></td>';
     $html .= '<td><span class="stat-pill">' . htmlspecialchars((string)($sum['oldshops']), ENT_QUOTES, 'ISO-8859-1', false) . '</span></td>';
-    $html .= '<td><span class="stat-pill">' . htmlspecialchars((string)($sum['no']), ENT_QUOTES, 'ISO-8859-1', false) . '</span></td>';
+    $html .= '<td><a href="javascript:void(0)" class="stat-pill" style="text-decoration:underline;color:#2563eb;" data-bs-toggle="modal" data-bs-target="#' . $gotModalId . '">' . htmlspecialchars((string)($sum['got']), ENT_QUOTES, 'ISO-8859-1', false) . '</a></td>';
+    $html .= '<td><a href="javascript:void(0)" class="stat-pill" style="text-decoration:underline;color:#2563eb;" data-bs-toggle="modal" data-bs-target="#' . $noModalId . '">' . htmlspecialchars((string)($sum['no']), ENT_QUOTES, 'ISO-8859-1', false) . '</a></td>';
     $html .= '<td><span class="stat-pill">&#8377;' . number_format($napkinValue, 2) . '</span></td>';
     $html .= '<td><span class="stat-pill">&#8377;' . number_format($lumiValue, 2) . '</span></td>';
     $html .= '<td>';
@@ -451,8 +537,9 @@ function renderStatRow(mysqli $db_conn, array $row, array $byManager, array $raw
                                                     <th>Level</th>
                                                     <th>District</th>
                                                     <th>Day Total Shop</th>
+                                                    <th>Get Order New Shop</th>
+                                                    <th>Get Order Old Shop</th>
                                                     <th>Day Get Orders</th>
-                                                    <th>Day Old Shop</th>
                                                     <th>Day No Order</th>
                                                     <th>Day Napkin Value</th>
                                                     <th>Day Lumi Value</th>
@@ -460,12 +547,12 @@ function renderStatRow(mysqli $db_conn, array $row, array $byManager, array $raw
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                            <?php $rank = 0; foreach ($byManager[$rootId] as $asm):
+                                            <?php $rank = 0; $orderModals = []; foreach ($byManager[$rootId] as $asm):
                                                 $asmId = (int)$asm['id'];
                                                 $rank++;
-                                                echo renderStatRow($db_conn, $asm, $byManager, $rawStats, $levelColorMap, $rank, false, $dateParam, $districtsByMs, $ordersDateParam, $targetFromDate, $targetToDate);
+                                                echo renderStatRow($db_conn, $asm, $byManager, $rawStats, $levelColorMap, $orderModals, $rank, false, $dateParam, $districtsByMs, $ordersDateParam, $targetFromDate, $targetToDate, $fromDate, $toDate);
                                                 $dmList = $byManager[$asmId] ?? [];
-                                                foreach ($dmList as $dm): echo renderStatRow($db_conn, $dm, $byManager, $rawStats, $levelColorMap, 0, true, $dateParam, $districtsByMs, $ordersDateParam, $targetFromDate, $targetToDate); endforeach;
+                                                foreach ($dmList as $dm): echo renderStatRow($db_conn, $dm, $byManager, $rawStats, $levelColorMap, $orderModals, 0, true, $dateParam, $districtsByMs, $ordersDateParam, $targetFromDate, $targetToDate, $fromDate, $toDate); endforeach;
                                             endforeach; ?>
                                             </tbody>
                                         </table>
@@ -474,6 +561,7 @@ function renderStatRow(mysqli $db_conn, array $row, array $byManager, array $raw
                                 </div>
                             </div>
                         </div>
+                        <?php echo implode('', $orderModals); ?>
                     <?php endif; ?>
 
                 </div>

@@ -33,7 +33,7 @@ if ($filterSubmitted) {
     // at least one line marked delivery_method='pickup') and filtered in PHP
     // further down, once that data is loaded, rather than at the SQL WHERE
     // clause below like the real status values.
-    $allowedStatusFilters = ['active', 'waiting', 'completed', 'cancelled', 'all', 'courier_pending', 'pickup'];
+    $allowedStatusFilters = ['active', 'waiting', 'completed', 'cancelled', 'all', 'courier_pending', 'pickup', 'completed_no_courier'];
     if (!in_array($statusFilter, $allowedStatusFilters, true)) $statusFilter = 'active';
 } else {
     $from_date = '';
@@ -63,6 +63,13 @@ if ($statusFilter === 'active') {
     $whereSql .= ' AND o.status = ?';
     $bindTypes .= 's';
     $bindValues[] = $statusFilter;
+} elseif ($statusFilter === 'completed_no_courier') {
+    // Narrowed further (no accepted courier_payments row) in PHP below, once
+    // courier_payments is actually loaded — same two-pass pattern as
+    // 'courier_pending'. Scoped to completed=status here at the SQL level
+    // since that part IS a real column value, unlike the "no accepted
+    // courier payment" condition.
+    $whereSql .= " AND o.status = 'completed'";
 }
 if ($typeFilter !== '') {
     $whereSql .= ' AND o.product_type = ?';
@@ -249,6 +256,45 @@ if ($statusFilter === 'courier_pending') {
     $totalOrders    = count($orders);
     $totalAmount    = array_sum(array_column($orders, 'total'));
     $completedCount = count(array_filter($orders, fn($o) => $o['status'] === 'completed'));
+}
+
+// 'completed_no_courier' — invoiced orders (tp_invoice_id set, status already
+// narrowed to 'completed' in SQL above) that have NO courier_payments row at
+// all with status='accepted'. Typically pickup-only orders (never needed
+// courier payment) plus any genuine anomaly worth a manual review. 2026-12-02,
+// user request — a dedicated place to track/record these, separate from the
+// normal courier accept/reject flow.
+if ($statusFilter === 'completed_no_courier') {
+    $orders = array_filter($orders, function ($o) {
+        foreach ($o['courier_payments'] as $c) {
+            if ($c['status'] === 'accepted') return false;
+        }
+        return true;
+    });
+    $totalOrders    = count($orders);
+    $totalAmount    = array_sum(array_column($orders, 'total'));
+    $completedCount = count($orders);
+
+    // Manual note column -- company staff's own record of "how much courier
+    // amount actually came in for this one", never fed into any official
+    // Received Amount total (Track dashboard, courier_payments, etc). Purely
+    // a bookkeeping field for this view. Self-migrating column.
+    $_manualColCheck = $db_conn->query("SHOW COLUMNS FROM tp_purchase_orders LIKE 'manual_courier_note_amount'");
+    if ($_manualColCheck && $_manualColCheck->num_rows === 0) {
+        $db_conn->query("ALTER TABLE tp_purchase_orders ADD COLUMN manual_courier_note_amount DECIMAL(12,2) NULL DEFAULT NULL AFTER excess_amount");
+    }
+    $manualNoteIds = array_keys($orders);
+    if (!empty($manualNoteIds)) {
+        $mnPlaceholders = implode(',', array_fill(0, count($manualNoteIds), '?'));
+        $mnTypes = str_repeat('i', count($manualNoteIds));
+        $mnStmt = $db_conn->prepare("SELECT id, manual_courier_note_amount FROM tp_purchase_orders WHERE id IN ($mnPlaceholders)");
+        $mnStmt->bind_param($mnTypes, ...$manualNoteIds);
+        $mnStmt->execute();
+        foreach ($mnStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $mn) {
+            $orders[$mn['id']]['manual_courier_note_amount'] = $mn['manual_courier_note_amount'];
+        }
+        $mnStmt->close();
+    }
 }
 
 // Each TP's current advance balance, batched for every TP appearing in this
@@ -495,6 +541,22 @@ $companyProfiles = $db_conn->query(
             <div class="content-wrapper">
                 <div class="container-fluid">
 
+                    <?php if (isset($_SESSION['errorMessage'])): $tpoErrorMsg = $_SESSION['errorMessage']; unset($_SESSION['errorMessage']); ?>
+                    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11.10.1/dist/sweetalert2.min.css">
+                    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.10.1"></script>
+                    <script>
+                    document.addEventListener('DOMContentLoaded', function() {
+                        Swal.fire({
+                            title: 'Error',
+                            html: '<div style="font-size:16px;color:#374151;"><?=addslashes(htmlspecialchars($tpoErrorMsg))?></div>',
+                            icon: 'error',
+                            confirmButtonText: 'OK',
+                            confirmButtonColor: '#dc2626'
+                        });
+                    });
+                    </script>
+                    <?php endif; ?>
+
                     <!-- Page Header -->
                     <div class="row">
                         <div class="col">
@@ -532,6 +594,7 @@ $companyProfiles = $db_conn->query(
                                                 <option value="all" <?=$statusFilter === 'all' ? 'selected' : ''?>>All (including cancelled)</option>
                                                 <option value="courier_pending" <?=$statusFilter === 'courier_pending' ? 'selected' : ''?>>Courier Pending</option>
                                                 <option value="pickup" <?=$statusFilter === 'pickup' ? 'selected' : ''?>>Pickup</option>
+                                                <option value="completed_no_courier" <?=$statusFilter === 'completed_no_courier' ? 'selected' : ''?>>Converted — No Courier Accepted</option>
                                             </select>
                                         </div>
                                         <div class="col-md-2">
@@ -603,6 +666,90 @@ $companyProfiles = $db_conn->query(
                         </div>
                     </div>
 
+                    <?php if ($statusFilter === 'completed_no_courier'): ?>
+                    <!-- Converted — No Courier Accepted: dedicated simple table, 2026-12-02 -->
+                    <div class="card">
+                        <div class="card-header">
+                            <span class="card-header-title">
+                                <i class="material-icons-outlined">list_alt</i>
+                                Converted — No Courier Accepted
+                            </span>
+                        </div>
+                        <div class="card-body">
+                            <div style="overflow-x:auto;">
+                                <table id="datatable1" style="width:100%;">
+                                    <thead>
+                                        <tr>
+                                            <th>#</th>
+                                            <th>TP ID</th>
+                                            <th>TP Name</th>
+                                            <th>Invoice</th>
+                                            <th>Boxes</th>
+                                            <th>Courier Amount (manual note)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php $i = 0; $manualTotal = 0.0; foreach ($orders as $oid => $o):
+                                            $boxes = 0;
+                                            foreach ($o['courier_payments'] as $cp) { $boxes = max($boxes, (int)$cp['total_boxes']); }
+                                            $manualAmt = $o['manual_courier_note_amount'] ?? null;
+                                            $manualTotal += (float)($manualAmt ?? 0);
+                                        ?>
+                                        <tr>
+                                            <td style="color:#9ca3af;font-size:13px;"><?php echo ++$i; ?></td>
+                                            <td><code style="font-size:12px;background:#f3f4f6;padding:2px 7px;border-radius:4px;"><?=htmlspecialchars($o['tp_code'])?></code></td>
+                                            <td><?=htmlspecialchars($o['tp_name'])?></td>
+                                            <td>
+                                                <?php if ($o['tp_invoice_id'] && isset($invNumbers[$o['tp_invoice_id']])): ?>
+                                                <a href="tp-invoice-print.php?id=<?=urlencode(base64_encode($o['tp_invoice_id']))?>" target="_blank">
+                                                    <code style="font-size:12px;background:#f3f4f6;padding:2px 7px;border-radius:4px;color:#667eea;"><?=htmlspecialchars($invNumbers[$o['tp_invoice_id']])?></code>
+                                                </a>
+                                                <?php else: ?>&mdash;<?php endif; ?>
+                                            </td>
+                                            <td><?=$boxes?></td>
+                                            <td>
+                                                <input type="number" step="0.01" min="0" class="form-control manual-courier-note"
+                                                       data-po-id="<?=(int)$oid?>"
+                                                       value="<?=$manualAmt !== null ? htmlspecialchars((string)$manualAmt) : ''?>"
+                                                       style="max-width:150px;display:inline-block;" placeholder="0.00">
+                                                <span class="manual-note-saved" style="font-size:11px;color:#16a34a;display:none;margin-left:6px;">Saved</span>
+                                            </td>
+                                        </tr>
+                                        <?php endforeach; ?>
+                                        <tr style="font-weight:700;background:#f9fafb;">
+                                            <td colspan="5" style="text-align:right;">Total</td>
+                                            <td>&#8377;<?=number_format($manualTotal, 2)?></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                                <p class="text-muted" style="font-size:11.5px;margin-top:8px;">
+                                    This is a manual note for company's own record only — it does not affect Track's
+                                    Received Amount or any official courier-payment total.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    <script>
+                    document.querySelectorAll('.manual-courier-note').forEach(function (inp) {
+                        var t;
+                        inp.addEventListener('change', function () {
+                            var el = this;
+                            clearTimeout(t);
+                            $.post('save-manual-courier-note-ajax.php', { po_id: el.dataset.poId, amount: el.value })
+                                .done(function (data) {
+                                    if (data.success) {
+                                        var badge = el.parentElement.querySelector('.manual-note-saved');
+                                        badge.style.display = 'inline';
+                                        setTimeout(function () { badge.style.display = 'none'; }, 1500);
+                                    } else {
+                                        alert(data.message || 'Could not save.');
+                                    }
+                                })
+                                .fail(function () { alert('Could not reach the server.'); });
+                        });
+                    });
+                    </script>
+                    <?php else: ?>
                     <!-- Table Card -->
                     <div class="card">
                         <div class="card-header">
@@ -657,10 +804,83 @@ $companyProfiles = $db_conn->query(
                                                     <?php else: ?>
                                                     Completed
                                                     <?php endif; ?>
-                                                <?php else: ?>
-                                                <a href="add-tp-invoice.php?po_id=<?=urlencode($oid)?>" class="btn-invoice">
-                                                    <i class="material-icons" style="font-size:15px;">receipt_long</i> Invoice
-                                                </a>
+                                                <?php else:
+                                                    $_hasAcceptedCourier = false;
+                                                    $_hasPendingCourier = false;
+                                                    $_courierAmt = 0.0;
+                                                    foreach ($o['courier_payments'] as $_cp) {
+                                                        if ($_cp['status'] === 'accepted') { $_hasAcceptedCourier = true; }
+                                                        if ($_cp['status'] === 'pending_review') {
+                                                            $_hasPendingCourier = true;
+                                                            $_courierAmt += (float)($_cp['detected_amount'] ?? $_cp['required_amount']);
+                                                        }
+                                                    }
+                                                    $_confirmModalId = 'invoiceConfirmModal-' . (int)$oid;
+                                                ?>
+                                                    <?php if ($_hasAcceptedCourier): ?>
+                                                    <a href="add-tp-invoice.php?po_id=<?=urlencode($oid)?>" class="btn-invoice">
+                                                        <i class="material-icons" style="font-size:15px;">receipt_long</i> Invoice
+                                                    </a>
+                                                    <?php else: ?>
+                                                    <button type="button" class="btn-invoice" style="border:none;" data-bs-toggle="modal" data-bs-target="#<?=$_confirmModalId?>">
+                                                        <i class="material-icons" style="font-size:15px;">receipt_long</i> Invoice
+                                                    </button>
+                                                    <?php endif; ?>
+
+                                                    <?php if (!$_hasAcceptedCourier): ?>
+                                                    <div class="modal fade" id="<?=$_confirmModalId?>" tabindex="-1" aria-hidden="true">
+                                                      <div class="modal-dialog modal-dialog-centered">
+                                                        <div class="modal-content" style="border:none;border-radius:14px;overflow:hidden;">
+                                                          <div class="modal-header" style="border-bottom:1px solid #e9ecef;">
+                                                            <h6 class="modal-title" style="font-weight:700;color:#1f2937;">
+                                                              <?php if ($_hasPendingCourier): ?>
+                                                              <i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;margin-right:5px;color:#b45309;">warning_amber</i> Courier Payment Pending Review
+                                                              <?php elseif (!empty($o['has_pickup'])): ?>
+                                                              <i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;margin-right:5px;color:#16a34a;">local_shipping</i> TP Pickup Order
+                                                              <?php else: ?>
+                                                              <i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;margin-right:5px;color:#d97706;">hourglass_empty</i> Courier Payment Not Submitted Yet
+                                                              <?php endif; ?>
+                                                            </h6>
+                                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                          </div>
+                                                          <div class="modal-body" style="padding:18px 22px;font-size:13px;">
+                                                            <?php if ($_hasPendingCourier): ?>
+                                                            <p style="color:#6b7280;margin-bottom:0;">Courier payment for this order (₹<?=number_format($_courierAmt, 2)?>) is still pending review. Please accept it first on the Received page before invoicing this order.</p>
+                                                            <?php else: ?>
+                                                            <p style="color:#6b7280;margin-bottom:12px;">
+                                                                <?php if (!empty($o['has_pickup'])): ?>
+                                                                This TP marked this order for self-pickup — no courier payment is expected. Choose how to proceed:
+                                                                <?php else: ?>
+                                                                This TP has not submitted a courier payment for this order yet. Choose how to proceed:
+                                                                <?php endif; ?>
+                                                            </p>
+                                                            <table class="table table-sm" style="margin-bottom:0;">
+                                                              <tr><td style="color:#6b7280;">PO</td><td style="font-weight:600;">#<?=(int)$oid?></td></tr>
+                                                              <tr><td style="color:#6b7280;">TP</td><td style="font-weight:600;"><?=htmlspecialchars($o['tp_code'])?> — <?=htmlspecialchars($o['tp_name'])?></td></tr>
+                                                              <tr><td style="color:#6b7280;vertical-align:top;">Products</td><td>
+                                                                <?php foreach ($o['lines'] as $_ln): ?>
+                                                                <div><?=htmlspecialchars($_ln['product'])?> × <?=(int)$_ln['qty']?></div>
+                                                                <?php endforeach; ?>
+                                                              </td></tr>
+                                                              <tr><td style="color:#6b7280;">Courier Amount</td><td style="font-weight:700;color:#9ca3af;">Not submitted</td></tr>
+                                                            </table>
+                                                            <?php endif; ?>
+                                                          </div>
+                                                          <div class="modal-footer" style="border-top:1px solid #e9ecef;">
+                                                            <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                                                            <?php if (!$_hasPendingCourier): ?>
+                                                            <a href="add-tp-invoice.php?po_id=<?=urlencode($oid)?>&resolution=pickup_later" class="btn btn-sm" style="background:#16a34a;color:#fff;">
+                                                                <i class="material-icons" style="font-size:13px;vertical-align:-2px;">local_shipping</i> Pickup
+                                                            </a>
+                                                            <a href="add-tp-invoice.php?po_id=<?=urlencode($oid)?>&resolution=auto_later_pay" class="btn btn-sm" style="background:#d97706;color:#fff;">
+                                                                <i class="material-icons" style="font-size:13px;vertical-align:-2px;">hourglass_empty</i> Auto Later Pay
+                                                            </a>
+                                                            <?php endif; ?>
+                                                          </div>
+                                                        </div>
+                                                      </div>
+                                                    </div>
+                                                    <?php endif; ?>
                                                 <?php endif; ?>
                                             </td>
                                             <td>
@@ -814,6 +1034,7 @@ $companyProfiles = $db_conn->query(
                             </div>
                         </div>
                     </div>
+                    <?php endif; ?>
 
                 </div>
             </div>
