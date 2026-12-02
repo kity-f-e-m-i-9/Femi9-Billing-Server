@@ -26,6 +26,66 @@ function msManagerChainIds($db_conn, int $ms_id): array {
 	return $ids;
 }
 
+// A district just reassigned (exclusively) to $newOwnerId takes its DMs'
+// reporting line with it: any marketing_staff whose own location falls
+// inside one of the newly-claimed location ids (or a descendant of one —
+// Division/Taluk/Firka under a reassigned District), AND who currently
+// reports to one of the specific people who just lost that location
+// ($evictedMsIds, captured by the caller before running the eviction
+// DELETE), gets manager_id repointed to $newOwnerId. Never touches a DM
+// who happens to share the location for an unrelated reason (reports to
+// someone NOT in $evictedMsIds) or the new owner's own record. 2026-12-02,
+// explicit user request ("antha district la iruka dm ellam hari ku kila
+// varanum") — hierarchy now follows territory on a takeover, not just the
+// plain location-ownership row.
+function msReassignManagersForTerritoryTakeover($db_conn, int $newOwnerId, array $assignedLocIds, array $evictedMsIds): void {
+	$assignedLocIds = array_values(array_unique(array_map('intval', $assignedLocIds)));
+	$evictedMsIds = array_values(array_unique(array_map('intval', $evictedMsIds)));
+	if (empty($assignedLocIds) || empty($evictedMsIds)) return;
+
+	$locPh = implode(',', array_fill(0, count($assignedLocIds), '?'));
+	$locTypes = str_repeat('i', count($assignedLocIds));
+	$stmt = $db_conn->prepare(
+		"WITH RECURSIVE node_tree AS (
+			SELECT id FROM partner_location_nodes WHERE id IN ($locPh)
+			UNION ALL
+			SELECT n.id FROM partner_location_nodes n JOIN node_tree nt ON n.parent_id = nt.id
+		 )
+		 SELECT DISTINCT msl.ms_id
+		 FROM marketing_staff_locations msl
+		 JOIN marketing_staff ms ON ms.id = msl.ms_id
+		 WHERE msl.location_id IN (SELECT id FROM node_tree)
+		   AND ms.deleted_at IS NULL AND ms.id != ?"
+	);
+	$types = $locTypes . 'i';
+	$stmt->bind_param($types, ...array_merge($assignedLocIds, [$newOwnerId]));
+	$stmt->execute();
+	$candidateIds = array_map(fn($r) => (int)$r['ms_id'], $stmt->get_result()->fetch_all(MYSQLI_ASSOC));
+	$stmt->close();
+	if (empty($candidateIds)) return;
+
+	$evictedSet = array_flip($evictedMsIds);
+	$ph2 = implode(',', array_fill(0, count($candidateIds), '?'));
+	$types2 = str_repeat('i', count($candidateIds));
+	$stmt2 = $db_conn->prepare("SELECT id, manager_id FROM marketing_staff WHERE id IN ($ph2)");
+	$stmt2->bind_param($types2, ...$candidateIds);
+	$stmt2->execute();
+	$toReassign = [];
+	foreach ($stmt2->get_result()->fetch_all(MYSQLI_ASSOC) as $row) {
+		if ($row['manager_id'] !== null && isset($evictedSet[(int)$row['manager_id']])) {
+			$toReassign[] = (int)$row['id'];
+		}
+	}
+	$stmt2->close();
+	if (empty($toReassign)) return;
+
+	$ph3 = implode(',', array_fill(0, count($toReassign), '?'));
+	$stmt3 = $db_conn->prepare("UPDATE marketing_staff SET manager_id = ? WHERE id IN ($ph3)");
+	$stmt3->bind_param('i' . str_repeat('i', count($toReassign)), ...array_merge([$newOwnerId], $toReassign));
+	$stmt3->execute();
+	$stmt3->close();
+}
+
 // Every staff member anywhere below $ms_id in the reporting chain (not just
 // direct reports) — same BFS marketing/dashboard.php already uses to collect
 // a person's DMs, generalized to any depth. Used alongside
@@ -139,13 +199,26 @@ if(isset($_REQUEST['add-customer']))
 				$protected_ids[] = $new_ms_id;
 				$loc_ph  = implode(',', array_fill(0, count($assigned_loc_ids), '?'));
 				$prot_ph = implode(',', array_fill(0, count($protected_ids), '?'));
+				$bindVals = array_merge($assigned_loc_ids, $protected_ids);
+				$types = str_repeat('i', count($assigned_loc_ids)) . str_repeat('i', count($protected_ids));
+
+				$stmt_evicted = $db_conn->prepare(
+					"SELECT DISTINCT ms_id FROM marketing_staff_locations WHERE location_id IN ($loc_ph) AND ms_id NOT IN ($prot_ph)"
+				);
+				$stmt_evicted->bind_param($types, ...$bindVals);
+				$stmt_evicted->execute();
+				$evicted_ms_ids = array_map(fn($r) => (int)$r['ms_id'], $stmt_evicted->get_result()->fetch_all(MYSQLI_ASSOC));
+				$stmt_evicted->close();
+
 				$stmt_reassign = $db_conn->prepare(
 					"DELETE FROM marketing_staff_locations WHERE location_id IN ($loc_ph) AND ms_id NOT IN ($prot_ph)"
 				);
-				$types = str_repeat('i', count($assigned_loc_ids)) . str_repeat('i', count($protected_ids));
-				$stmt_reassign->bind_param($types, ...array_merge($assigned_loc_ids, $protected_ids));
+				$stmt_reassign->bind_param($types, ...$bindVals);
 				$stmt_reassign->execute();
 				$stmt_reassign->close();
+
+				// Hierarchy follows territory — see this function's own comment.
+				msReassignManagersForTerritoryTakeover($db_conn, $new_ms_id, $assigned_loc_ids, $evicted_ms_ids);
 			}
 		}
 
@@ -239,13 +312,26 @@ if(isset($_REQUEST['update-customer']))
 				$protected_ids[] = $update_id_int;
 				$loc_ph  = implode(',', array_fill(0, count($assigned_loc_ids), '?'));
 				$prot_ph = implode(',', array_fill(0, count($protected_ids), '?'));
+				$bindVals = array_merge($assigned_loc_ids, $protected_ids);
+				$types = str_repeat('i', count($assigned_loc_ids)) . str_repeat('i', count($protected_ids));
+
+				$stmt_evicted = $db_conn->prepare(
+					"SELECT DISTINCT ms_id FROM marketing_staff_locations WHERE location_id IN ($loc_ph) AND ms_id NOT IN ($prot_ph)"
+				);
+				$stmt_evicted->bind_param($types, ...$bindVals);
+				$stmt_evicted->execute();
+				$evicted_ms_ids = array_map(fn($r) => (int)$r['ms_id'], $stmt_evicted->get_result()->fetch_all(MYSQLI_ASSOC));
+				$stmt_evicted->close();
+
 				$stmt_reassign = $db_conn->prepare(
 					"DELETE FROM marketing_staff_locations WHERE location_id IN ($loc_ph) AND ms_id NOT IN ($prot_ph)"
 				);
-				$types = str_repeat('i', count($assigned_loc_ids)) . str_repeat('i', count($protected_ids));
-				$stmt_reassign->bind_param($types, ...array_merge($assigned_loc_ids, $protected_ids));
+				$stmt_reassign->bind_param($types, ...$bindVals);
 				$stmt_reassign->execute();
 				$stmt_reassign->close();
+
+				// Hierarchy follows territory — see this function's own comment.
+				msReassignManagersForTerritoryTakeover($db_conn, $update_id_int, $assigned_loc_ids, $evicted_ms_ids);
 			}
 		}
 

@@ -272,9 +272,11 @@ while($result_currency=mysqli_fetch_array($fetch_currency))
 <td width="50%">
 <table id="noneborder">
 <?php
-//get godown details
+//get godown details — no finance_only permission filter: a print of an
+// already-created invoice must always show its real seller (see
+// shop-user-invoice-print.php's own fix for the same gap).
 $from_user_id=$result_Invoice_Details['user_id'];
-$select_Godown="select * from company_godown where id='$from_user_id' AND " . godown_finance_filter_sql($db_conn);
+$select_Godown="select * from company_godown where id='$from_user_id'";
 $fetch_Godown=mysqli_query($db_conn,$select_Godown);
 $result_Godown=mysqli_fetch_array($fetch_Godown);
 ?>

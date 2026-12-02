@@ -124,6 +124,7 @@ $i = 0;
         .action-btn { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:6px; transition:background .15s; text-decoration:none; }
         .action-btn.print  { color:#0369a1; } .action-btn.print:hover  { background:#e0f2fe; }
         .action-btn.ship   { color:#92400e; } .action-btn.ship:hover   { background:#fef3c7; }
+        .action-btn.dispatch { color:#4338ca; } .action-btn.dispatch:hover { background:#e0e7ff; }
 
         .filter-card { background:linear-gradient(135deg,#667eea 0%,#764ba2 100%); color:#fff; border-radius:10px; padding:18px 20px; margin-bottom:20px; }
         .filter-card .form-label { color:#fff; font-weight:500; margin-bottom:4px; font-size:12.5px; }
@@ -321,6 +322,9 @@ $i = 0;
                                                     <i class="material-icons-outlined" style="font-size:19px;">print</i>
                                                 </a>
                                                 <?php if (!empty($inv['po_id'])): ?>
+                                                <a href="cp-dispatch-slip-print.php?po_id=<?php echo (int)$inv['po_id']; ?>" target="_blank" class="action-btn dispatch" title="Dispatch Slip">
+                                                    <i class="material-icons-outlined" style="font-size:19px;">local_shipping</i>
+                                                </a>
                                                 <a href="cp-shipping-label-print.php?po_id=<?php echo (int)$inv['po_id']; ?>" target="_blank" class="action-btn ship" title="Shipping Labels">
                                                     <i class="material-icons-outlined" style="font-size:19px;">label</i>
                                                 </a>

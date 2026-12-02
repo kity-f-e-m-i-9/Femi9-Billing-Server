@@ -159,9 +159,11 @@ $result_Invoice_Details=mysqli_fetch_array($fetch_Invoice_Details);
 <td width="50%">
 <table id="noneborder">
 <?php
-//get godown details
+//get godown details — no finance_only permission filter: a print of an
+// already-created transfer must always show its real source/destination
+// godowns (see shop-user-invoice-print.php's own fix for the same gap).
 $from_user_id=$result_Invoice_Details['send_from'];
-$select_Godown="select * from company_godown where id='$from_user_id' AND " . godown_finance_filter_sql($db_conn);
+$select_Godown="select * from company_godown where id='$from_user_id'";
 $fetch_Godown=mysqli_query($db_conn,$select_Godown);
 $result_Godown=mysqli_fetch_array($fetch_Godown);
 ?>
@@ -186,7 +188,7 @@ $result_Godown=mysqli_fetch_array($fetch_Godown);
 
 <?php
 $send_to=$result_Invoice_Details['send_to'];
-$select_customer="select * from company_godown where id='$send_to' AND " . godown_finance_filter_sql($db_conn);
+$select_customer="select * from company_godown where id='$send_to'";
 $fetch_customer=mysqli_query($db_conn,$select_customer);
 $result_customer=mysqli_fetch_array($fetch_customer);
 ?>

@@ -4,6 +4,39 @@ include("config.php");
 error_reporting(0);
 
 date_default_timezone_set("Asia/Kolkata");
+
+// Self-migrating guards — if a live DB copy is missing either of these
+// (older schema snapshot than local), create them instead of this page
+// throwing a fatal error on the query just below.
+$_tpoColCheck = $db_conn->query("SHOW COLUMNS FROM tp_purchase_orders LIKE 'tp_invoice_id'");
+if ($_tpoColCheck && $_tpoColCheck->num_rows === 0) {
+    $db_conn->query("ALTER TABLE tp_purchase_orders ADD COLUMN tp_invoice_id INT(10) UNSIGNED NULL DEFAULT NULL, ADD KEY idx_tpo_invoice (tp_invoice_id)");
+}
+$db_conn->query("CREATE TABLE IF NOT EXISTS tp_courier_payments (
+    id INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+    territory_partner_id INT(10) UNSIGNED NOT NULL,
+    product_type ENUM('napkin','diaper') NOT NULL,
+    total_boxes INT(10) UNSIGNED NOT NULL,
+    total_covers INT(10) UNSIGNED NOT NULL DEFAULT 0,
+    required_amount DECIMAL(10,2) NOT NULL,
+    detected_amount DECIMAL(10,2) DEFAULT NULL,
+    reference_number VARCHAR(100) DEFAULT NULL,
+    ocr_raw_text TEXT DEFAULT NULL,
+    image_hash CHAR(64) DEFAULT NULL,
+    payment_date DATE DEFAULT NULL,
+    file_path VARCHAR(255) NOT NULL,
+    status ENUM('pending_review','accepted','rejected') NOT NULL DEFAULT 'pending_review',
+    rejection_reason VARCHAR(500) DEFAULT NULL,
+    po_id INT(10) UNSIGNED DEFAULT NULL,
+    reviewed_by VARCHAR(100) DEFAULT NULL,
+    reviewed_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_tcp_pool (territory_partner_id, product_type, po_id),
+    KEY idx_tcp_po (po_id),
+    KEY idx_tcp_hash (image_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+
 $title = "Dashboard";
 $today = date("Y-m-d");
 $from_date = $_GET['from_date'] ?? $today;
