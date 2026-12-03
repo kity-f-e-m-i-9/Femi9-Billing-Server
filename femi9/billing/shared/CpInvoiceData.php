@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/DispatchSlipSettings.php';
+
 /**
  * Loads everything render_cp_invoice_html() (CpInvoiceHtml.php) needs for
  * one CP invoice (which doubles as its delivery note). Mirrors the shape of
@@ -31,7 +33,7 @@ function load_cp_invoice_data(mysqli $db_conn, int $inv_id): ?array {
     }
 
     $stmt2 = $db_conn->prepare("
-        SELECT cpii.quantity, cpii.rate, cpii.amount, p.productName, p.hsn
+        SELECT cpii.quantity, cpii.rate, cpii.amount, p.productName, p.hsn, p.packs_per_carton
         FROM cp_invoice_items cpii
         JOIN products p ON p.id = cpii.product_id
         WHERE cpii.cp_invoice_id = ?
@@ -42,11 +44,26 @@ function load_cp_invoice_data(mysqli $db_conn, int $inv_id): ?array {
     $result_Items = $stmt2->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt2->close();
 
+    // Boxes column (2026-12-02, user request) — same cross-product box-
+    // pooling math dispatchSlipComputeBoxes() already gives the TP Dispatch
+    // Slip, so a CP invoice's own Box count always agrees with it.
+    $po_items_for_boxes = array_map(fn($r) => [
+        'qty' => (int)$r['quantity'],
+        'packs_per_carton' => $r['packs_per_carton'],
+        'productName' => $r['productName'],
+    ], $result_Items);
+    $cp_box_totals = dispatchSlipComputeBoxes($db_conn, $po_items_for_boxes);
+    foreach ($result_Items as $i => &$row) {
+        $row['box_display'] = $po_items_for_boxes[$i]['box_display'] ?? '';
+    }
+    unset($row);
+
     global $business_name;
 
     return [
         'result_Invoice_Details' => $result_Invoice_Details,
         'result_Items'           => $result_Items,
         'business_name'          => $business_name ?? '',
+        'cp_box_totals'          => $cp_box_totals,
     ];
 }

@@ -19,6 +19,7 @@ function render_cp_invoice_html(array $invData): string {
     $inv = $invData['result_Invoice_Details'];
     $items = $invData['result_Items'];
     $business_name = $invData['business_name'];
+    $box_totals = $invData['cp_box_totals'] ?? null;
 
     $delivery_line1 = $inv['use_default_delivery_address'] ? $inv['branch_line1'] : ($inv['custom_delivery_line1'] ?? '');
     $delivery_line2 = $inv['use_default_delivery_address'] ? $inv['branch_line2'] : ($inv['custom_delivery_line2'] ?? '');
@@ -123,6 +124,7 @@ function render_cp_invoice_html(array $invData): string {
     <td id="rightlaign">HSN/SAC</td>
     <td id="rightlaign">Qty</td>
     <td id="rightlaign">Rate</td>
+    <td id="rightlaign">Boxes</td>
     <td id="rightlaign">Amount</td>
     </tr>
     <?php foreach ($items as $i => $item): ?>
@@ -132,6 +134,7 @@ function render_cp_invoice_html(array $invData): string {
     <td id="rightlaign"><?= htmlspecialchars($item['hsn'] ?? '') ?></td>
     <td id="rightlaign"><?= (int)$item['quantity'] ?></td>
     <td id="rightlaign"><?= number_format((float)$item['rate'], 2) ?></td>
+    <td id="rightlaign"><?= htmlspecialchars((string)($item['box_display'] ?? '')) ?></td>
     <td id="rightlaign"><?= number_format((float)$item['amount'], 2) ?></td>
     </tr>
     <?php endforeach; ?>
@@ -139,6 +142,7 @@ function render_cp_invoice_html(array $invData): string {
     <td></td><td></td><td></td>
     <td id="rightlaign"><b><?= $totalQty ?></b></td>
     <td></td>
+    <td id="rightlaign"><b><?= $box_totals ? htmlspecialchars($box_totals['TotalBoxesDisplay']) : '' ?></b></td>
     <td id="rightlaign"><b><?= number_format((float)$inv['total_amount'], 2) ?></b></td>
     </tr>
     </table>

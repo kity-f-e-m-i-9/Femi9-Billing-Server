@@ -530,13 +530,17 @@ $invno = 0; foreach ($invoice_items as $item):
 </table>
 <div style="clear:both;"></div>
 </div>
-<div align="center">SUBJECT TO ERODE JURISDICTION</div>
-<div align="center">
-    This is a Computer Generated Invoice
-    <?php if (!empty($result_Invoice_Details['cp_district'])): ?>
-    &nbsp;|&nbsp; <?= htmlspecialchars($result_Invoice_Details['cp_district']); ?>
-    <?php endif; ?>
-</div>
+<?php
+// A CP-sourced invoice (stock moved from that Channel Partner's own
+// location, not a company godown) is subject to THAT CP's own district
+// jurisdiction instead of the company's Erode HQ — cp_district only ever
+// resolves (via source_cp_id or the legacy source_location_id join, see
+// TpInvoiceData.php) when the invoice is genuinely CP-sourced, so it
+// doubles as the "is this CP-sourced" signal. 2026-12-02, user request.
+$__jurisdiction = !empty($result_Invoice_Details['cp_district']) ? strtoupper($result_Invoice_Details['cp_district']) : 'ERODE';
+?>
+<div align="center">SUBJECT TO <?= htmlspecialchars($__jurisdiction); ?> JURISDICTION</div>
+<div align="center">This is a Computer Generated Invoice</div>
 <?php if (!$forPdf): ?>
 <div id="gstTipBox"></div>
 <script>
