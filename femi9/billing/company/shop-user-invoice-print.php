@@ -295,9 +295,33 @@ while($result_currency=mysqli_fetch_array($fetch_currency))
 // own permission level (the filter only belongs on screens that let someone
 // CHOOSE a godown, not on a read-only print of a fact that already happened).
 $from_user_id=$result_Invoice_Details['from_user_id'];
-$select_Godown="select * from company_godown where id='$from_user_id'";
-$fetch_Godown=mysqli_query($db_conn,$select_Godown);
-$result_Godown=mysqli_fetch_array($fetch_Godown);
+$from_user_type=$result_Invoice_Details['from_user_type'] ?? '';
+if ($from_user_type === 'territory_partner') {
+    // This shop invoice was raised by a Territory Partner, not Company/CP —
+    // from_user_id is a territory_partners.id, never a company_godown.id, so
+    // querying company_godown here always came back empty (blank
+    // GSTIN/State/Contact/Email on the printed invoice). Resolve the TP's own
+    // seller details instead, same field convention as
+    // shared/ShopInvoiceHtml.php (the TP's own logged-in print page).
+    $tpSellerRow = mysqli_fetch_array(mysqli_query($db_conn, "SELECT * FROM territory_partners WHERE id='" . (int)$from_user_id . "' LIMIT 1"));
+    $tpProfile   = mysqli_fetch_array(mysqli_query($db_conn, "SELECT * FROM users_profile WHERE user_tempid='" . (int)$from_user_id . "' AND usertype='territory_partner' LIMIT 1"));
+    $result_Godown = [
+        'logo'         => !empty($tpProfile['logo']) ? ('bussiness_logo/' . $tpProfile['logo']) : null,
+        'gname'        => $tpProfile['companyname'] ?? $tpSellerRow['company_name'] ?? $tpSellerRow['name'] ?? '',
+        'address_line1'=> $tpSellerRow['branch_line1'] ?? '',
+        'address_line2'=> trim(($tpSellerRow['branch_line2'] ?? '') . (!empty($tpSellerRow['branch_city']) ? ', ' . $tpSellerRow['branch_city'] : '') . (!empty($tpSellerRow['branch_pincode']) ? ' - ' . $tpSellerRow['branch_pincode'] : ''), ', '),
+        'gstin'        => $tpSellerRow['gstin'] ?? '',
+        'state'        => $tpSellerRow['branch_state'] ?? '',
+        'state_code'   => '',
+        'contact'      => $tpSellerRow['mobile'] ?? '',
+        'email'        => $tpSellerRow['email'] ?? '',
+        'acname'       => '', 'acnumber' => '', 'bankname' => '', 'branchname' => '', 'ifsc' => '', 'upinumber' => '',
+    ];
+} else {
+    $select_Godown="select * from company_godown where id='$from_user_id'";
+    $fetch_Godown=mysqli_query($db_conn,$select_Godown);
+    $result_Godown=mysqli_fetch_array($fetch_Godown);
+}
 ?>
 <tr valign="top">
 <td>

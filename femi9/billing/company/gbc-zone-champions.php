@@ -97,12 +97,26 @@ foreach ($zones as $z) {
         if ($m['lumi9'] > 0 && ($lumi9Champion === null || $m['lumi9'] > $lumi9Champion['lumi9'])) { $lumi9Champion = $m; }
     }
     usort($members, fn($a, $b) => ($b['femi9'] + $b['lumi9']) <=> ($a['femi9'] + $a['lumi9']));
+    $zoneTotalPoints = 0.0;
+    foreach ($members as $m) { $zoneTotalPoints += $m['femi9'] + $m['lumi9']; }
     $zoneRows[] = [
         'name' => $z['name'],
+        'districts' => getZoneDistrictNames($db_conn, $zoneId),
+        'total_points' => $zoneTotalPoints,
         'femi9_champion' => $femi9Champion,
         'lumi9_champion' => $lumi9Champion,
         'members' => $members,
     ];
+}
+
+// Highest-combined-points zone shown first and flagged as the current
+// overall leader — user-requested 2026-12-07 ("entha zone highest point
+// iruka zone ahh ... top la irukunu kattanum"). Only a zone with real
+// qualifying points (>0) can be the leader; ties keep getAllZonesWithCounts()'s
+// original order (stable usort).
+usort($zoneRows, fn($a, $b) => $b['total_points'] <=> $a['total_points']);
+if (!empty($zoneRows) && $zoneRows[0]['total_points'] > 0) {
+    $zoneRows[0]['is_top'] = true;
 }
 ?>
 <!DOCTYPE html>
@@ -141,13 +155,16 @@ foreach ($zones as $z) {
         .gzc-table th { background:#f7f7f6; font-weight:600; color:#52514e; text-transform:uppercase; font-size:11px; letter-spacing:.3px; }
         .gzc-table td.num { text-align:right; }
         .gzc-rank-1 { background:#fff8e1; }
-        .gzc-side-btn { position:fixed; top:50%; transform:translateY(-50%); z-index:1000; width:46px; height:46px; border-radius:50%; border:2px solid #764ba2; background:#fff; color:#764ba2; display:flex; align-items:center; justify-content:center; box-shadow:0 2px 10px rgba(0,0,0,0.15); cursor:pointer; }
-        .gzc-side-btn:hover { background:#764ba2; color:#fff; }
-        .gzc-side-btn:disabled { opacity:.35; cursor:default; }
-        .gzc-side-btn:disabled:hover { background:#fff; color:#764ba2; }
-        .gzc-side-left { left:14px; }
-        .gzc-side-right { right:14px; }
-        .gzc-nav-label-floating { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); z-index:1000; background:#4A1960; color:#FFE9A8; font-weight:700; font-size:13px; padding:8px 20px; border-radius:999px; box-shadow:0 4px 14px rgba(0,0,0,0.25); white-space:nowrap; }
+        .gzc-zone-nav { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:18px; padding-top:14px; border-top:1px solid #eee; flex-wrap:wrap; }
+        .gzc-zone-nav-btn { display:inline-flex; align-items:center; gap:4px; border:2px solid #764ba2; background:#fff; color:#764ba2; border-radius:999px; padding:7px 16px; font-weight:700; font-size:12.5px; cursor:pointer; }
+        .gzc-zone-nav-btn:hover:not(:disabled) { background:#764ba2; color:#fff; }
+        .gzc-zone-nav-btn:disabled { opacity:.35; cursor:default; }
+        .gzc-zone-nav-btn i { font-size:17px; }
+        .gzc-zone-nav-label { background:#4A1960; color:#FFE9A8; font-weight:700; font-size:12.5px; padding:7px 18px; border-radius:999px; white-space:nowrap; }
+        .gzc-row-pagination { display:flex; align-items:center; justify-content:flex-end; gap:6px; padding:10px 2px 0; flex-wrap:wrap; }
+        .gzc-row-pagination button { padding:4px 11px; border-radius:6px; border:1px solid #e5e7eb; background:#fff; color:#374151; font-size:12.5px; font-weight:600; cursor:pointer; }
+        .gzc-row-pagination button.active { background:#667eea; border-color:#667eea; color:#fff; }
+        .gzc-row-pagination button:disabled { opacity:.4; cursor:default; }
         .gzc-hoverable { cursor:pointer; }
         .gzc-hoverable:hover { background:#fff3cd; }
         .gzc-hoverable small { color:#777; font-weight:600; }
@@ -159,6 +176,26 @@ foreach ($zones as $z) {
         .gzc-bd-pagination button { padding:4px 11px; border-radius:6px; border:1px solid #e5e7eb; background:#fff; color:#374151; font-size:12.5px; font-weight:600; cursor:pointer; }
         .gzc-bd-pagination button.active { background:#667eea; border-color:#667eea; color:#fff; }
         .gzc-bd-pagination button:disabled { opacity:.4; cursor:default; }
+        .gzc-top-badge { display:inline-flex; align-items:center; gap:4px; background:linear-gradient(135deg,#FFD873 0%,#E8B923 100%); color:#5c3d00; font-size:11px; font-weight:800; padding:4px 11px; border-radius:999px; vertical-align:middle; margin-left:8px; box-shadow:0 1px 4px rgba(0,0,0,0.15); }
+        .gzc-top-badge i { font-size:14px; }
+        .gzc-district-chips { display:flex; flex-wrap:wrap; gap:6px; margin:-6px 0 14px; }
+        .gzc-district-chip { background:#f1ecf9; color:#5a3d82; font-size:10.5px; font-weight:600; padding:3px 9px; border-radius:999px; border:1px solid #e0d3f0; white-space:nowrap; }
+
+        /* Mobile responsiveness — user-requested 2026-12-07 */
+        @media (max-width: 575.98px) {
+            .gzc-filter-card { padding:14px 14px; }
+            .gzc-zone-card { padding:14px 12px; }
+            .gzc-zone-title { font-size:15px; flex-wrap:wrap; }
+            .gzc-champion-row { gap:10px; }
+            .gzc-champion { min-width:100%; padding:12px; }
+            .gzc-table { font-size:11px; }
+            .gzc-table th, .gzc-table td { padding:6px 6px; }
+            .gzc-zone-nav { gap:8px; }
+            .gzc-zone-nav-btn { padding:6px 11px; font-size:11px; }
+            .gzc-zone-nav-label { padding:6px 12px; font-size:11px; }
+            .gzc-top-badge { font-size:10px; padding:3px 8px; margin-left:0; }
+            .gzc-district-chip { font-size:9.5px; padding:2px 7px; }
+        }
     </style>
 </head>
 <body>
@@ -215,12 +252,21 @@ foreach ($zones as $z) {
                     <?php if (empty($zoneRows)): ?>
                     <div class="alert alert-info">No zones found.</div>
                     <?php else: ?>
-                    <div id="gzcNavLabel" class="gzc-nav-label-floating"></div>
-                    <button type="button" id="gzcPrevBtn" class="gzc-side-btn gzc-side-left"><i class="material-icons">chevron_left</i></button>
-                    <button type="button" id="gzcNextBtn" class="gzc-side-btn gzc-side-right"><i class="material-icons">chevron_right</i></button>
-                    <?php $__zi = -1; foreach ($zoneRows as $zr): $__zi++; ?>
+                    <?php $__zoneCount = count($zoneRows); $__zi = -1; foreach ($zoneRows as $zr): $__zi++; ?>
                     <div class="gzc-zone-card gzc-zone-pane" data-zone-index="<?php echo $__zi; ?>" style="<?php echo $__zi === 0 ? '' : 'display:none;'; ?>">
-                        <div class="gzc-zone-title"><i class="material-icons-two-tone">military_tech</i> <?php echo htmlspecialchars($zr['name']); ?></div>
+                        <div class="gzc-zone-title">
+                            <i class="material-icons-two-tone">military_tech</i> <?php echo htmlspecialchars($zr['name']); ?>
+                            <?php if (!empty($zr['is_top'])): ?>
+                            <span class="gzc-top-badge"><i class="material-icons">emoji_events</i> Top Zone</span>
+                            <?php endif; ?>
+                        </div>
+                        <?php if (!empty($zr['districts'])): ?>
+                        <div class="gzc-district-chips">
+                            <?php foreach ($zr['districts'] as $dn): ?>
+                            <span class="gzc-district-chip"><?php echo htmlspecialchars($dn); ?></span>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php endif; ?>
                         <div class="gzc-champion-row">
                             <div class="gzc-champion femi9 <?php echo $zr['femi9_champion'] === null ? 'empty' : ''; ?>">
                                 <?php if ($zr['femi9_champion'] !== null): ?>
@@ -256,7 +302,7 @@ foreach ($zones as $z) {
                             </thead>
                             <tbody>
                                 <?php foreach ($zr['members'] as $i => $m): ?>
-                                <tr class="<?php echo $i === 0 ? 'gzc-rank-1' : ''; ?>">
+                                <tr class="gzc-mrow <?php echo $i === 0 ? 'gzc-rank-1' : ''; ?>" data-row-index="<?php echo $i; ?>" <?php echo $i >= 10 ? 'style="display:none;"' : ''; ?>>
                                     <td><?php echo $i + 1; ?></td>
                                     <td><?php echo htmlspecialchars($m['name']); ?></td>
                                     <td><?php echo htmlspecialchars($m['code']); ?></td>
@@ -271,9 +317,22 @@ foreach ($zones as $z) {
                             </tbody>
                         </table>
                         </div>
+                        <?php if (count($zr['members']) > 10): ?>
+                        <div class="gzc-row-pagination" data-total-rows="<?php echo count($zr['members']); ?>"></div>
+                        <?php endif; ?>
                         <?php else: ?>
                         <div class="text-muted" style="font-size:12.5px;">No Territory Partner in this zone has any qualifying shop sales in this span.</div>
                         <?php endif; ?>
+
+                        <div class="gzc-zone-nav">
+                            <button type="button" class="gzc-zone-nav-btn gzc-zone-prev" data-target-index="<?php echo $__zi - 1; ?>" <?php echo $__zi === 0 ? 'disabled' : ''; ?>>
+                                <i class="material-icons">chevron_left</i> Previous Zone
+                            </button>
+                            <span class="gzc-zone-nav-label"><?php echo htmlspecialchars($zr['name']); ?> (<?php echo $__zi + 1; ?> of <?php echo $__zoneCount; ?>)</span>
+                            <button type="button" class="gzc-zone-nav-btn gzc-zone-next" data-target-index="<?php echo $__zi + 1; ?>" <?php echo $__zi === $__zoneCount - 1 ? 'disabled' : ''; ?>>
+                                Next Zone <i class="material-icons">chevron_right</i>
+                            </button>
+                        </div>
                     </div>
                     <?php endforeach; endif; ?>
 
@@ -398,25 +457,61 @@ $(document).on('click', '.gzc-hoverable', function () {
 (function () {
     var panes = Array.prototype.slice.call(document.querySelectorAll('.gzc-zone-pane'));
     if (!panes.length) { return; }
-    var current = 0;
-    var prevBtn = document.getElementById('gzcPrevBtn');
-    var nextBtn = document.getElementById('gzcNextBtn');
-    var label = document.getElementById('gzcNavLabel');
 
     function show(idx) {
         panes.forEach(function (p, i) { p.style.display = (i === idx) ? '' : 'none'; });
-        var titleEl = panes[idx].querySelector('.gzc-zone-title');
-        label.textContent = (titleEl ? titleEl.textContent.trim() : '') + ' (' + (idx + 1) + ' of ' + panes.length + ')';
-        prevBtn.disabled = (idx === 0);
-        nextBtn.disabled = (idx === panes.length - 1);
         window.scrollTo({ top: panes[idx].offsetTop - 20, behavior: 'smooth' });
     }
 
-    prevBtn.addEventListener('click', function () { if (current > 0) { current--; show(current); } });
-    nextBtn.addEventListener('click', function () { if (current < panes.length - 1) { current++; show(current); } });
+    $(document).on('click', '.gzc-zone-prev, .gzc-zone-next', function () {
+        var idx = parseInt($(this).data('target-index'), 10);
+        if (isNaN(idx) || idx < 0 || idx >= panes.length) { return; }
+        show(idx);
+    });
 
-    show(current);
+    show(0);
 })();
+
+// Per-zone member-table pagination — 10 rows/page, independent per zone
+// (each table's own .gzc-row-pagination container only exists when that
+// zone has more than 10 rows).
+var GZC_ROW_PAGE_SIZE = 10;
+$('.gzc-row-pagination').each(function () {
+    var $container  = $(this);
+    var totalRows   = parseInt($container.data('total-rows'), 10) || 0;
+    var $rows       = $container.closest('.gzc-zone-pane').find('tr.gzc-mrow');
+    var totalPages  = Math.max(1, Math.ceil(totalRows / GZC_ROW_PAGE_SIZE));
+    var currentPage = 1;
+
+    function renderRows() {
+        var start = (currentPage - 1) * GZC_ROW_PAGE_SIZE;
+        var end   = start + GZC_ROW_PAGE_SIZE;
+        $rows.each(function () {
+            var ri = parseInt($(this).data('row-index'), 10);
+            $(this).toggle(ri >= start && ri < end);
+        });
+    }
+
+    function renderPagination() {
+        var html = '';
+        html += '<button type="button" data-page="' + (currentPage - 1) + '" ' + (currentPage === 1 ? 'disabled' : '') + '>Prev</button>';
+        for (var p = 1; p <= totalPages; p++) {
+            html += '<button type="button" class="' + (p === currentPage ? 'active' : '') + '" data-page="' + p + '">' + p + '</button>';
+        }
+        html += '<button type="button" data-page="' + (currentPage + 1) + '" ' + (currentPage === totalPages ? 'disabled' : '') + '>Next</button>';
+        $container.html(html);
+    }
+
+    $container.on('click', 'button', function () {
+        var p = parseInt($(this).data('page'), 10);
+        if (isNaN(p) || p < 1 || p > totalPages) { return; }
+        currentPage = p;
+        renderRows();
+        renderPagination();
+    });
+
+    renderPagination();
+});
 </script>
 </body>
 </html>

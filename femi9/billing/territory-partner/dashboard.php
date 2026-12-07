@@ -359,6 +359,93 @@ try {
     $gbcAchievedAt = null;
 }
 
+// GBC Chapter 5 Zone Leaderboard — "zone wise la yaaru top" surfaced on the
+// TP's own dashboard (2026-12-07, user-requested), same zone membership and
+// Femi9/Lumi9 Sales Points formula/span as company/gbc-zone-champions.php.
+// Wrapped in its own try/catch (same convention as the GBC block above) so a
+// zone-lookup failure never breaks the rest of the dashboard.
+$gbcZoneInfo = null;
+try {
+    require_once(__DIR__ . '/../company/include/PartnerZones.php');
+    ensurePartnerZonesTables($db_conn);
+    $myTpId = (int)$Login_user_IDvl;
+    $zones  = getAllZonesWithCounts($db_conn);
+    $myZoneId = null; $myZoneName = null; $myZoneTpIds = [];
+    foreach ($zones as $z) {
+        $zTpIds = getZoneTpIds($db_conn, (int)$z['id'], false);
+        if (in_array($myTpId, $zTpIds, true)) {
+            $myZoneId = (int)$z['id']; $myZoneName = $z['name']; $myZoneTpIds = $zTpIds;
+            break;
+        }
+    }
+    if ($myZoneId !== null && !empty($myZoneTpIds)) {
+        $idList = implode(',', array_map('intval', $myZoneTpIds));
+        $pointsStmt = $db_conn->prepare("
+            SELECT ui.from_user_id AS tp_id, p.category AS cat, COALESCE(SUM(uii.total), 0) AS amt
+            FROM user_invoice ui
+            STRAIGHT_JOIN user_invoice_items uii ON uii.inv_id = ui.inv_id
+            STRAIGHT_JOIN products p ON p.id = uii.pr_id
+            WHERE ui.from_user_type = 'territory_partner' AND ui.to_user_type = 'shop'
+              AND ui.sub_total > 0 AND ui.rwpoints_enable = 1
+              AND ui.from_user_id IN ($idList)
+              AND ui.date BETWEEN ? AND ?
+              AND p.category IN ('napkin', 'diaper')
+            GROUP BY ui.from_user_id, p.category
+        ");
+        $__gbcFrom = GBC_PROGRAM_FROM; $__gbcTo = GBC_PROGRAM_TO;
+        $pointsStmt->bind_param('ss', $__gbcFrom, $__gbcTo);
+        $pointsStmt->execute();
+        $ptsRes = $pointsStmt->get_result();
+        $zonePts = []; // tp_id => ['femi9' => pts, 'lumi9' => pts]
+        while ($row = $ptsRes->fetch_assoc()) {
+            $tid = (int)$row['tp_id'];
+            if (!isset($zonePts[$tid])) { $zonePts[$tid] = ['femi9' => 0.0, 'lumi9' => 0.0]; }
+            $pts = round((float)$row['amt'] / 100, 2);
+            if ($row['cat'] === 'napkin') { $zonePts[$tid]['femi9'] = $pts; }
+            if ($row['cat'] === 'diaper') { $zonePts[$tid]['lumi9'] = $pts; }
+        }
+        $pointsStmt->close();
+
+        $namesRes = $db_conn->query("SELECT id, tp_id, name FROM territory_partners WHERE id IN ($idList)");
+        $tpNames = [];
+        while ($row = $namesRes->fetch_assoc()) { $tpNames[(int)$row['id']] = $row; }
+
+        $femi9Ranked = []; $lumi9Ranked = [];
+        foreach ($zonePts as $tid => $p) {
+            if ($p['femi9'] > 0) { $femi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['femi9']]; }
+            if ($p['lumi9'] > 0) { $lumi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['lumi9']]; }
+        }
+        usort($femi9Ranked, fn($a, $b) => $b['pts'] <=> $a['pts']);
+        usort($lumi9Ranked, fn($a, $b) => $b['pts'] <=> $a['pts']);
+
+        $findRank = function (array $ranked, int $tpId) {
+            foreach ($ranked as $i => $r) { if ($r['tp_id'] === $tpId) return $i + 1; }
+            return null;
+        };
+        $buildChampion = function (array $ranked) use ($tpNames) {
+            if (empty($ranked)) return null;
+            $top = $ranked[0];
+            $tp  = $tpNames[$top['tp_id']] ?? null;
+            if (!$tp) return null;
+            return ['name' => $tp['name'], 'code' => $tp['tp_id'], 'pts' => $top['pts'], 'tp_id' => $top['tp_id']];
+        };
+
+        $gbcZoneInfo = [
+            'zone_name'      => $myZoneName,
+            'femi9_champion' => $buildChampion($femi9Ranked),
+            'lumi9_champion' => $buildChampion($lumi9Ranked),
+            'my_femi9_pts'   => $zonePts[$myTpId]['femi9'] ?? 0.0,
+            'my_lumi9_pts'   => $zonePts[$myTpId]['lumi9'] ?? 0.0,
+            'my_femi9_rank'  => $findRank($femi9Ranked, $myTpId),
+            'my_lumi9_rank'  => $findRank($lumi9Ranked, $myTpId),
+            'femi9_total'    => count($femi9Ranked),
+            'lumi9_total'    => count($lumi9Ranked),
+        ];
+    }
+} catch (\Throwable $e) {
+    $gbcZoneInfo = null;
+}
+
 } catch (\Throwable $_dash_e) {
     error_log('[TP dashboard] Query error: ' . $_dash_e->getMessage());
 }
@@ -645,6 +732,28 @@ try {
             0%, 100% { filter:drop-shadow(0 0 0 rgba(255,255,255,0)); }
             50%      { filter:drop-shadow(0 0 28px #fff) drop-shadow(0 0 55px gold); }
         }
+        /* Royal Icon only (2026-12-07 ask, 3rd revision — "chumma irukkura
+           place laiyee irunthu suthu perusa dashboard la rotate agi
+           munnadi vantu, apram as usual matha eligibility ellam epadi
+           pogumo apdi ponum" / starting right from its own spot on the
+           roadmap it should spin + grow big, coming to the front
+           [centre-screen] — then from there behave exactly like every
+           OTHER level's own existing sparkle->fly-back animation below).
+           This "entrance" leg (node's own spot -> centre, growing +
+           3D-flipping) is a separate transition class applied only for
+           this one level, right before the shared sparkle/move sequence
+           every level already uses takes over — see gbcFlyBadgeToCurrentNode(). */
+        .gbc-fly-badge-entrance {
+            /* top/left/scale: the travel leg (node's spot -> centre, growing).
+               rotate: a separate, longer, linear-speed transition — only
+               triggered once travel has finished and the badge is already
+               stationary at centre, so it plays as a full in-place spin,
+               not blended into the travel motion (2026-12-07 ask above). */
+            transition: top .7s cubic-bezier(.34,1.56,.64,1),
+                        left .7s cubic-bezier(.34,1.56,.64,1),
+                        scale .7s cubic-bezier(.34,1.56,.64,1),
+                        rotate 1s linear;
+        }
         .gbc-fly-badge-move {
             top:var(--dest-y); left:var(--dest-x);
             transform:translate(-50%,-50%) scale(0.26) rotate(720deg);
@@ -681,6 +790,41 @@ try {
         .gbc-legend-items { display:flex; flex-wrap:wrap; gap:10px 16px; }
         .gbc-legend-item { display:flex; align-items:center; gap:5px; font-size:11.5px; opacity:.95; }
         .gbc-legend-item .material-icons-outlined { font-size:16px; }
+
+        /* Hero card split in two, 2026-12-07 ask ("intha card ahh split
+           panni right side zone wise la yaaru top achieve-ah athu
+           irukkanum" — split this card, right side should show who's the
+           zone-wise top achiever), then corrected again same day ("rendu
+           card ahh vechuru" — make it two separate cards, not one card
+           with a divider line; + the right card's own background should
+           match whichever zone this TP belongs to, not just reuse the
+           level card's gradient) — two independent sibling cards side by
+           side, each with its own rounded corners/shadow; the right one's
+           background colour comes from $gbcZoneThemes above instead of
+           the level theme. Zone Leaderboard content/data unchanged — the
+           same PHP variables moved in from its own separate card further
+           down the page. */
+        .gbc-hero-row { display:flex; gap:20px; align-items:stretch; }
+        .gbc-hero-row .gbc-hero { flex:1 1 0; min-width:0; margin:0; }
+        .gbc-hero-zone-card {
+            flex:0 0 320px; min-width:260px;
+            border-radius:16px; padding:24px 28px; color:#fff;
+            box-shadow:0 4px 18px rgba(0,0,0,0.12);
+            display:flex; flex-direction:column; justify-content:center;
+            position:relative;
+        }
+        .gbc-hero-zone-title { font-size:11.5px; letter-spacing:1px; text-transform:uppercase; opacity:.85; margin-bottom:12px; font-weight:700; }
+        .gbc-hero-zone-title small { text-transform:none; letter-spacing:0; opacity:.85; font-weight:500; }
+        .gbc-hero-zone-row { background:rgba(255,255,255,0.14); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
+        .gbc-hero-zone-row:last-child { margin-bottom:0; }
+        .gbc-hero-zone-row.current { background:rgba(255,255,255,0.28); box-shadow:0 2px 10px rgba(0,0,0,0.18); }
+        .gbc-hero-zone-label { font-weight:700; font-size:13px; margin-bottom:4px; }
+        .gbc-hero-zone-detail { font-size:11.5px; opacity:.9; line-height:1.5; }
+        .gbc-hero-zone-detail b { font-weight:700; }
+        @media (max-width:767.98px) {
+            .gbc-hero-row { flex-direction:column; gap:16px; }
+            .gbc-hero-zone-card { flex:1 1 auto; }
+        }
     </style>
     <script>
     if ("serviceWorker" in navigator) {
@@ -754,6 +898,25 @@ try {
                                             $gbcCat = $gbcProgress['category'];
                                             $gbcTheme = GBC_CATEGORY_THEME[$gbcCat];
                                             $gbcLabel = GBC_CATEGORY_LABELS[$gbcCat];
+
+                                            // Zone Leaderboard card's own background colour, 2026-12-07 ask
+                                            // ("entha zone top ahh la entha zone iruko athukku background antha
+                                            // zone colour venum" — whichever zone this TP belongs to, that
+                                            // card's background should use THAT zone's own brand colour),
+                                            // matched against the real Femi9 zone logos the user shared
+                                            // (West=maroon/gold, North=purple, Central=royal blue,
+                                            // South=green, North West=light lavender). The plain "North"
+                                            // zone (6th real row in partner_zones, no distinct logo shown)
+                                            // and any future/unrecognised zone name fall back to the same
+                                            // maroon used elsewhere in this app's own branding.
+                                            $gbcZoneThemes = [
+                                                'West Zone'       => ['#6b0f1a', '#8f1d2c'],
+                                                'North Zone'      => ['#3a0a5c', '#5c1f8a'],
+                                                'Central Zone'    => ['#0a2a6b', '#1657b8'],
+                                                'South Zone'      => ['#0d4a2b', '#1f8a4d'],
+                                                'North West Zone' => ['#6a5a9c', '#9a87c9'],
+                                            ];
+                                            $gbcZoneThemeDefault = ['#6b0f1a', '#8f1d2c'];
 
                                             // 2026-12-04 correction — the big lock/unlock celebration isn't a
                                             // one-time-ever flag (that was too strict); it should REPLAY on every
@@ -829,6 +992,7 @@ try {
                                             }
                                             $gbcBarPct = ($gbcBarTarget && $gbcBarTarget > 0) ? min(100, round($gbcBarHave / $gbcBarTarget * 100, 1)) : 100;
                                         ?>
+                                        <div class="gbc-hero-row">
                                         <div class="gbc-hero" style="background:linear-gradient(135deg, <?=$gbcTheme['from']?> 0%, <?=$gbcTheme['to']?> 100%);" id="gbcHeroCard">
                                             <div class="gbc-hero-top">
                                                 <div class="gbc-hero-title">
@@ -942,6 +1106,43 @@ try {
                                                     <?php endforeach; ?>
                                                 </div>
                                             </div>
+                                        </div>
+                                        <?php if ($gbcZoneInfo !== null): ?>
+                                        <!-- GBC Chapter 5 Zone Leaderboard — "zone wise la yaaru top" — moved
+                                             into the hero card's own right column, 2026-12-07 follow-up ask
+                                             ("intha card ahh split panni right side zone wise la yaaru top
+                                             achieve ahh athu irukanum"). Same data/variables as before, just
+                                             re-styled (translucent rows) to sit on the hero's own gradient
+                                             instead of a separate white card. -->
+                                        <div class="gbc-hero-col-right">
+                                            <div class="gbc-hero-zone-title">Zone Leaderboard <small>(<?=htmlspecialchars($gbcZoneInfo['zone_name'])?>)</small></div>
+                                            <?php
+                                                $__zlRows = [
+                                                    ['label' => 'Femi9 (Napkin)', 'champion' => $gbcZoneInfo['femi9_champion'], 'my_pts' => $gbcZoneInfo['my_femi9_pts'], 'my_rank' => $gbcZoneInfo['my_femi9_rank'], 'total' => $gbcZoneInfo['femi9_total']],
+                                                    ['label' => 'Lumi9 (Diaper)',  'champion' => $gbcZoneInfo['lumi9_champion'], 'my_pts' => $gbcZoneInfo['my_lumi9_pts'], 'my_rank' => $gbcZoneInfo['my_lumi9_rank'], 'total' => $gbcZoneInfo['lumi9_total']],
+                                                ];
+                                            ?>
+                                            <?php foreach ($__zlRows as $__zl):
+                                                $__zlIsMe = $__zl['champion'] !== null && (int)$__zl['champion']['tp_id'] === (int)$Login_user_IDvl;
+                                            ?>
+                                            <div class="gbc-hero-zone-row<?=$__zlIsMe ? ' current' : ''?>">
+                                                <div class="gbc-hero-zone-label">&#127942; <?=htmlspecialchars($__zl['label'])?> Champion</div>
+                                                <div class="gbc-hero-zone-detail">
+                                                    <?php if ($__zl['champion'] !== null): ?>
+                                                        <?=$__zlIsMe ? 'You!' : htmlspecialchars($__zl['champion']['name']) . ' (' . htmlspecialchars($__zl['champion']['code']) . ')'?> &mdash; <b><?=number_format($__zl['champion']['pts'],2)?> pts</b>
+                                                        <?php if (!$__zlIsMe): ?>
+                                                        <br>Your Points: <b><?=number_format($__zl['my_pts'],2)?></b>
+                                                        <br>Your Rank: <b><?=$__zl['my_rank'] !== null ? ('#' . $__zl['my_rank'] . ' of ' . $__zl['total']) : 'Not yet ranked'?></b>
+                                                        <?php endif; ?>
+                                                    <?php else: ?>
+                                                        No qualifying sales in this zone yet.
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
+                                            <?php endforeach; ?>
+                                        </div>
+                                        <?php endif; ?>
+                                        </div>
                                             <div class="gbc-unlock-overlay" id="gbcUnlockOverlay">
                                                 <i class="material-icons gbc-unlock-overlay-icon" id="gbcUnlockOverlayIcon">lock</i>
                                                 <div class="gbc-unlock-overlay-label" id="gbcUnlockOverlayLabel"></div>
@@ -1017,6 +1218,7 @@ try {
                                             var targetNode = document.getElementById('gbcRoadmapCurrentNode');
                                             var srcImg = targetNode ? targetNode.querySelector('img') : null;
                                             if (!srcImg || !targetNode) { if (onDone) onDone(); return; }
+
                                             var floater = document.createElement('img');
                                             floater.src = srcImg.src;
                                             floater.alt = '';
@@ -1045,11 +1247,118 @@ try {
                                             });
                                             document.body.appendChild(starWrap);
 
-                                            requestAnimationFrame(function () {
+                                            // Royal Icon only (2026-12-07, 3rd revision — "chumma irukkura
+                                            // place laiyee irunthu suthu perusa dashboard la rotate agi
+                                            // munnadi vantu, apram as usual matha eligibility ellam epadi
+                                            // pogumo apdi ponum" / from its own spot on the roadmap it
+                                            // should spin, grow big and come to the front [centre-screen],
+                                            // THEN behave exactly like every other level's own animation
+                                            // below). An extra "entrance" leg plays first — the badge
+                                            // starts right at the node's own on-screen spot (small, as it
+                                            // already looks there) and grows + 3D-flips (rotateY) while
+                                            // travelling up to centre-screen; only once that lands does the
+                                            // shared sparkle->fly-back sequence every other level already
+                                            // uses take over, completely unchanged for them.
+                                            var isRoyalIcon = <?= json_encode($gbcCat === 'royal_icon') ?>;
+                                            var entranceDelay = 0;
+                                            if (isRoyalIcon) {
+                                                // Uses the independent `translate`/`rotate`/`scale` CSS
+                                                // properties (not the combined `transform` shorthand) for
+                                                // this leg specifically — mixing `perspective()`/`rotateY()`
+                                                // inside one `transform` string makes the visible 3D depth
+                                                // depend on function ORDER (translate-then-perspective
+                                                // flattens/distorts the spin); keeping them as separate
+                                                // properties plus a plain `perspective` property sidesteps
+                                                // that entirely and gives a real, reliably visible 3D
+                                                // coin-spin. Cleared again below before the shared
+                                                // sparkle/move phase (which still uses the old `transform`
+                                                // shorthand, untouched, same as every other level).
+                                                //
+                                                // 2026-12-07 follow-up correction ("lock release ana aprm
+                                                // nikkuthula, athu angaiyee full kiritamum suthi apdiyee
+                                                // float agi, athukku aprm anga irunthu poganum" — once it
+                                                // stops at centre [big], it should do a FULL spin floating
+                                                // right there, only THEN fly off) — split into two legs:
+                                                // leg 1 (TRAVEL_MS) moves + grows from the node's own spot
+                                                // up to centre with NO rotation yet; leg 2 (SPIN_MS) then
+                                                // plays the full 360° rotateY spin while stationary at
+                                                // centre, already at full size.
+                                                var TRAVEL_MS = 700;
+                                                var SPIN_MS = 1000;
+                                                var circle0 = targetNode.querySelector('.gbc-roadmap-circle');
+                                                var rect0 = (circle0 || targetNode).getBoundingClientRect();
+                                                floater.style.transition = 'none';
+                                                floater.style.top = (rect0.top + rect0.height / 2) + 'px';
+                                                floater.style.left = (rect0.left + rect0.width / 2) + 'px';
+                                                floater.style.opacity = '1';
+                                                floater.style.transform = 'none';
+                                                floater.style.perspective = '1000px';
+                                                floater.style.translate = '-50% -50%';
+                                                floater.style.scale = '0.35';
+                                                floater.style.rotate = 'y 0deg';
+                                                void floater.offsetWidth;
+                                                floater.classList.add('gbc-fly-badge-entrance');
+                                                requestAnimationFrame(function () {
+                                                    floater.style.top = '50%';
+                                                    floater.style.left = '50%';
+                                                    floater.style.scale = '1';
+                                                });
+                                                setTimeout(function () {
+                                                    // Now floating, stationary, full size at centre — spin
+                                                    // a full 360° in place before flying back.
+                                                    floater.style.rotate = 'y 360deg';
+                                                }, TRAVEL_MS);
+                                                entranceDelay = TRAVEL_MS + SPIN_MS;
+                                            }
+
+                                            function startSparkle() {
+                                                if (isRoyalIcon) {
+                                                    // The entrance leg's independent translate/rotate/scale
+                                                    // properties must be cleared HERE, not only later before
+                                                    // the move phase — otherwise they keep composing on top
+                                                    // of 'gbc-fly-badge-sparkle's own `transform:translate(
+                                                    // -50%,-50%) scale(1)` (both apply a -50%,-50% shift at
+                                                    // once), doubling the offset and making the badge visibly
+                                                    // jump away from centre right as it should be settling
+                                                    // there (2026-12-07, user-reported "center la iruka
+                                                    // kiridam thidirnu kila vanthudichu" — the crown sitting
+                                                    // at centre suddenly dropped). Setting transform to the
+                                                    // exact same value the sparkle class targets keeps this
+                                                    // visually seamless (no jump) while the independent
+                                                    // properties are zeroed out.
+                                                    floater.classList.remove('gbc-fly-badge-entrance');
+                                                    floater.style.perspective = '';
+                                                    floater.style.translate = '';
+                                                    floater.style.rotate = '';
+                                                    floater.style.scale = '';
+                                                    floater.style.transform = 'translate(-50%,-50%) scale(1)';
+                                                }
                                                 floater.classList.add('gbc-fly-badge-sparkle');
                                                 starWrap.classList.add('gbc-fly-badge-sparkle');
-                                            });
+                                            }
+                                            if (entranceDelay > 0) {
+                                                setTimeout(startSparkle, entranceDelay);
+                                            } else {
+                                                requestAnimationFrame(startSparkle);
+                                            }
+
                                             setTimeout(function () {
+                                                if (isRoyalIcon) {
+                                                    // Clear the entrance leg's inline overrides so the
+                                                    // 'gbc-fly-badge-move' class's own CSS transition (below)
+                                                    // can take over cleanly from here — values match exactly
+                                                    // what the entrance already settled on, so this is a
+                                                    // no-op visually, not a jump.
+                                                    floater.style.transition = '';
+                                                    floater.style.top = '';
+                                                    floater.style.left = '';
+                                                    floater.style.transform = '';
+                                                    floater.style.perspective = '';
+                                                    floater.style.translate = '';
+                                                    floater.style.scale = '';
+                                                    floater.style.rotate = '';
+                                                    floater.style.opacity = '';
+                                                }
                                                 var circle = targetNode.querySelector('.gbc-roadmap-circle');
                                                 var rect = (circle || targetNode).getBoundingClientRect();
                                                 var destX = (rect.left + rect.width / 2) + 'px';
@@ -1060,12 +1369,12 @@ try {
                                                 starWrap.style.setProperty('--dest-y', destY);
                                                 floater.classList.add('gbc-fly-badge-move');
                                                 starWrap.classList.add('gbc-fly-badge-move');
-                                            }, 1000);
+                                            }, entranceDelay + 1000);
                                             setTimeout(function () {
                                                 floater.remove();
                                                 starWrap.remove();
                                                 if (onDone) onDone();
-                                            }, 2450);
+                                            }, entranceDelay + 2450);
                                         }
 
                                         // 2026-12-04 fix + follow-up correction ("antha lock vanthu release
