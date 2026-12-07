@@ -918,6 +918,24 @@ try {
                                             ];
                                             $gbcZoneThemeDefault = ['#6b0f1a', '#8f1d2c'];
 
+                                            // 2026-12-07 follow-up ("font colour antha image la irukkurathey
+                                            // vekka sonna antha antha zone ku" — use the font colour that's
+                                            // in each zone's own logo image, per zone) — the zone name/points
+                                            // highlight colour now matches that zone logo's own wordmark
+                                            // colour (West/Central logos: gold "ZONE" text; North logo:
+                                            // white "ZONE" text; South/North West logos: dark green/purple
+                                            // "ZONE" text on a light background — lightened here to a bright
+                                            // tint of the same hue so it still reads against this card's own
+                                            // dark gradient background instead of disappearing).
+                                            $gbcZoneFontColors = [
+                                                'West Zone'       => '#ffd966',
+                                                'North Zone'      => '#ffffff',
+                                                'Central Zone'    => '#ffd966',
+                                                'South Zone'      => '#8df0b3',
+                                                'North West Zone' => '#ddd0f5',
+                                            ];
+                                            $gbcZoneFontColorDefault = '#ffd966';
+
                                             // 2026-12-04 correction — the big lock/unlock celebration isn't a
                                             // one-time-ever flag (that was too strict); it should REPLAY on every
                                             // refresh for as long as the TP's combined purchase sits within a
@@ -1113,33 +1131,39 @@ try {
                                         </div>
                                         <?php if ($gbcZoneInfo !== null):
                                             $__gbcZoneTheme = $gbcZoneThemes[$gbcZoneInfo['zone_name']] ?? $gbcZoneThemeDefault;
+                                            $__gbcZoneFont = $gbcZoneFontColors[$gbcZoneInfo['zone_name']] ?? $gbcZoneFontColorDefault;
                                         ?>
                                         <!-- GBC Chapter 5 Zone Leaderboard — "zone wise la yaaru top" — its own
                                              separate card sitting next to the level card, 2026-12-07 ask ("rendu
                                              card ahh vechuru" — two separate cards, not one split card) with a
                                              background matching whichever zone this TP belongs to ("entha zone
                                              varutho antha zone colour vechu kudu background la"), matched
-                                             against the real Femi9 zone-logo colours via $gbcZoneThemes above. -->
+                                             against the real Femi9 zone-logo colours via $gbcZoneThemes above,
+                                             and the zone name/points coloured to match that same logo's own
+                                             font colour via $gbcZoneFontColors. -->
                                         <div class="gbc-hero-zone-card" style="background:linear-gradient(135deg, <?=$__gbcZoneTheme[0]?> 0%, <?=$__gbcZoneTheme[1]?> 100%);">
-                                            <div class="gbc-hero-zone-title">Zone Leaderboard <small>(<?=htmlspecialchars($gbcZoneInfo['zone_name'])?>)</small></div>
+                                            <div class="gbc-hero-zone-title" style="color:<?=$__gbcZoneFont?>;">Zone Leaderboard <small>(<?=htmlspecialchars($gbcZoneInfo['zone_name'])?>)</small></div>
                                             <?php
+                                                // 2026-12-07 follow-up ("points mattum kattuna pothum, napkin
+                                                // ku diaper ku yaarunu la katta venam, athula enna colour
+                                                // iruko athuvey use pannu" — just show the points, don't show
+                                                // WHO the champion is; use whatever colour Femi9/Lumi9 already
+                                                // have elsewhere) — simplified to just the top points per
+                                                // category, no champion name/rank, styled with the same
+                                                // Femi9=pink / Lumi9=green accent already used on
+                                                // company/gbc-zone-champions.php's own champion cards
+                                                // (.gzc-champion.femi9 / .gzc-champion.lumi9).
                                                 $__zlRows = [
-                                                    ['label' => 'Femi9 (Napkin)', 'champion' => $gbcZoneInfo['femi9_champion'], 'my_pts' => $gbcZoneInfo['my_femi9_pts'], 'my_rank' => $gbcZoneInfo['my_femi9_rank'], 'total' => $gbcZoneInfo['femi9_total']],
-                                                    ['label' => 'Lumi9 (Diaper)',  'champion' => $gbcZoneInfo['lumi9_champion'], 'my_pts' => $gbcZoneInfo['my_lumi9_pts'], 'my_rank' => $gbcZoneInfo['my_lumi9_rank'], 'total' => $gbcZoneInfo['lumi9_total']],
+                                                    ['label' => 'Femi9 (Napkin)', 'champion' => $gbcZoneInfo['femi9_champion'], 'accent' => '#f3c6dd'],
+                                                    ['label' => 'Lumi9 (Diaper)',  'champion' => $gbcZoneInfo['lumi9_champion'], 'accent' => '#bfe9cf'],
                                                 ];
                                             ?>
-                                            <?php foreach ($__zlRows as $__zl):
-                                                $__zlIsMe = $__zl['champion'] !== null && (int)$__zl['champion']['tp_id'] === (int)$Login_user_IDvl;
-                                            ?>
-                                            <div class="gbc-hero-zone-row<?=$__zlIsMe ? ' current' : ''?>">
-                                                <div class="gbc-hero-zone-label">&#127942; <?=htmlspecialchars($__zl['label'])?> Champion</div>
+                                            <?php foreach ($__zlRows as $__zl): ?>
+                                            <div class="gbc-hero-zone-row" style="border-left:4px solid <?=$__zl['accent']?>;">
+                                                <div class="gbc-hero-zone-label"><?=htmlspecialchars($__zl['label'])?></div>
                                                 <div class="gbc-hero-zone-detail">
                                                     <?php if ($__zl['champion'] !== null): ?>
-                                                        <?=$__zlIsMe ? 'You!' : htmlspecialchars($__zl['champion']['name']) . ' (' . htmlspecialchars($__zl['champion']['code']) . ')'?> &mdash; <b><?=number_format($__zl['champion']['pts'],2)?> pts</b>
-                                                        <?php if (!$__zlIsMe): ?>
-                                                        <br>Your Points: <b><?=number_format($__zl['my_pts'],2)?></b>
-                                                        <br>Your Rank: <b><?=$__zl['my_rank'] !== null ? ('#' . $__zl['my_rank'] . ' of ' . $__zl['total']) : 'Not yet ranked'?></b>
-                                                        <?php endif; ?>
+                                                        <b style="font-size:18px;color:<?=$__gbcZoneFont?>;"><?=number_format($__zl['champion']['pts'],2)?></b> pts
                                                     <?php else: ?>
                                                         No qualifying sales in this zone yet.
                                                     <?php endif; ?>
