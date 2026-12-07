@@ -1106,15 +1106,21 @@ try {
                                                     <?php endforeach; ?>
                                                 </div>
                                             </div>
+                                            <div class="gbc-unlock-overlay" id="gbcUnlockOverlay">
+                                                <i class="material-icons gbc-unlock-overlay-icon" id="gbcUnlockOverlayIcon">lock</i>
+                                                <div class="gbc-unlock-overlay-label" id="gbcUnlockOverlayLabel"></div>
+                                            </div>
                                         </div>
-                                        <?php if ($gbcZoneInfo !== null): ?>
-                                        <!-- GBC Chapter 5 Zone Leaderboard — "zone wise la yaaru top" — moved
-                                             into the hero card's own right column, 2026-12-07 follow-up ask
-                                             ("intha card ahh split panni right side zone wise la yaaru top
-                                             achieve ahh athu irukanum"). Same data/variables as before, just
-                                             re-styled (translucent rows) to sit on the hero's own gradient
-                                             instead of a separate white card. -->
-                                        <div class="gbc-hero-col-right">
+                                        <?php if ($gbcZoneInfo !== null):
+                                            $__gbcZoneTheme = $gbcZoneThemes[$gbcZoneInfo['zone_name']] ?? $gbcZoneThemeDefault;
+                                        ?>
+                                        <!-- GBC Chapter 5 Zone Leaderboard — "zone wise la yaaru top" — its own
+                                             separate card sitting next to the level card, 2026-12-07 ask ("rendu
+                                             card ahh vechuru" — two separate cards, not one split card) with a
+                                             background matching whichever zone this TP belongs to ("entha zone
+                                             varutho antha zone colour vechu kudu background la"), matched
+                                             against the real Femi9 zone-logo colours via $gbcZoneThemes above. -->
+                                        <div class="gbc-hero-zone-card" style="background:linear-gradient(135deg, <?=$__gbcZoneTheme[0]?> 0%, <?=$__gbcZoneTheme[1]?> 100%);">
                                             <div class="gbc-hero-zone-title">Zone Leaderboard <small>(<?=htmlspecialchars($gbcZoneInfo['zone_name'])?>)</small></div>
                                             <?php
                                                 $__zlRows = [
@@ -1142,11 +1148,6 @@ try {
                                             <?php endforeach; ?>
                                         </div>
                                         <?php endif; ?>
-                                        </div>
-                                            <div class="gbc-unlock-overlay" id="gbcUnlockOverlay">
-                                                <i class="material-icons gbc-unlock-overlay-icon" id="gbcUnlockOverlayIcon">lock</i>
-                                                <div class="gbc-unlock-overlay-label" id="gbcUnlockOverlayLabel"></div>
-                                            </div>
                                         </div>
                                         <script>
                                         // Shared lock -> unlock -> zoom-out sequence, used by BOTH the automatic
