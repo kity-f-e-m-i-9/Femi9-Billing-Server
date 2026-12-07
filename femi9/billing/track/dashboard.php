@@ -202,6 +202,10 @@ foreach ($rangePos as $p) {
 // tp_purchase_orders.courier_resolution_method (same self-migrating column
 // add-tp-invoice.php writes). This section is Track's own worklist for
 // collecting/recording that pending courier amount. 2026-12-02, user request.
+$_alpMnCheck = $db_conn->query("SHOW COLUMNS FROM tp_purchase_orders LIKE 'manual_courier_note_amount'");
+if ($_alpMnCheck && $_alpMnCheck->num_rows === 0) {
+    $db_conn->query("ALTER TABLE tp_purchase_orders ADD COLUMN manual_courier_note_amount DECIMAL(12,2) NULL DEFAULT NULL");
+}
 $_alpColCheck = $db_conn->query("SHOW COLUMNS FROM tp_purchase_orders LIKE 'courier_resolution_method'");
 if ($_alpColCheck && $_alpColCheck->num_rows === 0) {
     $db_conn->query("ALTER TABLE tp_purchase_orders ADD COLUMN courier_resolution_method ENUM('auto_later_pay','pickup_later') NULL DEFAULT NULL");
