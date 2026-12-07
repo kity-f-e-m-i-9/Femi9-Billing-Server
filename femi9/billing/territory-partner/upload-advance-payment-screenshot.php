@@ -59,8 +59,32 @@ $source = ($_POST['source'] ?? '') === 'po' ? 'po' : 'direct';
 // TP actually has that SS assignment before honoring 'ss'. Only applied when
 // this call is actually creating a new draft submission below; an existing
 // draft keeps whatever approver it was created with (a draft is never
-// re-routed mid-upload).
-$approver = tpResolveApprover($db_conn, $tp_id, $_POST['approver_type'] ?? null);
+// re-routed mid-upload). $requestedSsId (2026-12-04): free SS choice on this
+// page only — not restricted to the TP's own assigned SS, see
+// TpApproverContext.php's tpResolveApprover() for details.
+$requestedSsId = isset($_POST['ss_id']) ? (int)$_POST['ss_id'] : null;
+$approver = tpResolveApprover($db_conn, $tp_id, $_POST['approver_type'] ?? null, $requestedSsId);
+
+// "Channel Partner" option (2026-12-04) — this payment stays company-routed
+// for review/verification (same as a plain Company submission: "feminayanllp
+// ku pannura mathiri than verify aganum"), it only carries WHICH of the TP's
+// own Divisions (and that division's own Channel Partner) it's actually for
+// — pure attribution, no separate CP review queue. Re-resolved server-side
+// from the division id — never trust a client-submitted CP id directly.
+$sourceDivisionId = null;
+$sourceCpId = null;
+if (($_POST['source_type'] ?? '') === 'channel_partner') {
+    $requestedDivisionId = (int)($_POST['division_id'] ?? 0);
+    $ownDivisions = tpGetOwnDivisions($db_conn, $tp_id);
+    foreach ($ownDivisions as $d) {
+        if ($d['id'] === $requestedDivisionId) {
+            $sourceDivisionId = $d['id'];
+            $cp = tpResolveCpForDivision($db_conn, $sourceDivisionId);
+            $sourceCpId = $cp['id'] ?? null;
+            break;
+        }
+    }
+}
 
 // Same "never re-routed mid-upload" rule as $approver above — only used when
 // this call is creating a brand-new draft; an existing draft keeps whatever
@@ -134,6 +158,13 @@ $_sourceCol = $db_conn->query("SHOW COLUMNS FROM tp_advance_payment_submissions 
 if ($_sourceCol && $_sourceCol->num_rows === 0) {
     $db_conn->query("ALTER TABLE tp_advance_payment_submissions ADD COLUMN source VARCHAR(10) NOT NULL DEFAULT 'direct' AFTER note");
 }
+// Self-migrating: Channel Partner attribution columns (2026-12-04) — see
+// $sourceDivisionId/$sourceCpId comment above.
+$_divCol = $db_conn->query("SHOW COLUMNS FROM tp_advance_payment_submissions LIKE 'source_division_id'");
+if ($_divCol && $_divCol->num_rows === 0) {
+    $db_conn->query("ALTER TABLE tp_advance_payment_submissions ADD COLUMN source_division_id INT NULL AFTER approver_ss_id");
+    $db_conn->query("ALTER TABLE tp_advance_payment_submissions ADD COLUMN source_cp_id INT NULL AFTER source_division_id");
+}
 
 // Resolve (or create) the draft submission this screenshot belongs to.
 if ($submissionId > 0) {
@@ -172,10 +203,10 @@ if ($submissionId > 0) {
 
     $ins = $db_conn->prepare(
         "INSERT INTO tp_advance_payment_submissions
-            (territory_partner_id, product_type, approver_type, approver_ss_id, amount, payment_date, payment_mode, reference_number, note, source, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')"
+            (territory_partner_id, product_type, approver_type, approver_ss_id, source_division_id, source_cp_id, amount, payment_date, payment_mode, reference_number, note, source, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')"
     );
-    $ins->bind_param('issidsssss', $tp_id, $productType, $approver['type'], $approver['ss_id'], $amount, $paymentDate, $paymentMode, $referenceNumber, $note, $source);
+    $ins->bind_param('issiiidsssss', $tp_id, $productType, $approver['type'], $approver['ss_id'], $sourceDivisionId, $sourceCpId, $amount, $paymentDate, $paymentMode, $referenceNumber, $note, $source);
     $ins->execute();
     $submissionId = $db_conn->insert_id;
     $ins->close();

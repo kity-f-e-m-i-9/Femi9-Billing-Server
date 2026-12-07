@@ -51,16 +51,34 @@ $district_where = $filter_district_id > 0 ? " AND danc.anc_id = {$filter_distric
 //
 // Multi-firka TPs: a TP can hold several assigned locations/firkas at once
 // (territory_partner_locations is one-to-many, up to a dozen rows for some
-// TPs), sometimes spanning more than one division — but a tp_advance_payments
-// row is one lump sum with no location of its own, so there's no way to know
-// which firka a given payment actually funded. Per product decision, each
-// payment's amount is split EVENLY across all of that TP's assigned firkas
-// (1/N per firka), each firka then resolving to its own district/division/CP
-// as usual — rather than collapsing the whole TP to a single picked location
-// (which silently dropped its other firkas from this report) or duplicating
-// the full amount into every firka (which would inflate district/division
-// and grand totals). ROUND(...,2) below can leave a few-paisa rounding
-// residue across a payment's N firka-shares; immaterial at these amounts.
+// TPs), sometimes spanning more than one division. A payment made THROUGH
+// the TP Advance Payment page's "Channel Partner" option (2026-12-04,
+// territory-partner/add-advance-payment.php) now explicitly records WHICH
+// Division it's actually for (tp_advance_payments.source_division_id) — so
+// those payments attribute 100% to that one real Division, not a guess.
+// User-reported real case: Suganya Manirajan/TP-0088 (Musiri + Namakkal
+// Divisions) showing the exact same total under both — caused by the OLD
+// even-split-across-every-firka fallback below being applied to a payment
+// that (at the time) had no real per-Division answer at all.
+// Only a payment with NO source_division_id (made before this feature
+// existed, or submitted as plain "Company"/"Super Stockist" — no Division
+// was ever picked for those) still falls back to that EVEN split (1/N
+// across all of that TP's assigned firkas, each firka resolving to its own
+// district/division/CP as usual) — rather than collapsing the whole TP to a
+// single picked location (which silently dropped its other firkas from this
+// report) or duplicating the full amount into every firka (which would
+// inflate district/division and grand totals). ROUND(...,2) in the fallback
+// branch can leave a few-paisa rounding residue across a payment's N
+// firka-shares; immaterial at these amounts.
+// Self-migrating (same columns AdvancePaymentScreenshotHelper.php's
+// convertAdvancePaymentSubmissionToAdvancePayment() adds) — guarded here too
+// since this report queries them directly and may run before any payment
+// has ever gone through that conversion path on a given DB.
+$_divCol = $db_conn->query("SHOW COLUMNS FROM tp_advance_payments LIKE 'source_division_id'");
+if ($_divCol && $_divCol->num_rows === 0) {
+    $db_conn->query("ALTER TABLE tp_advance_payments ADD COLUMN source_division_id INT NULL AFTER approver_ss_id");
+    $db_conn->query("ALTER TABLE tp_advance_payments ADD COLUMN source_cp_id INT NULL AFTER source_division_id");
+}
 $rows = crr($db_conn,
     "WITH RECURSIVE danc AS (
         SELECT id AS node_id, id AS anc_id, name AS anc_name FROM partner_location_nodes WHERE depth = 3
@@ -84,6 +102,17 @@ $rows = crr($db_conn,
            COALESCE(SUM(x.share_balance), 0) AS total_balance
     FROM (
         SELECT tap.id AS payment_id, tap.territory_partner_id, tap.product_type,
+               tap.source_division_id AS location_id,
+               tap.amount          AS share_amount,
+               tap.adjusted_amount AS share_adjusted,
+               tap.balance_amount  AS share_balance
+        FROM tp_advance_payments tap
+        WHERE tap.deleted_at IS NULL AND tap.payment_date BETWEEN ? AND ?
+          AND tap.source_division_id IS NOT NULL{$cat_cond}
+
+        UNION ALL
+
+        SELECT tap.id AS payment_id, tap.territory_partner_id, tap.product_type,
                tpl.location_id,
                ROUND(tap.amount / firka_cnt.n, 2)           AS share_amount,
                ROUND(tap.adjusted_amount / firka_cnt.n, 2)  AS share_adjusted,
@@ -92,7 +121,8 @@ $rows = crr($db_conn,
         JOIN territory_partner_locations tpl ON tpl.territory_partner_id = tap.territory_partner_id
         JOIN (SELECT territory_partner_id, COUNT(*) AS n FROM territory_partner_locations GROUP BY territory_partner_id) firka_cnt
              ON firka_cnt.territory_partner_id = tap.territory_partner_id
-        WHERE tap.deleted_at IS NULL AND tap.payment_date BETWEEN ? AND ?{$cat_cond}
+        WHERE tap.deleted_at IS NULL AND tap.payment_date BETWEEN ? AND ?
+          AND tap.source_division_id IS NULL{$cat_cond}
     ) x
     JOIN danc ON danc.node_id = x.location_id
     LEFT JOIN divanc ON divanc.node_id = x.location_id
@@ -101,7 +131,7 @@ $rows = crr($db_conn,
     WHERE 1=1{$district_where}
     GROUP BY danc.anc_id, danc.anc_name, divanc.anc_id, divanc.anc_name, cpl.channel_partner_id, x.territory_partner_id, tp.name, tp.tp_id
     ORDER BY danc.anc_name ASC, total_amount DESC",
-    'ss', [$from, $to]);
+    'ssss', [$from, $to, $from, $to]);
 
 // District -> Division -> TP breakdown of actual SALES (tp_invoices), shown
 // alongside the advance-payment figures above for comparison. Unlike the
@@ -538,7 +568,7 @@ $max_district_amount = $by_district ? max(array_column($by_district, 'amount')) 
                             <div><div class="kpi-t">Diaper Advance</div><div class="kpi-v">&#8377;<?php echo inr_format($grand_diaper, 2); ?></div></div>
                         </div>
                     </div>
-                    <p class="text-muted" style="font-size:11.5px;margin:-14px 0 20px;">Commission = the sourcing Channel Partner's own winning commission rate (higher of 6% of net <strong>napkin</strong> advance payments or 2% of location deposit, per <a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a>) applied to each division's share of that CP's napkin advance payments only — diaper advance is excluded from commission entirely. A CP is attributed to a division when that division is directly assigned to the CP (channel_partner_locations) — advance payments carry no Channel Partner of their own. Divisions with no Channel Partner assigned use a flat 6% of napkin advance amount, the same sales-based leg of that formula. Not a wallet-credited amount — an estimate for reporting only. Sales &#8377; alongside is the TP's actual tp_invoices sales for the same period/scope, shown for comparison — it keeps its own real Channel Partner (tp_invoices.source_cp_id) and is not part of the commission calculation above.</p>
+                    <p class="text-muted" style="font-size:11.5px;margin:-14px 0 20px;">Commission = the sourcing Channel Partner's own winning commission rate (higher of 6% of net <strong>napkin</strong> advance payments or 2% of location deposit, per <a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a>) applied to each division's share of that CP's napkin advance payments only — diaper advance is excluded from commission entirely. A CP is attributed to a division when that division is directly assigned to the CP (channel_partner_locations). A payment made via the TP's own "Channel Partner" option attributes 100% to the real Division the TP picked; an older payment (or one made as plain Company/Super Stockist, with no Division ever picked) falls back to an even split across every Firka that TP is assigned to. Divisions with no Channel Partner assigned use a flat 6% of napkin advance amount, the same sales-based leg of that formula. Not a wallet-credited amount — an estimate for reporting only. Sales &#8377; alongside is the TP's actual tp_invoices sales for the same period/scope, shown for comparison — it keeps its own real Channel Partner (tp_invoices.source_cp_id) and is not part of the commission calculation above.</p>
 
                     <h5 class="section-title"><i class="material-icons-outlined">layers</i>District / Division-wise Advance Payments</h5>
 
@@ -614,10 +644,11 @@ $max_district_amount = $by_district ? max(array_column($by_district, 'amount')) 
         </div>
     </div>
 </div>
-<script src="../../assets/plugins/jquery/jquery-3.4.1.min.js"></script>
-<script src="../../assets/plugins/bootstrap/js/bootstrap.bundle.min.js"></script>
-<script src="../../assets/plugins/pace/pace.min.js"></script>
+<script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
+<script src="../../assets/plugins/bootstrap/js/popper.min.js"></script>
+<script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
 <script src="../../assets/plugins/perfectscroll/perfect-scrollbar.min.js"></script>
+<script src="../../assets/plugins/pace/pace.min.js"></script>
 <script src="../../assets/js/main.min.js"></script>
 </body>
 </html>

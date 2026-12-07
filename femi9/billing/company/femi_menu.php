@@ -435,6 +435,14 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
                         </ul>
                     </li>
                     <li>
+                        <a href="#"><i class="material-icons-two-tone">military_tech</i>GBC<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+							<li><a href="gbc-qualifier">Qualifier</a></li>
+							<li><a href="gbc-zone-champions">Zone Champions</a></li>
+							<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
+                        </ul>
+                    </li>
+                    <li>
                         <a href="#"><i class="material-icons-two-tone">money</i>Payment Entry<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
 						<li><a href="add-advance-payment">Add Payment Entry</a></li>
@@ -981,6 +989,14 @@ $LoginusertypeGET=$resultusertypeGET['usertype'];
 						<li><a href="district-tp-stock-report">District-wise TP Stock</a></li>
 						<li><a href="tp-multi-district-invoice-report">Multi-District TP Invoice Mismatch</a></li>
 						<li><a href="tp-shop-invoice-report">TP Shop-wise Invoice Report</a></li>
+                        </ul>
+                    </li>
+                    <li>
+                        <a href="#"><i class="material-icons-two-tone">military_tech</i>GBC<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+							<li><a href="gbc-qualifier">Qualifier</a></li>
+							<li><a href="gbc-zone-champions">Zone Champions</a></li>
+							<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
                         </ul>
                     </li>
 					<?php }?>

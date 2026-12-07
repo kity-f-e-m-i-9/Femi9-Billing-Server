@@ -73,6 +73,7 @@ $locCount    = 0; $invCount    = 0; $advBalance = 0; $totalTarget = 0;
 $productsSold = 0; $paidRevenue = 0; $stockList  = [];
 $advBalanceCompany = 0; $advBalanceSs = 0; $assignedSs = null;
 $advBalanceNapkin = 0; $advBalanceDiaper = 0;
+$gbcProgress = null; $gbcJustLeveledUp = false;
 
 try {
 
@@ -315,6 +316,49 @@ while ($row = mysqli_fetch_assoc($stockListResult)) {
 }
 mysqli_stmt_close($stockListStmt);
 
+// GBC Chapter 5 progress widget — own try/catch (same convention as the
+// Firka-reminder/feedback blocks above) so a GBC-specific failure never
+// breaks the rest of the dashboard. 2026-12-03, user-requested: the TP's own
+// dashboard theme should change to match their current achievement-level
+// colour, with a game-style "collect balls to unlock the next level"
+// progress bar, and a one-time celebration popup the moment a TP actually
+// crosses into a new level (not on every login — see gbc_last_notified_
+// category, shared/GbcQualifier.php).
+$gbcProgress = null;
+$gbcJustLeveledUp = false;
+$gbcAchievedAt = null;
+try {
+    require_once(__DIR__ . '/../shared/GbcQualifier.php');
+    $gbcProgress = gbcComputeTpProgress($db_conn, (int)$Login_user_IDvl, $totalTarget, GBC_PROGRAM_FROM, GBC_PROGRAM_TO);
+    // Never tracked/popped while this is a bridged "Login as TP" view (company
+    // admin/SalesBDM) — same convention as the month-end feedback gate above;
+    // the real TP should be the only one who ever sees/consumes their own
+    // level-up celebration.
+    if (empty($_SESSION['LOGGED_IN_VIA_COMPANY'])) {
+        $gbcLastNotified = gbcGetLastNotifiedCategory($db_conn, (int)$Login_user_IDvl);
+        $gbcCurrentRank = array_search($gbcProgress['category'], GBC_CATEGORY_ORDER, true);
+        $gbcLastRank = $gbcLastNotified !== null ? array_search($gbcLastNotified, GBC_CATEGORY_ORDER, true) : 0;
+        if ($gbcCurrentRank !== false && $gbcCurrentRank > 0 && $gbcCurrentRank > $gbcLastRank) {
+            $gbcJustLeveledUp = true;
+        }
+        gbcSetLastNotifiedCategory($db_conn, (int)$Login_user_IDvl, $gbcProgress['category']);
+        // "Achieved on <date>" shown on the hero card (2026-12-04 ask —
+        // "achieve panna date full ahh login pannura apola kattanum"). Stamped
+        // to NOW() only the moment the TP's rank actually goes up, or on the
+        // very first computation ever for this TP (no history exists before
+        // this column shipped, so that first value is a one-time baseline,
+        // not necessarily their true original achieve date).
+        $gbcAchievedAt = gbcMaybeStampCategoryAchievedAt($db_conn, (int)$Login_user_IDvl, $gbcJustLeveledUp);
+    } else {
+        // Company-bridge view: read-only, never stamps/consumes anything.
+        $gbcAchievedAt = gbcGetCategoryAchievedAt($db_conn, (int)$Login_user_IDvl);
+    }
+} catch (\Throwable $e) {
+    $gbcProgress = null;
+    $gbcJustLeveledUp = false;
+    $gbcAchievedAt = null;
+}
+
 } catch (\Throwable $_dash_e) {
     error_log('[TP dashboard] Query error: ' . $_dash_e->getMessage());
 }
@@ -372,7 +416,271 @@ mysqli_stmt_close($stockListStmt);
             .card-title { font-size:15px; }
             .table th, .table td { padding:8px 6px; font-size:12.5px; }
             .badge { font-size:11px !important; padding:3px 7px !important; }
+
+            /* GBC Chapter 5 widget on phones — 2026-12-04 ask ("mobile view
+               ku proper aha kattanum"): tighter padding, smaller type, and a
+               smaller roadmap circle/spacing so the whole path still reads
+               clearly on a narrow screen (it already scrolls horizontally
+               via .gbc-roadmap's overflow-x:auto, this just shrinks it so
+               less scrolling is needed in the first place). */
+            .gbc-hero { padding:14px 14px; }
+            .gbc-hero-icon { width:42px; height:42px; }
+            .gbc-hero-icon .material-icons-outlined { font-size:24px; }
+            .gbc-hero-level { font-size:18px; }
+            .gbc-hero-breakdown { gap:12px; }
+            .gbc-hero-stat { font-size:11.5px; }
+            .gbc-hero-stat b { font-size:13.5px; }
+            .gbc-roadmap-node { width:58px; }
+            .gbc-roadmap-circle { width:38px; height:38px; }
+            .gbc-roadmap-circle .material-icons-outlined { font-size:18px; }
+            .gbc-roadmap-label { font-size:9.5px; }
+            .gbc-roadmap-connector { min-width:10px; margin:17px 1px 0; }
+            .gbc-legend-item { font-size:10.5px; }
         }
+
+        /* GBC Chapter 5 progress widget — theme colour + "game" lock/unlock
+           progress bar, matching the TP's own current achievement level.
+           2026-12-03, user-requested. */
+        .gbc-hero {
+            border-radius:14px; padding:20px 22px; margin-top:16px; color:#fff;
+            position:relative; overflow:hidden; box-shadow:0 6px 20px rgba(16,24,40,.18);
+        }
+        .gbc-hero::after {
+            content:""; position:absolute; right:-40px; top:-40px; width:160px; height:160px;
+            border-radius:50%; background:rgba(255,255,255,0.08);
+        }
+        .gbc-hero-top { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; position:relative; z-index:1; }
+        .gbc-hero-title { display:flex; align-items:center; gap:12px; }
+        .gbc-hero-icon {
+            width:52px; height:52px; border-radius:50%; background:rgba(255,255,255,0.18);
+            display:flex; align-items:center; justify-content:center; flex-shrink:0;
+        }
+        .gbc-hero-icon .material-icons-outlined { font-size:30px; }
+        .gbc-hero-label { font-size:11.5px; letter-spacing:1px; opacity:.85; text-transform:uppercase; margin:0; }
+        .gbc-hero-level { font-size:21px; font-weight:700; margin:0; }
+        .gbc-hero-achieved-date { font-size:12px; font-weight:600; margin:3px 0 0; opacity:.85; }
+        .gbc-hero-breakdown {
+            display:flex; gap:18px; flex-wrap:wrap; margin-top:14px; position:relative; z-index:1;
+        }
+        .gbc-hero-stat { font-size:12.5px; opacity:.95; }
+        .gbc-hero-stat b { display:block; font-size:15px; font-weight:700; }
+        .gbc-progress-wrap { margin-top:16px; position:relative; z-index:1; }
+        .gbc-progress-label { font-size:12px; display:flex; justify-content:space-between; margin-bottom:5px; opacity:.95; }
+        .gbc-progress-track {
+            width:100%; height:16px; border-radius:20px; background:rgba(0,0,0,0.22);
+            overflow:hidden; position:relative;
+        }
+        .gbc-progress-fill {
+            height:100%; border-radius:20px; background:rgba(255,255,255,0.92);
+            display:flex; align-items:center; justify-content:flex-end;
+            transition:width 1.1s ease;
+        }
+        .gbc-progress-ball {
+            width:12px; height:12px; border-radius:50%; background:#fff; margin-right:3px;
+            box-shadow:0 0 0 3px rgba(255,255,255,0.35);
+        }
+        .gbc-hero-link { font-size:12px; color:#fff; text-decoration:underline; opacity:.9; }
+        .gbc-hero-link:hover { color:#fff; opacity:1; }
+        .gbc-need-more {
+            display:flex; flex-wrap:wrap; gap:16px; margin-top:8px; position:relative; z-index:1;
+            background:rgba(0,0,0,0.16); border-radius:8px; padding:9px 14px; font-size:12.5px;
+        }
+        .gbc-need-more b { font-weight:700; }
+
+        /* Game-style level roadmap — each achievement level as a lock/unlock
+           "stop" with a connecting progress rail between them, like a game
+           level-path. 2026-12-03, user-requested ("ball collect panni lock
+           release agura mathiri"). */
+        .gbc-roadmap { display:flex; align-items:flex-start; margin-top:18px; position:relative; z-index:1; overflow-x:auto; padding-bottom:4px; }
+        .gbc-roadmap-node { display:flex; flex-direction:column; align-items:center; flex-shrink:0; width:72px; position:relative; }
+        .gbc-roadmap-circle {
+            width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+            border:2px solid rgba(255,255,255,0.5); flex-shrink:0; position:relative; z-index:2;
+        }
+        .gbc-roadmap-circle .material-icons-outlined { font-size:22px; color:#fff; }
+        .gbc-roadmap-locked .gbc-roadmap-circle { background:rgba(0,0,0,0.22); border-color:rgba(255,255,255,0.25); }
+        .gbc-roadmap-locked .gbc-roadmap-circle .material-icons-outlined { color:rgba(255,255,255,0.55); }
+        .gbc-roadmap-achieved .gbc-roadmap-circle { background:rgba(255,255,255,0.95); box-shadow:0 2px 8px rgba(0,0,0,0.2); }
+        .gbc-roadmap-achieved .gbc-roadmap-circle .material-icons-outlined { color:#16a34a; }
+        .gbc-roadmap-current .gbc-roadmap-circle {
+            background:rgba(255,255,255,0.98); box-shadow:0 0 0 5px rgba(255,255,255,0.28), 0 2px 10px rgba(0,0,0,0.25);
+            animation:gbcNodePulse 1.8s ease-in-out infinite;
+        }
+        .gbc-roadmap-current .gbc-roadmap-circle .material-icons-outlined { color:#111827; }
+        @keyframes gbcNodePulse { 0%,100% { box-shadow:0 0 0 5px rgba(255,255,255,0.28), 0 2px 10px rgba(0,0,0,0.25); } 50% { box-shadow:0 0 0 9px rgba(255,255,255,0.12), 0 2px 10px rgba(0,0,0,0.25); } }
+        /* Royal Icon, maxed out — there's no level above it left to "pulse
+           toward," so the current-node's pulsing glow ring (meant to say
+           "still working toward something") reads instead as unfinished/
+           pending, inconsistent with the Stage Requirements card's own
+           "Achieved ✓" right next to it (2026-12-07, user flagged the
+           mismatch via screenshot: "achieve nu inga kattuthu, intha round
+           partha full ah illa pending mathiri irukku"). Render it with the
+           same crisp solid style every other ACHIEVED stop already uses
+           instead — no glow ring, no pulse — while still keeping the real
+           crown artwork (not a plain checkmark) since it's the top badge. */
+        .gbc-roadmap-maxed .gbc-roadmap-circle {
+            background:rgba(255,255,255,0.95); box-shadow:0 2px 8px rgba(0,0,0,0.2);
+            animation:none;
+        }
+        .gbc-roadmap-label { font-size:10.5px; font-weight:600; margin-top:6px; text-align:center; opacity:.9; line-height:1.2; }
+        .gbc-roadmap-locked .gbc-roadmap-label { opacity:.55; }
+        .gbc-roadmap-pct { font-size:10px; font-weight:700; margin-top:2px; background:rgba(0,0,0,0.25); padding:1px 6px; border-radius:8px; }
+        .gbc-roadmap-connector { flex:1; min-width:18px; height:4px; background:rgba(0,0,0,0.22); border-radius:4px; margin:21px 2px 0; position:relative; overflow:hidden; }
+        .gbc-roadmap-connector-fill { height:100%; background:rgba(255,255,255,0.9); border-radius:4px; transition:width 1.1s ease; }
+
+        /* Tap a locked stop to "try the lock" — a bright pop + icon swap to
+           an open padlock for a moment, plus a "Need ₹X more" reveal — before
+           it settles back to locked (it isn't ACTUALLY unlocked just by
+           tapping; this is a preview/peek). 2026-12-04, user-requested. */
+        .gbc-roadmap-locked { cursor:pointer; }
+        .gbc-roadmap-circle { position:relative; }
+        .gbc-icon-unlocked {
+            position:absolute; top:0; left:0; right:0; bottom:0; z-index:3;
+            display:flex; align-items:center; justify-content:center;
+            opacity:0; transform:scale(0.5) rotate(-20deg); transition:opacity .3s ease, transform .3s ease;
+            pointer-events:none;
+        }
+        .gbc-roadmap-locked.gbc-revealed .gbc-roadmap-circle {
+            background:rgba(255,255,255,0.98) !important; border-color:#fff !important;
+            animation:gbcUnlockPop .6s ease;
+        }
+        .gbc-roadmap-locked.gbc-revealed .gbc-icon-locked { opacity:0; transform:scale(0.5) rotate(20deg); }
+        .gbc-roadmap-locked.gbc-revealed .gbc-icon-unlocked { opacity:1; transform:scale(1) rotate(0deg); color:#16a34a !important; }
+        .gbc-icon-locked { transition:opacity .3s ease, transform .3s ease; }
+        @keyframes gbcUnlockPop {
+            0%   { box-shadow:0 0 0 0 rgba(255,255,255,0.6); }
+            50%  { box-shadow:0 0 0 10px rgba(255,255,255,0); transform:scale(1.18); }
+            100% { box-shadow:0 0 0 0 rgba(255,255,255,0); transform:scale(1); }
+        }
+        .gbc-roadmap-reveal-info {
+            font-size:9.5px; font-weight:700; margin-top:3px; max-width:78px; text-align:center;
+            color:#fff; opacity:1;
+        }
+
+        /* Standalone "Stage Requirements" card, 2026-12-04 — always-visible
+           (not hover-gated) ladder below the hero card. */
+        .gbc-reqs-card { background:#fff; border-radius:14px; box-shadow:0 2px 12px rgba(0,0,0,0.08); padding:22px 26px; margin-top:16px; }
+        .gbc-reqs-title { font-size:18px; font-weight:700; color:#343a40; margin-bottom:18px; }
+        .gbc-reqs-title small { font-weight:500; color:#868e96; font-size:14px; }
+        .gbc-reqs-list { display:flex; flex-direction:column; gap:12px; }
+        .gbc-reqs-row {
+            display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
+            background:#f1f3f5; border-radius:11px; padding:16px 22px;
+        }
+        .gbc-reqs-row.current { box-shadow:0 2px 10px rgba(0,0,0,0.18); }
+        .gbc-reqs-name { display:flex; align-items:center; gap:12px; font-size:17px; font-weight:700; }
+        .gbc-reqs-name img, .gbc-reqs-name .material-icons-outlined { width:34px; height:34px; font-size:30px; flex-shrink:0; }
+        .gbc-reqs-amt { display:flex; gap:14px 20px; font-size:13px; flex-wrap:wrap; row-gap:6px; }
+        .gbc-reqs-amt b { font-weight:700; font-size:13.5px; }
+        @media (max-width:575.98px) {
+            .gbc-reqs-card { padding:16px 16px; }
+            .gbc-reqs-row { padding:12px 14px; }
+            .gbc-reqs-name { font-size:14.5px; }
+            .gbc-reqs-name img, .gbc-reqs-name .material-icons-outlined { width:26px; height:26px; font-size:24px; }
+            .gbc-reqs-amt { gap:8px 12px; font-size:11.5px; }
+            .gbc-reqs-amt b { font-size:12px; }
+        }
+
+        /* Big centered lock -> unlock -> zoom-out overlay, 2026-12-04
+           follow-up ("periya lock vanthu ulla unlock agi apdiyee zoom out la
+           vanthu dashboard kattanum") — tapping a locked roadmap stop now also
+           plays this full-screen moment before settling back onto the small
+           in-place reveal (above) underneath it. */
+        .gbc-unlock-overlay {
+            position:fixed; inset:0; z-index:9999; display:flex; align-items:center; justify-content:center;
+            background:rgba(17,24,39,0); opacity:0; pointer-events:none;
+            transition:opacity .35s ease, background .35s ease;
+        }
+        .gbc-unlock-overlay.gbc-unlock-active { opacity:1; pointer-events:auto; background:rgba(17,24,39,0.82); }
+        /* Grander-looking lock, 2026-12-04 ask ("vera lock mathiri grand aha
+           ethavathu" — a more impressive-looking lock) — filled icon (not
+           outlined), with a strong glow ring behind it so it reads as a
+           heavier, more ornate padlock. Colour order per follow-up ask
+           ("first green colour la varattum, unlock aagura apo gold colour la
+           varanum"): CLOSED = green, the moment it UNLOCKS = gold, then
+           proceeds as before (zoom out, badge flies in). */
+        .gbc-unlock-overlay-icon {
+            font-size:150px; color:#22c55e; transform:scale(0.3); opacity:0;
+            filter:drop-shadow(0 0 14px rgba(34,197,94,.85)) drop-shadow(0 0 32px rgba(34,197,94,.6));
+            transition:transform .4s cubic-bezier(.34,1.56,.64,1), opacity .3s ease, color .3s ease, filter .3s ease;
+        }
+        .gbc-unlock-overlay.gbc-unlock-active .gbc-unlock-overlay-icon {
+            transform:scale(1); opacity:1;
+            animation:gbcLockGlowPulse 1.1s ease-in-out infinite;
+        }
+        .gbc-unlock-overlay.gbc-unlock-open .gbc-unlock-overlay-icon {
+            color:#ffd54a; transform:scale(1.22) rotate(-8deg);
+            filter:drop-shadow(0 0 16px rgba(255,213,74,.9)) drop-shadow(0 0 36px rgba(255,180,0,.65));
+            animation:none;
+        }
+        .gbc-unlock-overlay.gbc-unlock-zoomout .gbc-unlock-overlay-icon { transform:scale(2.6) rotate(0deg); opacity:0; }
+        @keyframes gbcLockGlowPulse {
+            0%, 100% { filter:drop-shadow(0 0 14px rgba(34,197,94,.85)) drop-shadow(0 0 32px rgba(34,197,94,.6)); }
+            50%      { filter:drop-shadow(0 0 22px rgba(34,197,94,1)) drop-shadow(0 0 50px rgba(34,197,94,.9)); }
+        }
+        .gbc-unlock-overlay-label {
+            position:absolute; bottom:30%; left:5%; right:5%; text-align:center; color:#fff;
+            font-size:19px; font-weight:700; opacity:0; transition:opacity .3s ease .1s; text-shadow:0 2px 8px rgba(0,0,0,.6);
+        }
+        .gbc-unlock-overlay.gbc-unlock-active .gbc-unlock-overlay-label { opacity:1; }
+        .gbc-unlock-overlay.gbc-unlock-zoomout .gbc-unlock-overlay-label { opacity:0; }
+
+        /* The TP's own real badge artwork sparkles in centre-screen right as
+           the big lock clears, then spins and flies into its spot on the
+           roadmap — 2026-12-04 follow-up ("antha image sparkle aganum...
+           rotate agi intha path la ipo iruka [level] angu antha image
+           ukkaranum"). A free-floating element appended to <body>, not part
+           of the roadmap's own layout, so it can travel in fixed/viewport
+           coordinates to the real node's on-screen position. */
+        .gbc-fly-badge {
+            position:fixed; top:50%; left:50%; width:clamp(190px, 55vw, 340px); height:clamp(190px, 55vw, 340px); object-fit:contain;
+            transform:translate(-50%,-50%) scale(0.3); opacity:0; z-index:10000; pointer-events:none;
+        }
+        .gbc-fly-badge-sparkle {
+            opacity:1; transform:translate(-50%,-50%) scale(1);
+            transition:opacity .4s ease, transform .5s cubic-bezier(.34,1.56,.64,1);
+            animation:gbcBadgeSparkle 1s ease-in-out .3s;
+        }
+        @keyframes gbcBadgeSparkle {
+            0%, 100% { filter:drop-shadow(0 0 0 rgba(255,255,255,0)); }
+            50%      { filter:drop-shadow(0 0 28px #fff) drop-shadow(0 0 55px gold); }
+        }
+        .gbc-fly-badge-move {
+            top:var(--dest-y); left:var(--dest-x);
+            transform:translate(-50%,-50%) scale(0.26) rotate(720deg);
+            opacity:0;
+            transition:top 1.3s cubic-bezier(.65,0,.35,1), left 1.3s cubic-bezier(.65,0,.35,1),
+                       transform 1.3s cubic-bezier(.65,0,.35,1), opacity .5s ease .85s;
+        }
+
+        /* Small sparkle points at 3 edges of the flying badge, 2026-12-04
+           follow-up ("star la rotate aga venam, 3 edge la spark apdiye
+           persu agi" — no rotating orbit, just a twinkling burst at 3 spots
+           around the shield). A separate free-floating wrapper that travels
+           in lockstep with the badge (same position transition) but each
+           star stays put relative to the badge, only pulsing in brightness. */
+        .gbc-fly-star-wrap {
+            position:fixed; top:50%; left:50%; width:0; height:0; z-index:10001; pointer-events:none; opacity:0;
+        }
+        .gbc-fly-star-wrap.gbc-fly-badge-sparkle { opacity:1; transition:opacity .4s ease; }
+        .gbc-fly-star-wrap.gbc-fly-badge-move {
+            top:var(--dest-y); left:var(--dest-x); opacity:0;
+            transition:top 1.3s cubic-bezier(.65,0,.35,1), left 1.3s cubic-bezier(.65,0,.35,1), opacity .5s ease .85s;
+        }
+        .gbc-fly-star {
+            position:absolute; top:0; left:0; font-size:30px; color:#ffe27a;
+            text-shadow:0 0 10px #fff, 0 0 18px gold;
+            animation:gbcStarTwinkle 1s ease-in-out infinite;
+        }
+        .gbc-fly-star:nth-child(2) { animation-delay:.25s; }
+        .gbc-fly-star:nth-child(3) { animation-delay:.5s; }
+        @keyframes gbcStarTwinkle { 0%, 100% { opacity:.25; } 50% { opacity:1; } }
+
+        .gbc-legend { margin-top:16px; position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.25); padding-top:10px; }
+        .gbc-legend-title { font-size:10.5px; letter-spacing:1px; text-transform:uppercase; opacity:.8; margin-bottom:6px; }
+        .gbc-legend-items { display:flex; flex-wrap:wrap; gap:10px 16px; }
+        .gbc-legend-item { display:flex; align-items:center; gap:5px; font-size:11.5px; opacity:.95; }
+        .gbc-legend-item .material-icons-outlined { font-size:16px; }
     </style>
     <script>
     if ("serviceWorker" in navigator) {
@@ -424,6 +732,421 @@ mysqli_stmt_close($stockListStmt);
                                         <div class="alert alert-warning d-flex justify-content-between align-items-center" style="margin-top:14px;">
                                             <span><i class="material-icons-outlined" style="vertical-align:middle;font-size:18px;">warning</i> Your agreement has been updated by the company — please review the new terms and sign again.</span>
                                             <a href="agreement.php" class="btn btn-sm btn-warning">Review &amp; Sign</a>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if ($gbcProgress): ?>
+                                        <?php
+                                            // Real GBC Chapter 5 badge artwork where supplied (2026-12-04 ask),
+                                            // falling back to the Material icon glyph for any level without one yet
+                                            // (currently just royal_icon). Path is relative to THIS page's own
+                                            // depth (territory-partner/ -> up 2 -> femi9/assets/images/), same
+                                            // "../../assets/images/" convention already used by company/*.php pages.
+                                            if (!function_exists('gbcBadgeHtml')) {
+                                                function gbcBadgeHtml(array $theme, string $assetsBase, string $alt, int $size = 26): string {
+                                                    if (!empty($theme['image'])) {
+                                                        return '<img src="' . htmlspecialchars($assetsBase . $theme['image']) . '" alt="' . htmlspecialchars($alt) . '" style="width:' . $size . 'px;height:' . $size . 'px;object-fit:contain;display:block;">';
+                                                    }
+                                                    return '<i class="material-icons-outlined">' . htmlspecialchars($theme['icon']) . '</i>';
+                                                }
+                                            }
+                                            $gbcAssetsBase = '../../assets/images/';
+                                            $gbcCat = $gbcProgress['category'];
+                                            $gbcTheme = GBC_CATEGORY_THEME[$gbcCat];
+                                            $gbcLabel = GBC_CATEGORY_LABELS[$gbcCat];
+
+                                            // 2026-12-04 correction — the big lock/unlock celebration isn't a
+                                            // one-time-ever flag (that was too strict); it should REPLAY on every
+                                            // refresh for as long as the TP's combined purchase sits within a
+                                            // "just arrived" window after crossing into their CURRENT stage: from
+                                            // that stage's own required combined value, up to +10% of the gap to
+                                            // the NEXT stage's required value (user's own worked example: Qualifier
+                                            // needs 100,000, Rising Star needs 125,000 -> window is
+                                            // 100,000 to 100,000 + 10%*(125,000-100,000) = 102,500). Past that
+                                            // window (but before the next threshold) it goes quiet; the instant the
+                                            // next threshold is actually crossed, that stage gets its own fresh
+                                            // window the same way.
+                                            $gbcAnimWindowActive = false;
+                                            if ($gbcCat !== 'not_qualified') {
+                                                $gbcReqByKey = [];
+                                                foreach (gbcStageRequirements($gbcProgress['target']) as $sr) {
+                                                    $gbcReqByKey[$sr['key']] = $sr['combined_required'];
+                                                }
+                                                $gbcCurrentRequired = $gbcReqByKey[$gbcCat] ?? null;
+                                                $gbcCurIdxForAnim = array_search($gbcCat, GBC_CATEGORY_ORDER, true);
+                                                $gbcNextCatForAnim = ($gbcCurIdxForAnim !== false && $gbcCurIdxForAnim < count(GBC_CATEGORY_ORDER) - 1)
+                                                    ? GBC_CATEGORY_ORDER[$gbcCurIdxForAnim + 1] : null;
+                                                $gbcNextRequired = $gbcNextCatForAnim !== null ? ($gbcReqByKey[$gbcNextCatForAnim] ?? null) : null;
+                                                if ($gbcCurrentRequired !== null) {
+                                                    if ($gbcNextRequired !== null) {
+                                                        $gbcWindowEnd = $gbcCurrentRequired + 0.10 * ($gbcNextRequired - $gbcCurrentRequired);
+                                                        $gbcAnimWindowActive = $gbcProgress['combined'] >= $gbcCurrentRequired && $gbcProgress['combined'] <= $gbcWindowEnd;
+                                                    } else {
+                                                        // Royal Icon — no level above it to measure a "gap to next"
+                                                        // from, so the old code left this window open forever (the
+                                                        // lock-unlock celebration replayed on EVERY login once a TP
+                                                        // maxed out — user flagged this via screenshot, 2026-12-07:
+                                                        // "intha lock mattum ethukku chumma vantu irukku" / why does
+                                                        // this lock just keep showing up for no reason). Fixed by
+                                                        // extrapolating the same 10%-of-gap rule using the gap from
+                                                        // the PREVIOUS stage (Champion) into Royal Icon itself, so it
+                                                        // gets a real window and then goes quiet, same as every other
+                                                        // stage — not a special "never stops" case.
+                                                        $gbcPrevCatForAnim = $gbcCurIdxForAnim !== false && $gbcCurIdxForAnim > 0
+                                                            ? GBC_CATEGORY_ORDER[$gbcCurIdxForAnim - 1] : null;
+                                                        $gbcPrevRequired = $gbcPrevCatForAnim !== null ? ($gbcReqByKey[$gbcPrevCatForAnim] ?? null) : null;
+                                                        if ($gbcPrevRequired !== null) {
+                                                            $gbcWindowEnd = $gbcCurrentRequired + 0.10 * ($gbcCurrentRequired - $gbcPrevRequired);
+                                                            $gbcAnimWindowActive = $gbcProgress['combined'] >= $gbcCurrentRequired && $gbcProgress['combined'] <= $gbcWindowEnd;
+                                                        } else {
+                                                            $gbcAnimWindowActive = $gbcProgress['combined'] >= $gbcCurrentRequired;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            // On-demand preview trigger (2026-12-07 ask — "trail kattu, royal icon
+                                            // value-ah thani-a pannalum varanum" / let me see a trial of this, it
+                                            // should play even without actually re-achieving it) — opening this
+                                            // page with ?gbc_preview_unlock=1 force-plays the current level's
+                                            // lock-unlock + crown-fly celebration once, regardless of whether the
+                                            // real $gbcAnimWindowActive window above is open or closed. Purely
+                                            // cosmetic (no data read/written), safe for a TP to use on their own
+                                            // dashboard to test/demo the animation at any time.
+                                            if (isset($_GET['gbc_preview_unlock'])) {
+                                                $gbcAnimWindowActive = true;
+                                            }
+                                            // Progress bar: before qualifying, show progress toward the entry
+                                            // gate itself (napkin+diaper combined, out of the 150%-of-target
+                                            // baseline); once qualified, show progress toward the next level.
+                                            if ($gbcCat === 'not_qualified') {
+                                                $gbcBarTarget = $gbcProgress['target'] + $gbcProgress['diaper_requirement'];
+                                                $gbcBarHave = $gbcProgress['combined'];
+                                                $gbcBarNextLabel = 'Qualifier';
+                                            } else {
+                                                $gbcBarTarget = $gbcProgress['combined_needed_for_next'];
+                                                $gbcBarHave = $gbcProgress['combined'];
+                                                $gbcBarNextLabel = $gbcProgress['next_category'] ? GBC_CATEGORY_LABELS[$gbcProgress['next_category']] : null;
+                                            }
+                                            $gbcBarPct = ($gbcBarTarget && $gbcBarTarget > 0) ? min(100, round($gbcBarHave / $gbcBarTarget * 100, 1)) : 100;
+                                        ?>
+                                        <div class="gbc-hero" style="background:linear-gradient(135deg, <?=$gbcTheme['from']?> 0%, <?=$gbcTheme['to']?> 100%);" id="gbcHeroCard">
+                                            <div class="gbc-hero-top">
+                                                <div class="gbc-hero-title">
+                                                    <div class="gbc-hero-icon" id="gbcHeroIcon"><?=gbcBadgeHtml($gbcTheme, $gbcAssetsBase, $gbcLabel, 38)?></div>
+                                                    <div>
+                                                        <p class="gbc-hero-label">GBC Chapter 5 &middot; Your Level</p>
+                                                        <p class="gbc-hero-level"><?=htmlspecialchars($gbcLabel)?></p>
+                                                        <?php if ($gbcAchievedAt && $gbcCat !== 'not_qualified'): ?>
+                                                        <p class="gbc-hero-achieved-date">Achieved on <?=date('d-m-Y h:i A', strtotime($gbcAchievedAt))?></p>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="gbc-hero-breakdown">
+                                                <div class="gbc-hero-stat">Napkin Purchase<b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
+                                                <div class="gbc-hero-stat">Diaper Purchase<b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></div>
+                                                <div class="gbc-hero-stat">Combined<b>&#8377;<?=number_format($gbcProgress['combined'],0)?></b></div>
+                                                <div class="gbc-hero-stat">Your Target<b>&#8377;<?=number_format($gbcProgress['target'],0)?></b></div>
+                                            </div>
+                                            <?php if ($gbcBarNextLabel): ?>
+                                            <div class="gbc-progress-label" style="margin-top:14px;position:relative;z-index:1;">
+                                                <span><?= $gbcCat === 'not_qualified' ? '&#128274; Collect to unlock' : '&#127942; Progress' ?> &mdash; <?=htmlspecialchars($gbcBarNextLabel)?></span>
+                                                <span><?=$gbcBarPct?>%</span>
+                                            </div>
+                                            <?php if ($gbcCat === 'not_qualified'): ?>
+                                            <!-- Pre-qualification: Napkin and Diaper are two SEPARATE mandatory
+                                                 minimums (both required to clear the entry gate), so shown as
+                                                 two distinct remaining amounts. -->
+                                            <div class="gbc-need-more">
+                                                <span>Napkin needed: <b>&#8377;<?=number_format($gbcProgress['napkin_remaining'],0)?></b> more</span>
+                                                <span>Diaper needed: <b>&#8377;<?=number_format($gbcProgress['diaper_remaining'],0)?></b> more</span>
+                                            </div>
+                                            <?php elseif ($gbcProgress['combined_remaining_for_next'] !== null): ?>
+                                            <!-- Once qualified, extra Napkin OR extra Diaper counts the same
+                                                 toward the next level (per the user's own 2026-12-03 ruling), so
+                                                 this is a single combined "either counts" figure, not a separate
+                                                 Napkin target + Diaper target. -->
+                                            <div class="gbc-need-more">
+                                                <span>Need <b>&#8377;<?=number_format($gbcProgress['combined_remaining_for_next'],0)?></b> more purchase (Napkin or Diaper, either counts) to reach <b><?=htmlspecialchars($gbcBarNextLabel)?></b></span>
+                                            </div>
+                                            <?php endif; ?>
+                                            <?php else: ?>
+                                            <div class="gbc-progress-label" style="margin-top:14px;position:relative;z-index:1;"><span>&#128081; Maximum level reached &mdash; Royal Icon!</span></div>
+                                            <?php endif; ?>
+
+                                            <?php
+                                                // Game-style level roadmap: every real achievement level (Qualifier
+                                                // through Royal Icon) as a lock/unlock "stop," with the live
+                                                // connector right after the TP's own current level filling up
+                                                // exactly like the bar above (same $gbcBarPct) — so collecting
+                                                // more purchase visibly fills the rail toward the next unlock.
+                                                $gbcRoadmapLevels = ['qualifier', 'rising_star', 'leader', 'legend', 'elite', 'champion', 'royal_icon'];
+                                                $gbcCurrentRank = array_search($gbcCat, GBC_CATEGORY_ORDER, true);
+                                            ?>
+                                            <div class="gbc-roadmap">
+                                                <?php foreach ($gbcRoadmapLevels as $__i => $__lvl): $__lvlRank = $__i + 1; $__lvlTheme = GBC_CATEGORY_THEME[$__lvl];
+                                                    if ($__lvlRank < $gbcCurrentRank) { $__state = 'achieved'; $__icon = 'check'; }
+                                                    elseif ($__lvlRank === $gbcCurrentRank) { $__state = 'current'; $__icon = $__lvlTheme['icon']; }
+                                                    else { $__state = 'locked'; $__icon = 'lock'; }
+                                                    // Per-level "how much more" — needed so a TP can click ANY
+                                                    // locked stop (not just the immediate next one) and see what
+                                                    // it'll take to get there, not only the nearest unlock.
+                                                    $__lvlNeedText = '';
+                                                    if ($__state === 'locked' && $gbcProgress['target'] > 0) {
+                                                        $__lvlThresholdPct = GBC_LEVEL_PCT_THRESHOLDS[$__lvl] ?? null;
+                                                        if ($__lvlThresholdPct !== null) {
+                                                            $__lvlCombinedNeeded = ($__lvlThresholdPct + 50) / 100 * $gbcProgress['target'];
+                                                            $__lvlRemaining = max(0.0, $__lvlCombinedNeeded - $gbcProgress['combined']);
+                                                            $__lvlNeedText = 'Need &#8377;' . number_format($__lvlRemaining, 0) . ' more';
+                                                        }
+                                                    }
+                                                ?>
+                                                <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?>>
+                                                    <div class="gbc-roadmap-circle">
+                                                        <?php if ($__state === 'current'): ?>
+                                                        <?=gbcBadgeHtml($__lvlTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__lvl], 26)?>
+                                                        <?php else: ?>
+                                                        <i class="material-icons-outlined gbc-icon-locked"><?=$__icon?></i>
+                                                        <?php endif; ?>
+                                                        <?php if ($__state === 'locked'): ?>
+                                                        <i class="material-icons-outlined gbc-icon-unlocked">lock_open</i>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                    <div class="gbc-roadmap-label"><?=htmlspecialchars(GBC_CATEGORY_LABELS[$__lvl])?></div>
+                                                    <?php if ($__state === 'current' && $gbcBarNextLabel): ?>
+                                                    <div class="gbc-roadmap-pct"><?=$gbcBarPct?>%</div>
+                                                    <?php endif; ?>
+                                                    <?php if ($__state === 'locked'): ?>
+                                                    <div class="gbc-roadmap-reveal-info"><?=$__lvlNeedText?></div>
+                                                    <?php endif; ?>
+                                                </div>
+                                                <?php if ($__i < count($gbcRoadmapLevels) - 1):
+                                                    if ($__lvlRank < $gbcCurrentRank) { $__fillPct = 100; }
+                                                    elseif ($__lvlRank === $gbcCurrentRank) { $__fillPct = $gbcBarPct; }
+                                                    else { $__fillPct = 0; }
+                                                ?>
+                                                <div class="gbc-roadmap-connector">
+                                                    <div class="gbc-roadmap-connector-fill" data-target-width="<?=$__fillPct?>%" style="width:<?=$__fillPct?>%;"></div>
+                                                </div>
+                                                <?php endif; ?>
+                                                <?php endforeach; ?>
+                                            </div>
+
+                                            <!-- Icon legend — which icon stands for which achievement level,
+                                                 user-requested reference list matching the GBC Chapter 5 graphic. -->
+                                            <div class="gbc-legend">
+                                                <div class="gbc-legend-title">Level Icons</div>
+                                                <div class="gbc-legend-items">
+                                                    <?php foreach ($gbcRoadmapLevels as $__lvl): $__lvlTheme = GBC_CATEGORY_THEME[$__lvl]; ?>
+                                                    <span class="gbc-legend-item"><?=gbcBadgeHtml($__lvlTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__lvl], 18)?><?=htmlspecialchars(GBC_CATEGORY_LABELS[$__lvl])?></span>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </div>
+                                            <div class="gbc-unlock-overlay" id="gbcUnlockOverlay">
+                                                <i class="material-icons gbc-unlock-overlay-icon" id="gbcUnlockOverlayIcon">lock</i>
+                                                <div class="gbc-unlock-overlay-label" id="gbcUnlockOverlayLabel"></div>
+                                            </div>
+                                        </div>
+                                        <script>
+                                        // Shared lock -> unlock -> zoom-out sequence, used by BOTH the automatic
+                                        // page-load entrance (below) and a manual tap on a locked future stop.
+                                        // onZoomStart fires the moment the overlay begins fading/zooming away, so
+                                        // the roadmap "roll" animation underneath starts exactly as it's revealed.
+                                        function gbcPlayUnlockOverlay(labelHtml, onZoomStart) {
+                                            var overlay = document.getElementById('gbcUnlockOverlay');
+                                            var icon = document.getElementById('gbcUnlockOverlayIcon');
+                                            var label = document.getElementById('gbcUnlockOverlayLabel');
+                                            if (!overlay || !icon || !label) { if (onZoomStart) onZoomStart(); return; }
+                                            label.innerHTML = labelHtml || '';
+                                            icon.textContent = 'lock';
+                                            overlay.classList.remove('gbc-unlock-open', 'gbc-unlock-zoomout');
+                                            // force reflow so replaying this twice in a row still restarts the CSS
+                                            // transitions from scratch instead of being a no-op.
+                                            void overlay.offsetWidth;
+                                            overlay.classList.add('gbc-unlock-active');
+                                            setTimeout(function () {
+                                                icon.textContent = 'lock_open';
+                                                overlay.classList.add('gbc-unlock-open');
+                                            }, 550);
+                                            setTimeout(function () {
+                                                overlay.classList.remove('gbc-unlock-active');
+                                                overlay.classList.add('gbc-unlock-zoomout');
+                                                if (onZoomStart) onZoomStart();
+                                            }, 1200);
+                                            setTimeout(function () {
+                                                overlay.classList.remove('gbc-unlock-open', 'gbc-unlock-zoomout');
+                                                icon.textContent = 'lock';
+                                            }, 1600);
+                                        }
+
+                                        // Tap a locked FUTURE stop to peek at what it needs — accordion-style,
+                                        // only one stop "peeked" at a time.
+                                        function gbcRevealNode(el) {
+                                            document.querySelectorAll('.gbc-roadmap-locked.gbc-revealed').forEach(function (n) {
+                                                if (n !== el) n.classList.remove('gbc-revealed');
+                                            });
+                                            el.classList.add('gbc-revealed');
+                                            var infoEl = el.querySelector('.gbc-roadmap-reveal-info');
+                                            var labelEl = el.querySelector('.gbc-roadmap-label');
+                                            var labelHtml = (labelEl ? labelEl.textContent + ' &mdash; ' : '') + (infoEl ? infoEl.textContent : '');
+                                            gbcPlayUnlockOverlay(labelHtml);
+                                        }
+
+                                        // Rolls the progress rail in from empty, leg by leg, left to right, up to
+                                        // wherever the TP's current level actually sits — the "ball collecting its
+                                        // way along the path" effect, 2026-12-04 ask ("ipo enga achieve panni
+                                        // irukanalo anga" — should land exactly where they've actually achieved
+                                        // to, not just appear already-filled).
+                                        function gbcAnimateRoadmapFill() {
+                                            var fills = document.querySelectorAll('.gbc-roadmap-connector-fill');
+                                            fills.forEach(function (f, i) {
+                                                var target = f.getAttribute('data-target-width') || '0%';
+                                                f.style.transition = 'none';
+                                                f.style.width = '0%';
+                                                void f.offsetWidth;
+                                                f.style.transition = '';
+                                                setTimeout(function () { f.style.width = target; }, i * 400);
+                                            });
+                                        }
+
+                                        // The real badge artwork sparkles in at screen centre, then spins and
+                                        // flies to the TP's actual current-level node on the roadmap. Skips
+                                        // quietly if that level has no real image yet (falls back to the plain
+                                        // Material icon already shown on the node — nothing to animate there).
+                                        function gbcFlyBadgeToCurrentNode(onDone) {
+                                            var targetNode = document.getElementById('gbcRoadmapCurrentNode');
+                                            var srcImg = targetNode ? targetNode.querySelector('img') : null;
+                                            if (!srcImg || !targetNode) { if (onDone) onDone(); return; }
+                                            var floater = document.createElement('img');
+                                            floater.src = srcImg.src;
+                                            floater.alt = '';
+                                            floater.className = 'gbc-fly-badge';
+                                            document.body.appendChild(floater);
+
+                                            // Sparkle wrapper — travels in lockstep with the badge (identical
+                                            // position classes/transition), 3 stars fixed at 3 edges of the shield
+                                            // (top, lower-left, lower-right), each just twinkling in place. Radius
+                                            // is read from the badge's own ACTUAL rendered size (it scales down on
+                                            // narrow/mobile screens via CSS clamp()), so the stars always land just
+                                            // outside its edge instead of overlapping it, on any screen size.
+                                            var starWrap = document.createElement('div');
+                                            starWrap.className = 'gbc-fly-star-wrap';
+                                            // getComputedStyle (not getBoundingClientRect) on purpose — this reads
+                                            // the un-transformed CSS layout width, unaffected by the badge's own
+                                            // scale(0.3) starting transform at this point in the sequence.
+                                            var badgeRadius = parseFloat(getComputedStyle(floater).width) / 2;
+                                            var starRadius = badgeRadius + 22;
+                                            [270, 30, 150].forEach(function (deg) {
+                                                var star = document.createElement('i');
+                                                star.className = 'material-icons-outlined gbc-fly-star';
+                                                star.textContent = 'star';
+                                                star.style.transform = 'rotate(' + deg + 'deg) translate(' + starRadius + 'px)';
+                                                starWrap.appendChild(star);
+                                            });
+                                            document.body.appendChild(starWrap);
+
+                                            requestAnimationFrame(function () {
+                                                floater.classList.add('gbc-fly-badge-sparkle');
+                                                starWrap.classList.add('gbc-fly-badge-sparkle');
+                                            });
+                                            setTimeout(function () {
+                                                var circle = targetNode.querySelector('.gbc-roadmap-circle');
+                                                var rect = (circle || targetNode).getBoundingClientRect();
+                                                var destX = (rect.left + rect.width / 2) + 'px';
+                                                var destY = (rect.top + rect.height / 2) + 'px';
+                                                floater.style.setProperty('--dest-x', destX);
+                                                floater.style.setProperty('--dest-y', destY);
+                                                starWrap.style.setProperty('--dest-x', destX);
+                                                starWrap.style.setProperty('--dest-y', destY);
+                                                floater.classList.add('gbc-fly-badge-move');
+                                                starWrap.classList.add('gbc-fly-badge-move');
+                                            }, 1000);
+                                            setTimeout(function () {
+                                                floater.remove();
+                                                starWrap.remove();
+                                                if (onDone) onDone();
+                                            }, 2450);
+                                        }
+
+                                        // 2026-12-04 fix + follow-up correction ("antha lock vanthu release
+                                        // aguthu...exact ah antha avanga achieve panna vendiya value vanthaa apram
+                                        // thaan varanum...adutha eligiblity ku 10% varaikkum antha animation
+                                        // varanum") — the big lock/unlock celebration replays on every refresh
+                                        // for as long as $gbcAnimWindowActive (computed above — within 10% of the
+                                        // gap toward the NEXT stage's requirement) is true, not gated by a
+                                        // one-time-ever flag. Outside that window it goes quiet; the roadmap
+                                        // connector bars still fill to the real current progress either way.
+                                        (function gbcAutoPlayEntrance() {
+                                            var animWindowActive = <?= json_encode($gbcAnimWindowActive) ?>;
+                                            var currentLabel = <?= json_encode($gbcLabel) ?>;
+                                            if (animWindowActive) {
+                                                setTimeout(function () {
+                                                    gbcPlayUnlockOverlay('Your Current Level &mdash; ' + currentLabel, function () {
+                                                        gbcAnimateRoadmapFill();
+                                                        gbcFlyBadgeToCurrentNode();
+                                                    });
+                                                }, 400);
+                                            } else {
+                                                setTimeout(function () {
+                                                    gbcAnimateRoadmapFill();
+                                                }, 400);
+                                            }
+                                        })();
+                                        </script>
+
+                                        <?php
+                                            // Standalone "Stage Requirements" card (2026-12-04 ask — "ithukku
+                                            // kila enakku thaniya oru card kudu" / a separate card below the hero,
+                                            // always visible, not a hover) — every stage, Qualifier's own Napkin/
+                                            // Diaper split shown explicitly, every stage above it as one combined
+                                            // figure (extra Napkin or Diaper either counts the same toward it),
+                                            // all based on this TP's own Target. Current stage highlighted in its
+                                            // own theme colour, same convention as the roadmap above.
+                                            $gbcStageReqs = gbcStageRequirements($gbcProgress['target']);
+                                        ?>
+                                        <div class="gbc-reqs-card">
+                                            <div class="gbc-reqs-title">GBC Chapter 5 &mdash; Stage Requirements <small>(based on your own Target)</small></div>
+                                            <div class="gbc-reqs-list">
+                                                <?php foreach ($gbcStageReqs as $__sr):
+                                                    $__srCurrent = $__sr['key'] === $gbcCat;
+                                                    $__srTheme = GBC_CATEGORY_THEME[$__sr['key']];
+                                                    $__srStyle = $__srCurrent ? 'background:linear-gradient(135deg,' . $__srTheme['from'] . ' 0%,' . $__srTheme['to'] . ' 100%);color:#fff;' : '';
+                                                ?>
+                                                <?php
+                                                    // 2026-12-07 ask ("total achieve panna vendiya value, athula
+                                                    // achieve pannatu evvalavu, balance evvalavu aanum") — each row
+                                                    // now also shows how much of THIS stage's own requirement the
+                                                    // TP has actually achieved so far, and the balance still needed,
+                                                    // not just the bare requirement amount. Qualifier keeps its own
+                                                    // Napkin/Diaper split (real purchases vs the entry gate); every
+                                                    // stage above it compares the TP's real combined purchase
+                                                    // against that stage's own combined requirement.
+                                                    $__srNapkinBal   = $__sr['key'] === 'qualifier' ? $gbcProgress['napkin_remaining'] : null;
+                                                    $__srDiaperBal   = $__sr['key'] === 'qualifier' ? $gbcProgress['diaper_remaining'] : null;
+                                                    $__srCombinedBal = $__sr['key'] !== 'qualifier' ? max(0.0, $__sr['combined_required'] - $gbcProgress['combined']) : null;
+                                                ?>
+                                                <div class="gbc-reqs-row<?=$__srCurrent ? ' current' : ''?>" style="<?=$__srStyle?>">
+                                                    <div class="gbc-reqs-name">
+                                                        <?=gbcBadgeHtml($__srTheme, $gbcAssetsBase, $__sr['label'], 22)?>
+                                                        <span><?=htmlspecialchars($__sr['label'])?><?=$__srCurrent ? ' &mdash; You are here' : ''?></span>
+                                                    </div>
+                                                    <div class="gbc-reqs-amt">
+                                                        <?php if ($__sr['key'] === 'qualifier'): ?>
+                                                            <span>Napkin Target: <b>&#8377;<?=number_format($__sr['napkin_required'],0)?></b></span>
+                                                            <span>Napkin Achieved: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></span>
+                                                            <span>Napkin Balance: <b><?=$__srNapkinBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srNapkinBal,0)?></b></span>
+                                                            <span>Diaper Target: <b>&#8377;<?=number_format($__sr['diaper_required'],0)?></b></span>
+                                                            <span>Diaper Achieved: <b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></span>
+                                                            <span>Diaper Balance: <b><?=$__srDiaperBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srDiaperBal,0)?></b></span>
+                                                        <?php else: ?>
+                                                            <span>Target (Napkin or Diaper): <b>&#8377;<?=number_format($__sr['combined_required'],0)?></b></span>
+                                                            <span>Achieved: <b>&#8377;<?=number_format($gbcProgress['combined'],0)?></b></span>
+                                                            <span>Balance: <b><?=$__srCombinedBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srCombinedBal,0)?></b></span>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
+                                                <?php endforeach; ?>
+                                            </div>
                                         </div>
                                         <?php endif; ?>
 
@@ -684,6 +1407,35 @@ mysqli_stmt_close($stockListStmt);
         document.addEventListener('DOMContentLoaded', function () {
             var _tpTomorrowEl = document.getElementById('tpTomorrowReminderModal');
             if (_tpTomorrowEl && window.bootstrap) { new bootstrap.Modal(_tpTomorrowEl).show(); }
+        });
+    </script>
+    <?php endif; ?>
+
+    <?php if ($gbcJustLeveledUp && $gbcProgress): ?>
+    <!-- GBC Chapter 5 "you unlocked a new level" celebration — fires only
+         once per level-up (gbc_last_notified_category guards this server-
+         side), not on every dashboard load. 2026-12-03, user-requested
+         "game-style unlock" popup + theme flash. -->
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var heroCard = document.getElementById('gbcHeroCard');
+            if (heroCard) {
+                heroCard.style.animation = 'gbcPulse 1s ease-in-out 3';
+                var styleEl = document.createElement('style');
+                styleEl.textContent = '@keyframes gbcPulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.015); box-shadow:0 10px 32px rgba(0,0,0,0.28); } }';
+                document.head.appendChild(styleEl);
+            }
+            if (window.Swal) {
+                Swal.fire({
+                    title: '🔓 Level Unlocked!',
+                    html: 'Congratulations! You have reached <b><?=htmlspecialchars(GBC_CATEGORY_LABELS[$gbcProgress['category']])?></b> in GBC Chapter 5!',
+                    icon: 'success',
+                    confirmButtonText: 'Awesome!',
+                    confirmButtonColor: '<?=GBC_CATEGORY_THEME[$gbcProgress['category']]['to']?>',
+                    background: 'linear-gradient(135deg, <?=GBC_CATEGORY_THEME[$gbcProgress['category']]['from']?> 0%, <?=GBC_CATEGORY_THEME[$gbcProgress['category']]['to']?> 100%)',
+                    color: '#fff'
+                });
+            }
         });
     </script>
     <?php endif; ?>

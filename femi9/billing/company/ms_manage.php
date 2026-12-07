@@ -7,6 +7,20 @@ include("config.php");
 require_once __DIR__ . '/../shared/env-loader.php';
 require_once __DIR__ . '/../shared/EncryptionService.php';
 $encryption = new EncryptionService();
+
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+$_chkAcctStatus = $db_conn->query("SHOW COLUMNS FROM marketing_staff LIKE 'account_status'");
+if ($_chkAcctStatus && $_chkAcctStatus->num_rows === 0) {
+    $db_conn->query("ALTER TABLE marketing_staff ADD COLUMN account_status VARCHAR(20) NOT NULL DEFAULT 'active'");
+}
+
+$statusFilter = $_GET['status'] ?? 'all';
+if (!in_array($statusFilter, ['all', 'active', 'inactive'], true)) {
+    $statusFilter = 'all';
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -58,6 +72,8 @@ $encryption = new EncryptionService();
         .action-link:hover { background:#f3f4f6;border-color:#d1d5db; }
         .action-link.delete:hover { background:#fef2f2;border-color:#fecaca; }
         .actions-group { display:inline-flex;align-items:center;gap:5px;white-space:nowrap; }
+        .badge-active { display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:600;background:#d1fae5;color:#059669; }
+        .badge-inactive { display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:600;background:#f3f4f6;color:#6b7280; }
     </style>
 </head>
 
@@ -94,6 +110,14 @@ $encryption = new EncryptionService();
 									</tr>
 									</table>
 									</h1>
+									<form method="get" style="display:inline-block;margin-bottom:10px;">
+									    <label style="margin-right:6px;font-weight:600;">Status:</label>
+									    <select name="status" onchange="this.form.submit()" style="padding:5px 10px;border-radius:6px;border:1px solid #d1d5db;">
+									        <option value="all" <?php echo $statusFilter === 'all' ? 'selected' : ''; ?>>All</option>
+									        <option value="active" <?php echo $statusFilter === 'active' ? 'selected' : ''; ?>>Active</option>
+									        <option value="inactive" <?php echo $statusFilter === 'inactive' ? 'selected' : ''; ?>>Inactive</option>
+									    </select>
+									</form>
                                 </div>
                             </div>
                         </div>
@@ -124,7 +148,7 @@ $i= $start_from;
 													<th>Email</th>
 													<th>Address</th>
 													<th>Team Level</th>
-													
+													<th>Status</th>
 													<th>Actions</th>
                                                 </tr>
                                             </thead>
@@ -153,7 +177,13 @@ $i= $start_from;
 if ($_chkDel && $_chkDel->num_rows === 0) {
     $db_conn->query("ALTER TABLE marketing_staff ADD COLUMN deleted_at TIMESTAMP NULL DEFAULT NULL");
 }
-$select_product_list="select * from marketing_staff where deleted_at is null order by id desc";
+$select_product_list="select * from marketing_staff where deleted_at is null";
+if ($statusFilter === 'active') {
+    $select_product_list .= " and account_status = 'active'";
+} elseif ($statusFilter === 'inactive') {
+    $select_product_list .= " and account_status != 'active'";
+}
+$select_product_list .= " order by id desc";
 										$fetch_product_list=mysqli_query($db_conn,$select_product_list);
 										while($result_product_list=mysqli_fetch_array($fetch_product_list))
 										{
@@ -209,10 +239,18 @@ $select_product_list="select * from marketing_staff where deleted_at is null ord
 													}
 													?>
 													</td>
-													
+													<?php $msIsActive = (($result_product_list['account_status'] ?? 'active') === 'active'); ?>
+													<td>
+													    <?php if ($msIsActive): ?>
+													        <span class="badge-active">Active</span>
+													    <?php else: ?>
+													        <span class="badge-inactive">Inactive</span>
+													    <?php endif; ?>
+													</td>
 																										<td>
 													    <div class="actions-group">
 													        <?php if ($canEditMs): ?><a href="ms_edit.php?prid=<?php echo $product_id;?>" class="action-link" title="Edit"><i class="material-icons-outlined" style="font-size:17px;color:#667eea;">edit</i></a><?php endif; ?>
+													        <?php if ($canEditMs): ?><button type="button" class="action-link toggle-ms-status-btn" title="<?php echo $msIsActive ? 'Deactivate' : 'Activate'; ?>" data-id="<?php echo $product_id;?>" data-status="<?php echo $msIsActive ? 1 : 0;?>" data-name="<?php echo htmlspecialchars((string)($result_product_list['ms_name']), ENT_QUOTES);?>"><i class="material-icons-outlined" style="font-size:17px;color:<?php echo $msIsActive ? '#10b981' : '#9ca3af';?>;">power_settings_new</i></button><?php endif; ?>
 													        <?php if ($canDeleteMs): ?><a href="ms_delete.php?prid=<?php echo $product_id;?>" class="action-link delete" title="Delete" onclick="return confirm('You want to delete confirm?');"><i class="material-icons-outlined" style="font-size:17px;color:#ef4444;">delete_outline</i></a><?php endif; ?>
 													    </div>
 													</td>
@@ -248,6 +286,38 @@ $select_product_list="select * from marketing_staff where deleted_at is null ord
     
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
+    var MS_CSRF_TOKEN = '<?php echo htmlspecialchars((string)($_SESSION['csrf_token']), ENT_QUOTES, 'ISO-8859-1', false); ?>';
+    $(document).on('click', '.toggle-ms-status-btn', function () {
+        var $btn      = $(this);
+        var id        = $btn.data('id');
+        var name      = $btn.data('name');
+        var curStatus = parseInt($btn.data('status'));
+        var newStatus = curStatus === 1 ? 0 : 1;
+        var action    = newStatus === 1 ? 'Activate' : 'Deactivate';
+
+        if (!confirm(action + ' "' + name + '"?')) return;
+
+        $.post('toggle-ms-status.php', {
+            csrf_token: MS_CSRF_TOKEN, id: id, status: newStatus
+        }, function (res) {
+            if (!res.success) { alert('Failed. Please try again.'); return; }
+            $btn.data('status', res.new_status);
+            var $icon = $btn.find('i');
+            if (res.new_status === 1) {
+                $icon.css('color', '#10b981');
+                $btn.attr('title', 'Deactivate');
+            } else {
+                $icon.css('color', '#9ca3af');
+                $btn.attr('title', 'Activate');
+            }
+            var $badge = $btn.closest('tr').find('.badge-active, .badge-inactive');
+            if (res.new_status === 1) {
+                $badge.removeClass('badge-inactive').addClass('badge-active').text('Active');
+            } else {
+                $badge.removeClass('badge-active').addClass('badge-inactive').text('Inactive');
+            }
+        }, 'json').fail(function () { alert('Request failed. Please try again.'); });
+    });
     function togglePassword(userId) {
         const icon = document.getElementById('pwd-icon-' + userId);
         const text = document.getElementById('pwd-text-' + userId);

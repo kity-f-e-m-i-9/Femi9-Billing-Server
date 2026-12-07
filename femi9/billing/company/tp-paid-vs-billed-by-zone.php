@@ -1,38 +1,55 @@
-<?php include("checksession.php");
+<?php
+// Screen version of export-tp-paid-vs-billed-by-zone.php — user asked
+// (2026-12-07) not to auto-download an Excel on click, but to see the
+// zone-wise TP Paid/Billed/Balance data on screen first (same filter-card +
+// DataTable look as gbc-qualifier.php, per explicit user ask), with an
+// Export Excel button that still produces the same workbook (same
+// from/to/zone passed through).
+declare(strict_types=1);
+include("checksession.php");
 require_once("include/PermissionCheck.php"); requirePermission('ms');
-require_once("include/PartnerZones.php");
-error_reporting(0);
 include("config.php");
+require_once __DIR__ . '/include/PartnerZones.php';
+error_reporting(0);
+
+$from = trim($_GET['from'] ?? '') ?: '2026-06-01';
+$to   = trim($_GET['to']   ?? '') ?: '2026-11-30';
+if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) { $from = '2026-06-01'; }
+if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to))   { $to   = '2026-11-30'; }
+$selectedZoneId = trim($_GET['zone_id'] ?? ''); // '' = All Zones, 'none' = No Zone Assigned, else a numeric zone id
 
 ensurePartnerZonesTables($db_conn);
+$zones = getAllZonesWithCounts($db_conn);
 
-$filter_from = $_GET['from_date'] ?? '2026-06-01';
-$filter_to   = $_GET['to_date']   ?? '2026-11-30';
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $filter_from)) $filter_from = '2026-06-01';
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $filter_to))   $filter_to   = '2026-11-30';
-
-function tpZonePaidBilledRow(mysqli $db_conn, int $tpId, string $from, string $to): array {
+function tpPvbFetchRow(mysqli $db_conn, int $tpId, string $from, string $to): array {
     $tp = $db_conn->query("SELECT name, mobile, COALESCE(NULLIF(assigned_district,''), branch_district) AS district FROM territory_partners WHERE id = $tpId")->fetch_assoc();
 
-    $paid = (float)($db_conn->query("
-        SELECT COALESCE(SUM(amount), 0) AS amt FROM tp_advance_payments
+    $paidRow = $db_conn->query("
+        SELECT COALESCE(SUM(amount), 0) AS amt
+        FROM tp_advance_payments
         WHERE territory_partner_id = $tpId AND deleted_at IS NULL
           AND payment_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc()['amt']);
+    ")->fetch_assoc();
+    $paid = (float)$paidRow['amt'];
 
-    $billed = (float)($db_conn->query("
-        SELECT COALESCE(SUM(total_amount), 0) AS amt FROM tp_invoices
-        WHERE territory_partner_id = $tpId AND invoice_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc()['amt']);
+    $billedRow = $db_conn->query("
+        SELECT COALESCE(SUM(total_amount), 0) AS amt
+        FROM tp_invoices
+        WHERE territory_partner_id = $tpId
+          AND invoice_date BETWEEN '$from' AND '$to'
+    ")->fetch_assoc();
+    $billed = (float)$billedRow['amt'];
 
-    // Balance = this TP's own remaining/unused advance wallet balance for the
-    // same range (matches manage-tp-advance-payments.php's "Total Balance"
-    // card), not "Billed - Paid".
-    $balance = (float)($db_conn->query("
-        SELECT COALESCE(SUM(balance_amount), 0) AS amt FROM tp_advance_payments
+    // Balance = this TP's own remaining/unused advance wallet balance — the
+    // same figure manage-tp-advance-payments.php's "Total Balance" card
+    // shows, not "Billed - Paid". Same rule as the Excel export.
+    $balanceRow = $db_conn->query("
+        SELECT COALESCE(SUM(balance_amount), 0) AS amt
+        FROM tp_advance_payments
         WHERE territory_partner_id = $tpId AND deleted_at IS NULL
           AND payment_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc()['amt']);
+    ")->fetch_assoc();
+    $balance = (float)$balanceRow['amt'];
 
     return [
         'name'     => $tp['name'] ?? ('TP #' . $tpId),
@@ -44,34 +61,51 @@ function tpZonePaidBilledRow(mysqli $db_conn, int $tpId, string $from, string $t
     ];
 }
 
-$zones = getAllZonesWithCounts($db_conn);
-$zoneSections = [];
+// Full exact dates (not just month names) so the column always reflects
+// whatever From/To the user actually picked in the filter above, not a
+// fixed "Jun to Nov" label. 2026-12-07, user-requested.
+$paidHeaderLabel = ('Paid Amount (' . date('d-M-Y', strtotime($from)) . ' to ' . date('d-M-Y', strtotime($to)) . ')');
+
+// Build one flat row-list, each row tagged with its own zone name, so it can
+// render as a single searchable/sortable DataTable (gbc-qualifier.php style)
+// instead of per-zone tabs.
+$allRows = [];
 $seenTpIds = [];
+$zoneOptions = []; // for the Zone filter dropdown: id => label
+
 foreach ($zones as $z) {
-    $tpIds = getZoneTpIds($db_conn, (int)$z['id'], false);
-    if (empty($tpIds)) continue;
-    $rows = [];
+    $zoneId = (int)$z['id'];
+    $zoneOptions[(string)$zoneId] = $z['name'];
+    if ($selectedZoneId !== '' && $selectedZoneId !== (string)$zoneId) { continue; }
+    $tpIds = getZoneTpIds($db_conn, $zoneId, false);
     foreach ($tpIds as $tpId) {
         $seenTpIds[(int)$tpId] = true;
-        $rows[] = tpZonePaidBilledRow($db_conn, (int)$tpId, $filter_from, $filter_to);
+        $row = tpPvbFetchRow($db_conn, (int)$tpId, $from, $to);
+        $row['zone'] = $z['name'];
+        $allRows[] = $row;
     }
-    usort($rows, fn($a, $b) => strcmp($a['name'], $b['name']));
-    $zoneSections[] = ['name' => $z['name'], 'rows' => $rows];
 }
 
-// Active TPs not covered by any zone — own section, so nobody is silently dropped.
 $allActive = $db_conn->query("SELECT id FROM territory_partners WHERE is_active = 1 AND deleted_at IS NULL")->fetch_all(MYSQLI_ASSOC);
-$unmappedRows = [];
+$unmapped = [];
 foreach ($allActive as $r) {
     $id = (int)$r['id'];
-    if (!isset($seenTpIds[$id])) { $unmappedRows[] = tpZonePaidBilledRow($db_conn, $id, $filter_from, $filter_to); }
+    if (!isset($seenTpIds[$id])) { $unmapped[] = $id; }
 }
-if (!empty($unmappedRows)) {
-    usort($unmappedRows, fn($a, $b) => strcmp($a['name'], $b['name']));
-    $zoneSections[] = ['name' => 'No Zone Assigned', 'rows' => $unmappedRows];
+if (!empty($unmapped)) {
+    $zoneOptions['none'] = 'No Zone Assigned';
+    if ($selectedZoneId === '' || $selectedZoneId === 'none') {
+        foreach ($unmapped as $tpId) {
+            $row = tpPvbFetchRow($db_conn, (int)$tpId, $from, $to);
+            $row['zone'] = 'No Zone Assigned';
+            $allRows[] = $row;
+        }
+    }
 }
 
-$paidHeaderLabel = date('M', strtotime($filter_from)) . ' to ' . date('M', strtotime($filter_to)) . ' Paid Amount';
+usort($allRows, fn($a, $b) => strcmp($a['zone'], $b['zone']) ?: strcmp($a['name'], $b['name']));
+
+$exportUrl = 'export-tp-paid-vs-billed-by-zone.php?from=' . urlencode($from) . '&to=' . urlencode($to);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -79,7 +113,7 @@ $paidHeaderLabel = date('M', strtotime($filter_from)) . ' to ' . date('M', strto
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>TP Paid vs Billed by Zone : <?php echo $business_name; ?></title>
+    <title>TP Paid vs Billed by Zone | <?php echo $safe_business_name ?? 'Femi9'; ?></title>
     <link rel="preconnect" href="https://fonts.gstatic.com">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css?family=Material+Icons|Material+Icons+Outlined|Material+Icons+Two+Tone|Material+Icons+Round|Material+Icons+Sharp" rel="stylesheet">
@@ -88,128 +122,174 @@ $paidHeaderLabel = date('M', strtotime($filter_from)) . ' to ' . date('M', strto
     <link href="../../assets/plugins/pace/pace.css" rel="stylesheet">
     <link href="../../assets/css/main.min.css" rel="stylesheet">
     <link href="../../assets/css/custom.css" rel="stylesheet">
-    <link rel="icon" type="image/png" sizes="32x32" href="../../assets/images/neptune.png" />
+    <link rel="icon" type="image/png" href="../../assets/images/neptune.png" />
     <style>
-        .filter-card { background: linear-gradient(135deg,#667eea 0%,#764ba2 100%); color:#fff; border-radius:10px; padding:18px 20px; margin-bottom:20px; }
-        .filter-card .form-label { color:#fff; font-weight:500; margin-bottom:5px; }
-        .filter-card .form-control { background:rgba(255,255,255,0.95); border:none; border-radius:6px; }
-        .zone-card { background:#fff; border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,0.06); margin-bottom:22px; overflow:hidden; }
-        .zone-card-header { background:#eef0ff; color:#374151; font-weight:700; font-size:15px; padding:12px 18px; }
-        .zone-table { width:100%; border-collapse:collapse; }
-        .zone-table th, .zone-table td { padding:8px 12px; border:1px solid #e5e7eb; font-size:13px; }
-        .zone-table th { background:#f9fafb; font-weight:600; text-align:center; }
-        .zone-table td.num { text-align:right; }
-        .zone-table tr.total-row td { background:#d9ead3; font-weight:700; }
+        .tpvz-filter-card { background: linear-gradient(135deg,#667eea 0%,#764ba2 100%); color:#fff; border-radius:10px; padding:18px 20px; margin-bottom:20px; }
+        .tpvz-filter-card .form-label { color:#fff; font-weight:500; margin-bottom:5px; }
+        .tpvz-filter-card .form-control { background:rgba(255,255,255,0.95); border:none; border-radius:6px; }
+        .tpvz-stat { border-radius:10px; padding:16px 18px; text-align:center; }
+        .tpvz-stat h4 { margin:0 0 4px; font-weight:700; }
+        .tpvz-stat span { font-size:12.5px; color:#555; }
+        .tpvz-table-card { background:#fff; border:none; border-radius:12px; box-shadow:0 2px 12px rgba(0,0,0,0.08); padding:18px; }
+        .tpvz-table { border-collapse:separate; border-spacing:0; }
+        .tpvz-table th, .tpvz-table td { font-size:13px; vertical-align:middle; padding:10px 8px; border-color:#dee2e6; }
+        .tpvz-table thead th { background:linear-gradient(135deg,#f8f9fa 0%,#e9ecef 100%); font-weight:600; color:#495057; white-space:nowrap; border-bottom:2px solid #dee2e6; }
+        .tpvz-table tbody tr:hover { background-color:rgba(0,123,255,0.05); }
+        .tpvz-table td.num { text-align:right; }
+        .tpvz-table td.balance-col { background:linear-gradient(135deg,#e8f9ee 0%,#f0fff4 100%); font-weight:600; }
+        .tpvz-table tfoot th { background:#e9ecef; font-weight:700; color:#212529; border-top:2px solid #dee2e6; }
+        .tpvz-table tfoot th.num { text-align:right; }
+        .zone-badge { display:inline-block; font-size:11px; font-weight:700; padding:3px 10px; border-radius:12px; background:#667eea; color:#fff; white-space:nowrap; }
     </style>
 </head>
 <body>
-    <div class="app align-content-stretch d-flex flex-wrap">
-        <div class="app-sidebar">
-            <?php include("logo.php"); ?>
-            <?php include("femi_menu.php"); ?>
-        </div>
-        <div class="app-container">
-            <?php include("app-header.php"); ?>
-            <div class="app-content">
-                <div class="content-wrapper">
-                    <div class="container-fluid">
+<div class="app align-content-stretch d-flex flex-wrap">
+    <div class="app-sidebar">
+        <?php include("logo.php"); ?>
+        <?php include("femi_menu.php"); ?>
+    </div>
+    <div class="app-container">
+        <?php include("app-header.php"); ?>
+        <div class="app-content">
+            <div class="content-wrapper">
+                <div class="container-fluid">
 
-                        <div class="row">
-                            <div class="col">
-                                <div class="page-description">
-                                    <h1><table class="headertble"><tr><td>TP Paid vs Billed by Zone</td></tr></table></h1>
-                                </div>
+                    <div class="row">
+                        <div class="col">
+                            <div class="page-description">
+                                <h1>
+                                    <table class="headertble" style="width:100%">
+                                        <tr><td>TP Paid vs Billed by Zone</td></tr>
+                                    </table>
+                                </h1>
                             </div>
                         </div>
-
-                        <div class="row">
-                            <div class="col-12">
-                                <div class="filter-card">
-                                    <form method="GET" action="">
-                                        <div class="row g-2 align-items-end">
-                                            <div class="col-md-3">
-                                                <label class="form-label">From Date</label>
-                                                <input type="date" name="from_date" class="form-control" value="<?=htmlspecialchars($filter_from)?>">
-                                            </div>
-                                            <div class="col-md-3">
-                                                <label class="form-label">To Date</label>
-                                                <input type="date" name="to_date" class="form-control" value="<?=htmlspecialchars($filter_to)?>">
-                                            </div>
-                                            <div class="col-auto">
-                                                <button type="submit" class="btn btn-light font-weight-bold">
-                                                    <i class="material-icons" style="vertical-align:middle;font-size:17px;">filter_list</i> Filter
-                                                </button>
-                                            </div>
-                                            <div class="col-auto">
-                                                <a href="export-tp-paid-vs-billed-by-zone.php?from=<?=urlencode($filter_from)?>&to=<?=urlencode($filter_to)?>" class="btn btn-success font-weight-bold">
-                                                    <i class="material-icons" style="vertical-align:middle;font-size:17px;">download</i> Export Excel
-                                                </a>
-                                            </div>
-                                        </div>
-                                    </form>
-                                </div>
-                            </div>
-                        </div>
-
-                        <?php if (empty($zoneSections)): ?>
-                        <div class="alert alert-info">No zones or territory partners found.</div>
-                        <?php endif; ?>
-
-                        <?php foreach ($zoneSections as $section): ?>
-                        <?php
-                            $totalPaid = array_sum(array_column($section['rows'], 'paid'));
-                            $totalBilled = array_sum(array_column($section['rows'], 'billed'));
-                            $totalBalance = array_sum(array_column($section['rows'], 'balance'));
-                        ?>
-                        <div class="zone-card">
-                            <div class="zone-card-header"><?=htmlspecialchars($section['name'])?></div>
-                            <div style="overflow-x:auto;">
-                                <table class="zone-table">
-                                    <thead>
-                                        <tr>
-                                            <th>TP Name</th>
-                                            <th>Number</th>
-                                            <th>District</th>
-                                            <th><?=htmlspecialchars($paidHeaderLabel)?></th>
-                                            <th>Billed Amount</th>
-                                            <th>Balance Amount</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php foreach ($section['rows'] as $row): ?>
-                                        <tr>
-                                            <td><?=htmlspecialchars($row['name'])?></td>
-                                            <td><?=htmlspecialchars($row['mobile'])?></td>
-                                            <td><?=htmlspecialchars($row['district'])?></td>
-                                            <td class="num"><?=number_format($row['paid'], 2)?></td>
-                                            <td class="num"><?=number_format($row['billed'], 2)?></td>
-                                            <td class="num"><?=number_format($row['balance'], 2)?></td>
-                                        </tr>
-                                        <?php endforeach; ?>
-                                        <tr class="total-row">
-                                            <td colspan="3">Total</td>
-                                            <td class="num"><?=number_format($totalPaid, 2)?></td>
-                                            <td class="num"><?=number_format($totalBilled, 2)?></td>
-                                            <td class="num"><?=number_format($totalBalance, 2)?></td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        <?php endforeach; ?>
-
                     </div>
+
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="tpvz-filter-card">
+                                <form method="GET" action="">
+                                    <div class="row g-2 align-items-end">
+                                        <div class="col-md-3">
+                                            <label class="form-label">From Date</label>
+                                            <input type="date" name="from" class="form-control" value="<?php echo htmlspecialchars($from); ?>">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">To Date</label>
+                                            <input type="date" name="to" class="form-control" value="<?php echo htmlspecialchars($to); ?>">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label">Zone</label>
+                                            <select name="zone_id" class="form-control">
+                                                <option value="">All Zones</option>
+                                                <?php foreach ($zoneOptions as $zid => $zname): ?>
+                                                <option value="<?php echo htmlspecialchars((string)$zid); ?>" <?php echo $selectedZoneId === (string)$zid ? 'selected' : ''; ?>><?php echo htmlspecialchars($zname); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="col-auto">
+                                            <button type="submit" class="btn btn-light font-weight-bold">
+                                                <i class="material-icons" style="vertical-align:middle;font-size:17px;">filter_list</i> Filter
+                                            </button>
+                                        </div>
+                                        <div class="col-auto ms-auto">
+                                            <a href="<?php echo htmlspecialchars($exportUrl); ?>" class="btn btn-success font-weight-bold">
+                                                <i class="material-icons" style="vertical-align:middle;font-size:17px;">file_download</i> Export Excel
+                                            </a>
+                                        </div>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="tpvz-table-card">
+                        <div style="overflow-x:auto;">
+                            <table class="tpvz-table" id="tpvzTable" style="width:100%;">
+                                <thead>
+                                    <tr>
+                                        <th>S.No</th>
+                                        <th>Zone</th>
+                                        <th>TP Name</th>
+                                        <th>Number</th>
+                                        <th>District</th>
+                                        <th><?php echo htmlspecialchars($paidHeaderLabel); ?></th>
+                                        <th>Billed Amount</th>
+                                        <th>Balance Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php $__sno = 0; foreach ($allRows as $row): $__sno++; ?>
+                                    <tr>
+                                        <td><?php echo $__sno; ?></td>
+                                        <td><span class="zone-badge"><?php echo htmlspecialchars($row['zone']); ?></span></td>
+                                        <td><b><?php echo htmlspecialchars($row['name']); ?></b></td>
+                                        <td><?php echo htmlspecialchars($row['mobile']); ?></td>
+                                        <td><?php echo htmlspecialchars($row['district']); ?></td>
+                                        <td class="num"><?php echo number_format($row['paid'], 2); ?></td>
+                                        <td class="num"><?php echo number_format($row['billed'], 2); ?></td>
+                                        <td class="num balance-col"><?php echo number_format($row['balance'], 2); ?></td>
+                                    </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <th colspan="5" style="text-align:right;">Page Total:</th>
+                                        <th class="num" id="tpvzFootPaid"></th>
+                                        <th class="num" id="tpvzFootBilled"></th>
+                                        <th class="num" id="tpvzFootBalance"></th>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+
                 </div>
             </div>
         </div>
     </div>
+</div>
 
-    <script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
-    <script src="../../assets/plugins/bootstrap/js/popper.min.js"></script>
-    <script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
-    <script src="../../assets/plugins/perfectscroll/perfect-scrollbar.min.js"></script>
-    <script src="../../assets/plugins/pace/pace.min.js"></script>
-    <script src="../../assets/js/main.min.js"></script>
-    <script src="../../assets/js/custom.js"></script>
+<script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
+<script src="../../assets/plugins/bootstrap/js/popper.min.js"></script>
+<script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
+<script src="../../assets/plugins/perfectscroll/perfect-scrollbar.min.js"></script>
+<script src="../../assets/plugins/pace/pace.min.js"></script>
+<script src="../../assets/js/main.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script>
+$(function () {
+    $('#tpvzTable').DataTable({
+        order: [[1, 'asc'], [2, 'asc']],
+        columnDefs: [{ targets: [0], orderable: false }],
+        paging: true,
+        pageLength: 25,
+        lengthMenu: [10, 25, 50, 100],
+        info: true,
+        searching: true,
+        language: { emptyTable: 'No Territory Partners match this filter.' },
+        dom: '<"d-flex flex-wrap justify-content-between align-items-center mb-2"lf>rt<"d-flex flex-wrap justify-content-between align-items-center mt-2"ip>',
+        footerCallback: function (row, data, start, end, display) {
+            var api = this.api();
+            var toNum = function (v) {
+                if (typeof v !== 'string') { return 0; }
+                var n = parseFloat(v.replace(/[^0-9.\-]/g, ''));
+                return isNaN(n) ? 0 : n;
+            };
+            var fmt = function (n) {
+                return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            };
+            var colTotal = function (colIdx) {
+                return api.column(colIdx, { page: 'current' }).data().reduce(function (a, b) { return a + toNum(b); }, 0);
+            };
+            $('#tpvzFootPaid').html(fmt(colTotal(5)));
+            $('#tpvzFootBilled').html(fmt(colTotal(6)));
+            $('#tpvzFootBalance').html(fmt(colTotal(7)));
+        }
+    });
+});
+</script>
 </body>
 </html>

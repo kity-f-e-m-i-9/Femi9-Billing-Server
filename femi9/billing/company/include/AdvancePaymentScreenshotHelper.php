@@ -207,7 +207,7 @@ function convertAdvancePaymentSubmissionToAdvancePayment(
     }
 
     $stmt = $db_conn->prepare(
-        "SELECT id, territory_partner_id, status, advance_payment_id, product_type FROM tp_advance_payment_submissions WHERE id = ?"
+        "SELECT id, territory_partner_id, status, advance_payment_id, product_type, source_division_id, source_cp_id FROM tp_advance_payment_submissions WHERE id = ?"
     );
     $stmt->bind_param('i', $submissionId);
     $stmt->execute();
@@ -245,6 +245,17 @@ function convertAdvancePaymentSubmissionToAdvancePayment(
         ? tpResolveProductType($productTypeOverride)
         : tpResolveProductType($submission['product_type'] ?? null);
 
+    // "Channel Partner" attribution (2026-12-04) carries straight through
+    // from the submission — pure attribution metadata, doesn't change who
+    // reviews/approves it (still Company, same as any other submission here).
+    $sourceDivisionId = $submission['source_division_id'] !== null ? (int)$submission['source_division_id'] : null;
+    $sourceCpId = $submission['source_cp_id'] !== null ? (int)$submission['source_cp_id'] : null;
+    $_divCol = $db_conn->query("SHOW COLUMNS FROM tp_advance_payments LIKE 'source_division_id'");
+    if ($_divCol && $_divCol->num_rows === 0) {
+        $db_conn->query("ALTER TABLE tp_advance_payments ADD COLUMN source_division_id INT NULL AFTER approver_ss_id");
+        $db_conn->query("ALTER TABLE tp_advance_payments ADD COLUMN source_cp_id INT NULL AFTER source_division_id");
+    }
+
     $db_conn->begin_transaction();
     try {
         $adjusted = 0.00;
@@ -253,13 +264,13 @@ function convertAdvancePaymentSubmissionToAdvancePayment(
 
         $ins = $db_conn->prepare(
             "INSERT INTO tp_advance_payments
-                (company_id, territory_partner_id, product_type, approver_type, approver_ss_id, amount, payment_date, payment_mode, reference_number, remarks,
+                (company_id, territory_partner_id, product_type, approver_type, approver_ss_id, source_division_id, source_cp_id, amount, payment_date, payment_mode, reference_number, remarks,
                  adjusted_amount, balance_amount, status, created_by)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
         );
         $ins->bind_param(
-            'iissidssssddss',
-            $companyId, $tpId, $productType, $approverType, $approverSsId, $amount, $paymentDate, $paymentMode, $referenceNumber, $note,
+            'iissiiidssssddss',
+            $companyId, $tpId, $productType, $approverType, $approverSsId, $sourceDivisionId, $sourceCpId, $amount, $paymentDate, $paymentMode, $referenceNumber, $note,
             $adjusted, $balance, $status, $createdBy
         );
         if (!$ins->execute()) throw new \Exception('Insert failed: ' . $ins->error);

@@ -4,6 +4,13 @@ require_once __DIR__ . '/../shared/AgreementService.php';
 require_once __DIR__ . '/../shared/KycImageCompressor.php';
 include("config.php");
 error_reporting(0);
+// See the same fix in territory-partner/agreement-action.php — compressKycImage()
+// decodes the uploaded PAN card photo via GD at full original pixel
+// resolution, which can exceed this server's default 128M memory_limit for a
+// high-resolution phone photo, fataling with HTTP 500 for whichever partner's
+// phone happens to take a high-enough-resolution shot. Same fix mirrored here
+// for the CP side (identical compressKycImage() call at the same point).
+ini_set('memory_limit', '512M');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: agreement.php');

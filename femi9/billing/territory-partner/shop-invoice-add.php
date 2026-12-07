@@ -519,6 +519,16 @@ function loadShopsByDistrictEdit(districtId) {
             addGroup('Shops in this district', data.matched || []);
             addGroup('All my other shops', data.other || []);
             sel.disabled = false;
+            // Select2 was initialized back on page load, when this select
+            // only had the one placeholder option — its search index doesn't
+            // reliably pick up optgroups appended straight to the DOM
+            // afterwards, so a typed search (e.g. "Apple") could silently
+            // miss real shops that were just added here. Destroy + rebuild
+            // select2 on this element so its search always matches what's
+            // actually in the DOM right now. 2026-12-05.
+            var $sel = $(sel);
+            if ($sel.hasClass('select2-hidden-accessible')) { $sel.select2('destroy'); }
+            $sel.select2({ width: '100%' });
         })
         .catch(function() { sel.disabled = false; });
 }
@@ -1112,6 +1122,13 @@ function loadShopsByDistrict(districtId) {
             addGroup('All my other shops', data.other || []);
             sel.disabled = false;
             hint.style.display = '';
+            // Same Select2 stale-search-index issue as the Edit-form version
+            // of this cascade — destroy + rebuild so searching (e.g. "Apple")
+            // always matches every option actually in the DOM right now.
+            // 2026-12-05.
+            var $sel = $(sel);
+            if ($sel.hasClass('select2-hidden-accessible')) { $sel.select2('destroy'); }
+            $sel.select2({ width: '100%' });
         })
         .catch(function() { sel.disabled = false; });
 }

@@ -371,7 +371,6 @@ $page_title = htmlspecialchars($Report_LABEL . ' : ' . ($business_name ?? 'Busin
         .table-bordered {
             border: 1px solid var(--border-color);
             border-radius: var(--border-radius-md);
-            overflow: hidden;
         }
 
         .table thead th {
@@ -468,7 +467,7 @@ $page_title = htmlspecialchars($Report_LABEL . ' : ' . ($business_name ?? 'Busin
             padding: var(--spacing-xs) var(--spacing-sm);
             position: absolute;
             z-index: 1000;
-            bottom: 125%;
+            top: 125%;
             left: 50%;
             transform: translateX(-50%);
             white-space: nowrap;
@@ -483,12 +482,12 @@ $page_title = htmlspecialchars($Report_LABEL . ' : ' . ($business_name ?? 'Busin
         .breakdown-tooltip::after {
             content: "";
             position: absolute;
-            top: 100%;
+            bottom: 100%;
             left: 50%;
             margin-left: -6px;
             border-width: 6px;
             border-style: solid;
-            border-color: #2c3e50 transparent transparent transparent;
+            border-color: transparent transparent #2c3e50 transparent;
         }
 
         .breakdown-value:hover .breakdown-tooltip {
@@ -1087,6 +1086,7 @@ if (empty($products)) {
                 $net_gst = $channel['sales_gst'] - $channel['return_gst'];
                 $net_sgst = $net_gst / 2;
                 $net_cgst = $net_gst / 2;
+                $net_value = $net_amount - $net_sgst - $net_cgst;
             ?>
             <tr>
                 <td><strong><?= htmlspecialchars($channel['name'], ENT_QUOTES, 'UTF-8'); ?></strong></td>
@@ -1105,8 +1105,10 @@ if (empty($products)) {
                         <i class="material-icons info-icon">info</i>
                         <span class="breakdown-tooltip">
                             (₹<?= inr_format($channel['sales_amount'], 2); ?> - ₹<?= inr_format($channel['return_amount'], 2); ?>)<br>
+                            Value: ₹<?= inr_format($net_value, 2); ?><br>
                             SGST: ₹<?= inr_format($net_sgst, 2); ?><br>
-                            CGST: ₹<?= inr_format($net_cgst, 2); ?>
+                            CGST: ₹<?= inr_format($net_cgst, 2); ?><br>
+                            Total: ₹<?= inr_format($net_amount, 2); ?>
                         </span>
                     </span>
                 </td>
@@ -1149,14 +1151,18 @@ if (empty($products)) {
                     $grand_net_gst = $grand_sales_gst - $grand_return_gst;
                     $grand_net_sgst = $grand_net_gst / 2;
                     $grand_net_cgst = $grand_net_gst / 2;
+                    $grand_net_amount = $grand_sales_amount - $grand_return_amount;
+                    $grand_net_value = $grand_net_amount - $grand_net_sgst - $grand_net_cgst;
                     ?>
                     <span class="breakdown-value">
-                        ₹<?= inr_format($grand_sales_amount - $grand_return_amount, 2); ?>
+                        ₹<?= inr_format($grand_net_amount, 2); ?>
                         <i class="material-icons info-icon">info</i>
                         <span class="breakdown-tooltip">
                             (₹<?= inr_format($grand_sales_amount, 2); ?> - ₹<?= inr_format($grand_return_amount, 2); ?>)<br>
+                            Value: ₹<?= inr_format($grand_net_value, 2); ?><br>
                             SGST: ₹<?= inr_format($grand_net_sgst, 2); ?><br>
-                            CGST: ₹<?= inr_format($grand_net_cgst, 2); ?>
+                            CGST: ₹<?= inr_format($grand_net_cgst, 2); ?><br>
+                            Total: ₹<?= inr_format($grand_net_amount, 2); ?>
                         </span>
                     </span>
                 </th>

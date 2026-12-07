@@ -131,7 +131,10 @@ function writeZoneSheetForExport(Spreadsheet $spreadsheet, string $zoneName, arr
     $sheet->setAutoFilter('A2:F' . $lastDataRow);
 }
 
-$paidHeaderLabel = (date('M', strtotime($from)) . ' to ' . date('M', strtotime($to)) . ' Paid Amount');
+// Full exact dates (not just month names) so the column always reflects
+// whatever From/To was actually picked, not a fixed "Jun to Nov" label.
+// 2026-12-07, user-requested; kept in sync with tp-paid-vs-billed-by-zone.php.
+$paidHeaderLabel = ('Paid Amount (' . date('d-M-Y', strtotime($from)) . ' to ' . date('d-M-Y', strtotime($to)) . ')');
 
 $spreadsheet = new Spreadsheet();
 $spreadsheet->removeSheetByIndex(0);

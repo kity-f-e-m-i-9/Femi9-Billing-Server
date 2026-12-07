@@ -4,6 +4,16 @@ require_once __DIR__ . '/../shared/AgreementService.php';
 require_once __DIR__ . '/../shared/KycImageCompressor.php';
 include("config.php");
 error_reporting(0);
+// compressKycImage() decodes the uploaded PAN card photo via GD at its full
+// original pixel resolution (only JPEG quality is reduced, dimensions are
+// never resized) — a modern phone camera photo (12MP+, some 48MP+) needs
+// well over this server's default 128M memory_limit just to decode, fataling
+// with "Allowed memory size exhausted" -> HTTP 500, only for whichever TP's
+// phone happens to produce a high-enough-resolution photo (2026-12-07,
+// user-reported "some people sometimes" 500 on Accept & Sign). Same
+// convention every export-*-xlsx.php file already uses for its own
+// heavy-memory work.
+ini_set('memory_limit', '512M');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: agreement.php');

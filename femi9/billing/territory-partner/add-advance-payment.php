@@ -11,13 +11,28 @@ $title = "Advance Payment";
 tpEnsureAdvanceWalletColumns($db_conn);
 
 // If this TP has an assigned SS, they choose per-submission whether Company
-// or that SS reviews it — otherwise this never renders and everything
-// behaves exactly as before. When arriving from add-purchase-order.php
-// (?approver=ss), default the radio to whatever was chosen there so the
-// two pages stay in sync.
+// or that SS reviews it — otherwise the "Super Stockist" option never
+// renders at all and everything behaves exactly as before (this is the
+// pre-existing concept — kept exactly as-is). When arriving from
+// add-purchase-order.php (?approver=ss), default the radio to whatever was
+// chosen there so the two pages stay in sync.
 $assignedSs = tpGetAssignedSs($db_conn, (int)$Login_user_IDvl);
-$requestedApproverParam = $_GET['approver'] ?? null;
-$defaultApprover = tpResolveApprover($db_conn, (int)$Login_user_IDvl, $requestedApproverParam);
+$defaultApprover = tpResolveApprover($db_conn, (int)$Login_user_IDvl, $_GET['approver'] ?? null);
+
+// "Channel Partner" is a new, separate 3rd option (2026-12-04) alongside the
+// pre-existing Company/Super-Stockist choice above — it stays company-routed
+// underneath (same approver_type='company' as plain Company), it only tags
+// which of the TP's own Divisions (and that division's own CP) this payment
+// is for. $sourceType just drives which panel is SHOWN; it's 'ss' only when
+// $defaultApprover itself actually resolved to 'ss' (i.e. this TP really has
+// an assigned SS and picked it) — never a free, unassigned SS choice.
+$requestedSourceType = $_GET['source_type'] ?? null;
+$sourceType = ($requestedSourceType === 'channel_partner' && $defaultApprover['type'] === 'company')
+    ? 'channel_partner'
+    : ($defaultApprover['type'] === 'ss' ? 'ss' : 'company');
+
+$ownDivisions = tpGetOwnDivisions($db_conn, (int)$Login_user_IDvl);
+$selectedDivisionId = $sourceType === 'channel_partner' ? (int)($_GET['division_id'] ?? 0) : 0;
 
 // When arriving from add-purchase-order.php (order total exceeds available
 // balance), this payment MUST fund that same PO's wallet — locked, not a
@@ -253,27 +268,81 @@ $canResumeAmount = $hasResumableDraft && ($draftSubmission['source'] !== 'po' ||
                         </div>
                         <?php endif; ?>
 
-                        <?php if ($assignedSs !== null && !$hasResumableDraft): ?>
+                        <?php if (!$hasResumableDraft): ?>
                         <div class="apo-card">
                             <div class="apo-card-title"><i class="material-icons-outlined">alt_route</i>Submit To</div>
                             <div class="row g-2">
-                                <div class="col-md-6">
-                                    <label class="d-flex align-items-center gap-2" style="border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;cursor:pointer;">
-                                        <input type="radio" name="approver_choice_display" value="company" <?=$defaultApprover['type'] === 'company' ? 'checked' : ''?> onchange="switchApprover('company')"> Company
+                                <div class="<?=$assignedSs !== null ? 'col-md-4' : 'col-md-6'?>">
+                                    <label class="d-flex align-items-center gap-2" style="border:2px solid <?=$sourceType === 'company' ? '#667eea' : '#e5e7eb'?>;border-radius:10px;padding:12px 14px;cursor:pointer;<?=$sourceType === 'company' ? 'background:#f5f6ff;font-weight:700;' : ''?>">
+                                        <input type="radio" name="approver_choice_display" value="company" <?=$sourceType === 'company' ? 'checked' : ''?> onchange="switchSourceType('company')"> Company
                                     </label>
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="d-flex align-items-center gap-2" style="border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;cursor:pointer;">
-                                        <input type="radio" name="approver_choice_display" value="ss" <?=$defaultApprover['type'] === 'ss' ? 'checked' : ''?> onchange="switchApprover('ss')"> <?=htmlspecialchars($assignedSs['name'])?> (Super Stockist)
+                                <div class="<?=$assignedSs !== null ? 'col-md-4' : 'col-md-6'?>">
+                                    <label class="d-flex align-items-center gap-2" style="border:2px solid <?=$sourceType === 'channel_partner' ? '#667eea' : '#e5e7eb'?>;border-radius:10px;padding:12px 14px;cursor:pointer;<?=$sourceType === 'channel_partner' ? 'background:#f5f6ff;font-weight:700;' : ''?>">
+                                        <input type="radio" name="approver_choice_display" value="channel_partner" <?=$sourceType === 'channel_partner' ? 'checked' : ''?> onchange="switchSourceType('channel_partner')"> Channel Partner
                                     </label>
+                                </div>
+                                <?php if ($assignedSs !== null): ?>
+                                <div class="col-md-4">
+                                    <label class="d-flex align-items-center gap-2" style="border:2px solid <?=$sourceType === 'ss' ? '#667eea' : '#e5e7eb'?>;border-radius:10px;padding:12px 14px;cursor:pointer;<?=$sourceType === 'ss' ? 'background:#f5f6ff;font-weight:700;' : ''?>">
+                                        <input type="radio" name="approver_choice_display" value="ss" <?=$sourceType === 'ss' ? 'checked' : ''?> onchange="switchSourceType('ss')"> <?=htmlspecialchars($assignedSs['name'])?> (Super Stockist)
+                                    </label>
+                                </div>
+                                <?php endif; ?>
+                            </div>
+
+                            <?php if ($sourceType === 'channel_partner'): ?>
+                            <?php
+                                // Resolve + show each Division's own Channel Partner right in the
+                                // dropdown itself — user-requested ("division aprm channel parnter
+                                // name also kattura mathiri") so the TP can see who they're actually
+                                // submitting this payment for before picking.
+                                $selectedDivisionCp = null;
+                                foreach ($ownDivisions as &$d) {
+                                    $d['cp'] = tpResolveCpForDivision($db_conn, $d['id']);
+                                    if ($d['id'] === $selectedDivisionId) { $selectedDivisionCp = $d['cp']; }
+                                }
+                                unset($d);
+                            ?>
+                            <div class="row g-2 mt-1">
+                                <div class="col-md-6">
+                                    <label class="form-label">Division (your own Firkas)</label>
+                                    <select id="cp_division_select" class="form-control" onchange="pickDivision(this.value)">
+                                        <option value="">Select Division</option>
+                                        <?php foreach ($ownDivisions as $d): ?>
+                                        <option value="<?=$d['id']?>" <?=$selectedDivisionId === $d['id'] ? 'selected' : ''?>>
+                                            <?=htmlspecialchars($d['name'])?> &mdash; <?=$d['cp'] ? htmlspecialchars($d['cp']['name']) : 'No Channel Partner assigned'?>
+                                        </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <?php if (empty($ownDivisions)): ?>
+                                    <small class="text-muted">No Division found among your assigned Firkas.</small>
+                                    <?php elseif ($selectedDivisionId > 0): ?>
+                                    <small class="text-muted d-block mt-1">
+                                        Channel Partner: <strong><?=$selectedDivisionCp ? htmlspecialchars($selectedDivisionCp['name']) : 'None assigned to this Division'?></strong>
+                                    </small>
+                                    <?php endif; ?>
                                 </div>
                             </div>
+                            <?php endif; ?>
+
+                            <small class="text-muted d-block mt-2">
+                                Channel Partner only decides who this payment is <em>for</em> — every submission is still reviewed and verified the same way as a Company payment.
+                            </small>
                         </div>
-                        <?php elseif ($assignedSs !== null): ?>
+                        <?php else: ?>
                         <div class="apo-card" style="background:#f8fafc;">
                             <div style="font-size:12.5px;color:#6b7280;">
                                 <i class="material-icons-outlined" style="font-size:15px;vertical-align:-2px;">alt_route</i>
-                                Submitting to: <strong><?=$defaultApprover['type'] === 'ss' ? htmlspecialchars($assignedSs['name']) . ' (Super Stockist)' : 'Company'?></strong>
+                                Submitting to: <strong>
+                                <?php if ($sourceType === 'ss'): ?>
+                                    <?=htmlspecialchars($assignedSs['name'] ?? 'Super Stockist')?> (Super Stockist)
+                                <?php elseif ($sourceType === 'channel_partner'): ?>
+                                    Channel Partner
+                                <?php else: ?>
+                                    Company
+                                <?php endif; ?>
+                                </strong>
                                 — you already have an unfinished draft for this approver; finish or clear it before switching.
                             </div>
                         </div>
@@ -281,6 +350,8 @@ $canResumeAmount = $hasResumableDraft && ($draftSubmission['source'] !== 'po' ||
 
                         <form id="advApproverForm" method="get" style="display:none;">
                             <input type="hidden" name="approver" id="approver_switch_input" value="<?=htmlspecialchars($defaultApprover['type'])?>">
+                            <input type="hidden" name="source_type" id="source_type_switch_input" value="<?=htmlspecialchars($sourceType)?>">
+                            <input type="hidden" name="division_id" id="division_id_switch_input" value="<?=htmlspecialchars((string)$selectedDivisionId)?>">
                             <input type="hidden" name="type" id="type_switch_input" value="<?=htmlspecialchars($productType)?>">
                             <?php if ($returnToPo): ?><input type="hidden" name="return_to" value="po"><?php endif; ?>
                             <?php if ($prefillAmount > 0): ?><input type="hidden" name="amount" value="<?=htmlspecialchars((string)$prefillAmount)?>"><?php endif; ?>
@@ -398,14 +469,26 @@ $canResumeAmount = $hasResumableDraft && ($draftSubmission['source'] !== 'po' ||
 
     <script>
     var currentApprover = <?=json_encode($defaultApprover['type'])?>;
+    var currentSourceType = <?=json_encode($sourceType)?>;
+    var currentDivisionId = <?=json_encode($selectedDivisionId ?: null)?>;
     var currentProductType = <?=json_encode($productType)?>;
 
-    // Re-submitting the page as a GET with ?approver=… is the simplest way
-    // to get a freshly-scoped balance for the newly chosen pool — same
-    // pattern as switching status_filter on the list pages elsewhere in
-    // this codebase, just applied to a radio instead of a dropdown.
-    function switchApprover(approver) {
-        document.getElementById('approver_switch_input').value = approver;
+    // Re-submitting the page as a GET with ?source_type=…&approver=… is the
+    // simplest way to get a freshly-scoped balance for the newly chosen pool
+    // — same pattern as switching status_filter on the list pages elsewhere
+    // in this codebase, just applied to a radio instead of a dropdown.
+    // Channel Partner stays approver=company underneath (same review/
+    // verification path as a plain Company payment) — only source_type and
+    // division_id change. Super Stockist (when shown at all) is this TP's
+    // own pre-assigned SS — same pre-existing concept as before, no free pick.
+    function switchSourceType(sourceType) {
+        document.getElementById('source_type_switch_input').value = sourceType;
+        document.getElementById('approver_switch_input').value = sourceType === 'ss' ? 'ss' : 'company';
+        document.getElementById('advApproverForm').submit();
+    }
+
+    function pickDivision(divisionId) {
+        document.getElementById('division_id_switch_input').value = divisionId;
         document.getElementById('advApproverForm').submit();
     }
 
@@ -504,6 +587,7 @@ $canResumeAmount = $hasResumableDraft && ($draftSubmission['source'] !== 'po' ||
 
         if (!date) { alert('Select a payment date.'); return false; }
         if (!mode) { alert('Select a payment mode.'); return false; }
+        if (currentSourceType === 'channel_partner' && !currentDivisionId) { alert('Select a Division first.'); return false; }
         return true;
     }
 
@@ -621,6 +705,8 @@ $canResumeAmount = $hasResumableDraft && ($draftSubmission['source'] !== 'po' ||
         if (currentSubmissionId) formData.append('submission_id', currentSubmissionId);
         if (returnToPo) formData.append('source', 'po');
         formData.append('approver_type', currentApprover);
+        formData.append('source_type', currentSourceType);
+        if (currentSourceType === 'channel_partner' && currentDivisionId) formData.append('division_id', currentDivisionId);
         formData.append('product_type', currentProductType);
 
         fetch('upload-advance-payment-screenshot.php', { method: 'POST', body: formData })
