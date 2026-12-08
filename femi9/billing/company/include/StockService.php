@@ -98,7 +98,7 @@ class StockService
         }
 
         try {
-            $this->ensureNeksomoTopUp($productId, $userType, $userId, $qty, $createdBy);
+            $this->ensureNeksomoTopUp($productId, $userType, $userId, $qty, $createdBy, $warehouseId);
 
             $row = $this->lockStockRow($productId, $userType, $userId, $warehouseId);
 
@@ -642,7 +642,7 @@ class StockService
     ): array {
         if (!$externalTransaction) $this->db->begin_transaction();
         try {
-            $this->ensureNeksomoTopUp($productId, $userType, $userId, $qty, $createdBy);
+            $this->ensureNeksomoTopUp($productId, $userType, $userId, $qty, $createdBy, $warehouseId);
 
             $row = $this->lockStockRow($productId, $userType, $userId, $warehouseId);
             if ($row === null) {
@@ -845,7 +845,7 @@ class StockService
     ): array {
         if (!$externalTransaction) $this->db->begin_transaction();
         try {
-            $this->ensureNeksomoTopUp($productId, $userType, $userId, $qty, $createdBy);
+            $this->ensureNeksomoTopUp($productId, $userType, $userId, $qty, $createdBy, $warehouseId);
 
             $row = $this->lockStockRow($productId, $userType, $userId, $warehouseId);
             if ($row === null) {
@@ -1214,8 +1214,13 @@ class StockService
         string $userType,
         string $userId,
         int    $qtyNeeded,
-        string $createdBy
+        string $createdBy,
+        ?int   $warehouseId = null
     ): void {
+        // A dispatch from a named warehouse uses that warehouse's physical
+        // stock only. The top-up below fills the unassigned row, which such a
+        // dispatch never reads, so running it would only create extra stock.
+        if ($warehouseId !== null) return;
         if ($userType !== 'company') return;
         if ((int)$userId !== get_neksomo_godown_id($this->db)) return;
 
@@ -1224,7 +1229,11 @@ class StockService
         if ($real >= $qtyNeeded) return;
 
         $shortfall = $qtyNeeded - $real;
-        $poolAvailable = get_neksomo_pool_purchased_minus_sold_packs($this->db, $productId);
+        // Never draw goods that have already been sold, or already converted.
+        $poolAvailable = min(
+            get_neksomo_pool_purchased_minus_sold_packs($this->db, $productId),
+            get_neksomo_pool_unconverted_packs($this->db, $productId)
+        );
         $toConvert = min($shortfall, $poolAvailable);
         if ($toConvert <= 0) return;
 

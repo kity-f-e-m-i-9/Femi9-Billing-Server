@@ -161,6 +161,26 @@ function get_neksomo_pool_purchased_minus_sold_packs($db_conn, $companyProductId
     return intdiv($remaining, $ratio);
 }
 
+// Purchased minus already converted into real stock, all-time, in
+// $companyProductId's own pack unit. Ignores sales.
+function get_neksomo_pool_unconverted_packs($db_conn, $companyProductId) {
+    $src = get_neksomo_source_for_company_product($db_conn, $companyProductId);
+    if (!$src) return 0;
+
+    $nid    = (int)$src['neksomo_product_id'];
+    $column = $src['unit_type'] === 'pack' ? 'quantity_packs' : 'quantity_pieces';
+    $purchased = (int)$db_conn->query(
+        "SELECT COALESCE(SUM($column), 0) AS q FROM neksomo_purchase_items WHERE product_id = $nid"
+    )->fetch_assoc()['q'];
+
+    $remaining = $purchased - get_neksomo_converted_qty($db_conn, $nid); // native unit
+    if ($remaining <= 0) return 0;
+    if ($src['unit_type'] === 'pack') return $remaining;
+
+    $ratioRow = $db_conn->query("SELECT pieces_per_pack FROM products WHERE id = " . (int)$companyProductId)->fetch_assoc();
+    return intdiv($remaining, max(1, (int)($ratioRow['pieces_per_pack'] ?? 1)));
+}
+
 // Records a draw of $qtyCompanyPacks (in the company product's own pack unit)
 // out of the shared Neksomo pool. Does NOT touch the `stock` table — callers
 // must separately credit that via StockService; this only books the pool draw.

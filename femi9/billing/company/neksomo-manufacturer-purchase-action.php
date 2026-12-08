@@ -268,22 +268,19 @@ try {
         // silently on every purchase; ensureNeksomoTopUp() still covers a
         // pieces-type shortfall reactively at sale time.
         if ($item['unit_type'] === 'pack') {
-            // One Neksomo product can map to several sibling company SKUs
-            // sharing the same pool — each sibling is processed in a stable
-            // order (ascending company_product_id) and only draws what's
-            // still available after earlier siblings claimed their share,
-            // using the same "purchased - sold - already converted" pool
-            // math ensureNeksomoTopUp() already relies on.
+            // Move exactly the packs on this purchase into real stock. They
+            // are new goods, so no all-time pool calculation is needed. When
+            // several company SKUs share the pool, the lowest id receives
+            // them, as before.
             $mappedCompanyProductIds = get_neksomo_product_mapping($db_conn, $item['pid']);
             sort($mappedCompanyProductIds);
-            foreach ($mappedCompanyProductIds as $companyProductId) {
-                $availablePacks = get_neksomo_pool_available_packs($db_conn, $companyProductId);
-                if ($availablePacks <= 0) continue;
+            if ($mappedCompanyProductIds && $item['qty_packs'] > 0) {
+                $companyProductId = $mappedCompanyProductIds[0];
                 $stockService->credit(
-                    $companyProductId, 'company', (string) $neksomoGodownId, $availablePacks,
+                    $companyProductId, 'company', (string) $neksomoGodownId, $item['qty_packs'],
                     'adjustment', 'neksomo_conversion_' . uniqid(), $created_by, true, $warehouse_id
                 );
-                record_neksomo_stock_conversion($db_conn, $companyProductId, $availablePacks, $created_by);
+                record_neksomo_stock_conversion($db_conn, $companyProductId, $item['qty_packs'], $created_by);
             }
         }
     }
