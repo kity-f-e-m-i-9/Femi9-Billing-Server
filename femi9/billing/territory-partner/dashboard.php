@@ -1300,7 +1300,7 @@ try {
                                                 </div>
                                             </div>
                                             <div class="gbc-hero-breakdown">
-                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Napkin Purchase<b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcNapkinPoints,2)?> pts)</small></b>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Napkin Purchase<b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcNapkinPoints,2)?> points)</small></b>
                                                     <div class="tp-stat-tooltip">
                                                         <div class="tp-stat-tooltip-row">Napkin Purchase: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
                                                         <div class="tp-stat-tooltip-row">Points: <b><?=number_format($gbcNapkinPoints,2)?></b></div>
@@ -1310,7 +1310,7 @@ try {
                                                         <?php endif; ?>
                                                     </div>
                                                 </div>
-                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Diaper Purchase<b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcDiaperExtraPoints,2)?> pts)</small></b>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Diaper Purchase<b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcDiaperExtraPoints,2)?> points)</small></b>
                                                     <div class="tp-stat-tooltip">
                                                         <div class="tp-stat-tooltip-row">Diaper Purchase: <b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></div>
                                                         <div class="tp-stat-tooltip-row">Mandatory (no points): <b>&#8377;<?=number_format($gbcProgress['diaper_requirement'],0)?></b></div>
@@ -1322,7 +1322,7 @@ try {
                                                         <?php endif; ?>
                                                     </div>
                                                 </div>
-                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Combined<b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcCombinedAdjustedPoints,2)?> pts)</small></b>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Combined<b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcCombinedAdjustedPoints,2)?> points)</small></b>
                                                     <div class="tp-stat-tooltip">
                                                         <div class="tp-stat-tooltip-row">Napkin Value: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
                                                         <div class="tp-stat-tooltip-row">+ Diaper Value (above mandatory 50%): <b>&#8377;<?=number_format($gbcDiaperExtra,0)?></b></div>
@@ -1631,12 +1631,12 @@ try {
                                                 <div class="gbc-hero-zone-label" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>"><?=htmlspecialchars($__zl['label'])?></div>
                                                 <div class="gbc-hero-zone-detail" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
                                                     <?php if ($__zl['rank'] !== null): ?>
-                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['pts'],2)?></b> pts
+                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['pts'],2)?></b> points
                                                         <span style="font-size:13px;font-weight:700;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
-                                                            <?=$__zl['rank'] === 1 ? '&#127942; 1st' : gbcOrdinal((int)$__zl['rank'])?>
+                                                            <?=$__zl['rank'] === 1 ? '&#127942; 1st place' : gbcOrdinal((int)$__zl['rank']) . ' place'?>
                                                         </span>
                                                         <?php if ($__zl['rank'] !== 1): ?>
-                                                            <div style="font-size:11px;opacity:0.8;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">Need <b><?=number_format($__zlGap, 2)?></b> more pts for 1st</div>
+                                                            <div style="font-size:11px;opacity:0.8;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">Need <b><?=number_format($__zlGap, 2)?></b> more points for 1st</div>
                                                         <?php endif; ?>
                                                     <?php else: ?>
                                                         No qualifying sales in this zone yet.
@@ -1703,7 +1703,7 @@ try {
                                                 <?php foreach ($__slide['rows'] as $__ti => $__t): $__rowTxt = $__slide['rowFontCol'] ?? $__slide['fontCol']; ?>
                                                 <div class="gbc-hero-zone-row" style="border:2px solid #000000;<?=$__slide['rowBg'] ? ' background:'.$__slide['rowBg'].';' : ''?>">
                                                     <div class="gbc-hero-zone-label" style="color:<?=$__rowTxt?>;">#<?=$__ti + 1?> <?=htmlspecialchars($__t['name'])?> <small>(<?=htmlspecialchars($__t['code'])?>)</small><?=$__t['is_me'] ? ' <b>(You)</b>' : ''?></div>
-                                                    <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pts'],2)?></b> <span style="color:<?=$__rowTxt?>;">pts</span></div>
+                                                    <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pts'],2)?></b> <span style="color:<?=$__rowTxt?>;">points</span></div>
                                                 </div>
                                                 <?php endforeach; ?>
                                                 <?php endif; ?>

@@ -99,8 +99,17 @@ if ($myZoneId !== null) {
         if ($m['femi9'] > 0 && ($femi9Champion === null || $m['femi9'] > $femi9Champion['femi9'])) { $femi9Champion = $m; }
         if ($m['lumi9'] > 0 && ($lumi9Champion === null || $m['lumi9'] > $lumi9Champion['lumi9'])) { $lumi9Champion = $m; }
     }
-    usort($members, fn($a, $b) => ($b['femi9'] + $b['lumi9']) <=> ($a['femi9'] + $a['lumi9']));
 }
+
+// 2026-12-09 ask: the single combined table only ranked by combined
+// (Napkin+Diaper) total, so Diaper's own 1st/2nd/... order was never shown
+// ("napkin oda first yaaru second yaaru apdi kattuthu diaper ku kattala") —
+// split into two independent rankings, each under its own champion card,
+// each with its own pagination.
+$napkinMembers = $members;
+usort($napkinMembers, fn($a, $b) => $b['femi9'] <=> $a['femi9']);
+$diaperMembers = $members;
+usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -125,6 +134,9 @@ if ($myZoneId !== null) {
         .gzc-zone-card { background:#fff; border:2px solid #E8D9A0; border-radius:16px; padding:20px; margin-bottom:22px; box-shadow:0 2px 12px rgba(0,0,0,0.06); }
         .gzc-zone-title { font-weight:800; font-size:18px; color:#4A1960; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
         .gzc-champion-row { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
+        .gzc-split-row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+        .gzc-split-col { flex:1; min-width:280px; }
+        .gzc-split-col .gzc-champion { margin-bottom:12px; }
         .gzc-champion { flex:1; min-width:260px; border-radius:12px; padding:14px 16px; display:flex; align-items:center; gap:12px; }
         .gzc-champion.femi9 { background:linear-gradient(135deg,#fdf0f6 0%,#fbe4ef 100%); border:1px solid #f3c6dd; }
         .gzc-champion.lumi9 { background:linear-gradient(135deg,#eafaf0 0%,#dff5e8 100%); border:1px solid #bfe9cf; }
@@ -152,6 +164,7 @@ if ($myZoneId !== null) {
             .gzc-zone-title { font-size:15px; flex-wrap:wrap; }
             .gzc-champion-row { gap:10px; }
             .gzc-champion { min-width:100%; padding:12px; }
+            .gzc-split-col { min-width:100%; }
             .gzc-table { font-size:11px; }
             .gzc-table th, .gzc-table td { padding:6px 6px; }
             .gzc-district-chip { font-size:9.5px; padding:2px 7px; }
@@ -223,57 +236,79 @@ if ($myZoneId !== null) {
                             <?php endforeach; ?>
                         </div>
                         <?php endif; ?>
-                        <div class="gzc-champion-row">
-                            <div class="gzc-champion femi9 <?php echo $femi9Champion === null ? 'empty' : ''; ?>">
-                                <?php if ($femi9Champion !== null): ?>
-                                <div class="medal">&#127942;</div>
-                                <div>
-                                    <div class="label">Femi9 Retail Sales Champion</div>
-                                    <div class="name"><?php echo htmlspecialchars($femi9Champion['name']); ?> <small style="color:#999;">(<?php echo htmlspecialchars($femi9Champion['code']); ?>)</small><?php echo $femi9Champion['is_me'] ? ' <b>(You)</b>' : ''; ?></div>
-                                    <div class="pts"><?php echo number_format($femi9Champion['femi9'], 2); ?> Napkin Sales Points</div>
-                                </div>
-                                <?php else: ?>
-                                No qualifying Femi9 (Napkin) sales in this span.
-                                <?php endif; ?>
-                            </div>
-                            <div class="gzc-champion lumi9 <?php echo $lumi9Champion === null ? 'empty' : ''; ?>">
-                                <?php if ($lumi9Champion !== null): ?>
-                                <div class="medal">&#127942;</div>
-                                <div>
-                                    <div class="label">Lumi9 Retail Sales Champion</div>
-                                    <div class="name"><?php echo htmlspecialchars($lumi9Champion['name']); ?> <small style="color:#999;">(<?php echo htmlspecialchars($lumi9Champion['code']); ?>)</small><?php echo $lumi9Champion['is_me'] ? ' <b>(You)</b>' : ''; ?></div>
-                                    <div class="pts"><?php echo number_format($lumi9Champion['lumi9'], 2); ?> Diaper Sales Points</div>
-                                </div>
-                                <?php else: ?>
-                                No qualifying Lumi9 (Diaper) sales in this span.
-                                <?php endif; ?>
-                            </div>
-                        </div>
-
-                        <?php if (!empty($members)): ?>
-                        <div style="overflow-x:auto;">
-                        <table class="gzc-table">
-                            <thead>
-                                <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">Femi9 (Napkin) Points</th><th class="num">Lumi9 (Diaper) Points</th></tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($members as $i => $m): ?>
-                                <tr class="gzc-mrow <?php echo $i === 0 ? 'gzc-rank-1' : ''; ?> <?php echo $m['is_me'] ? 'gzc-row-me' : ''; ?>" data-row-index="<?php echo $i; ?>" <?php echo $i >= 10 ? 'style="display:none;"' : ''; ?>>
-                                    <td><?php echo $i + 1; ?></td>
-                                    <td><?php echo htmlspecialchars($m['name']); ?><?php echo $m['is_me'] ? ' <b>(You)</b>' : ''; ?></td>
-                                    <td><?php echo htmlspecialchars($m['code']); ?></td>
-                                    <td class="num"><?php echo number_format($m['femi9'], 2); ?> pts</td>
-                                    <td class="num"><?php echo number_format($m['lumi9'], 2); ?> pts</td>
-                                </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                        </div>
-                        <?php if (count($members) > 10): ?>
-                        <div class="gzc-row-pagination" data-total-rows="<?php echo count($members); ?>"></div>
-                        <?php endif; ?>
-                        <?php else: ?>
+                        <?php if (empty($members)): ?>
                         <div class="text-muted" style="font-size:12.5px;">No Territory Partner in your zone has any qualifying shop sales in this span.</div>
+                        <?php else: ?>
+                        <div class="gzc-split-row">
+                            <div class="gzc-split-col">
+                                <div class="gzc-champion femi9 <?php echo $femi9Champion === null ? 'empty' : ''; ?>">
+                                    <?php if ($femi9Champion !== null): ?>
+                                    <div class="medal">&#127942;</div>
+                                    <div>
+                                        <div class="label">Femi9 Retail Sales Champion</div>
+                                        <div class="name"><?php echo htmlspecialchars($femi9Champion['name']); ?> <small style="color:#999;">(<?php echo htmlspecialchars($femi9Champion['code']); ?>)</small><?php echo $femi9Champion['is_me'] ? ' <b>(You)</b>' : ''; ?></div>
+                                        <div class="pts"><?php echo number_format($femi9Champion['femi9'], 2); ?> Napkin Sales Points</div>
+                                    </div>
+                                    <?php else: ?>
+                                    No qualifying Femi9 (Napkin) sales in this span.
+                                    <?php endif; ?>
+                                </div>
+                                <div style="overflow-x:auto;">
+                                <table class="gzc-table">
+                                    <thead>
+                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">Femi9 (Napkin) Points</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($napkinMembers as $i => $m): ?>
+                                        <tr class="gzc-mrow <?php echo $i === 0 ? 'gzc-rank-1' : ''; ?> <?php echo $m['is_me'] ? 'gzc-row-me' : ''; ?>" data-row-index="<?php echo $i; ?>" <?php echo $i >= 10 ? 'style="display:none;"' : ''; ?>>
+                                            <td><?php echo $i + 1; ?></td>
+                                            <td><?php echo htmlspecialchars($m['name']); ?><?php echo $m['is_me'] ? ' <b>(You)</b>' : ''; ?></td>
+                                            <td><?php echo htmlspecialchars($m['code']); ?></td>
+                                            <td class="num"><?php echo number_format($m['femi9'], 2); ?> points</td>
+                                        </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                                </div>
+                                <?php if (count($napkinMembers) > 10): ?>
+                                <div class="gzc-row-pagination" data-total-rows="<?php echo count($napkinMembers); ?>"></div>
+                                <?php endif; ?>
+                            </div>
+                            <div class="gzc-split-col">
+                                <div class="gzc-champion lumi9 <?php echo $lumi9Champion === null ? 'empty' : ''; ?>">
+                                    <?php if ($lumi9Champion !== null): ?>
+                                    <div class="medal">&#127942;</div>
+                                    <div>
+                                        <div class="label">Lumi9 Retail Sales Champion</div>
+                                        <div class="name"><?php echo htmlspecialchars($lumi9Champion['name']); ?> <small style="color:#999;">(<?php echo htmlspecialchars($lumi9Champion['code']); ?>)</small><?php echo $lumi9Champion['is_me'] ? ' <b>(You)</b>' : ''; ?></div>
+                                        <div class="pts"><?php echo number_format($lumi9Champion['lumi9'], 2); ?> Diaper Sales Points</div>
+                                    </div>
+                                    <?php else: ?>
+                                    No qualifying Lumi9 (Diaper) sales in this span.
+                                    <?php endif; ?>
+                                </div>
+                                <div style="overflow-x:auto;">
+                                <table class="gzc-table">
+                                    <thead>
+                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">Lumi9 (Diaper) Points</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($diaperMembers as $i => $m): ?>
+                                        <tr class="gzc-mrow <?php echo $i === 0 ? 'gzc-rank-1' : ''; ?> <?php echo $m['is_me'] ? 'gzc-row-me' : ''; ?>" data-row-index="<?php echo $i; ?>" <?php echo $i >= 10 ? 'style="display:none;"' : ''; ?>>
+                                            <td><?php echo $i + 1; ?></td>
+                                            <td><?php echo htmlspecialchars($m['name']); ?><?php echo $m['is_me'] ? ' <b>(You)</b>' : ''; ?></td>
+                                            <td><?php echo htmlspecialchars($m['code']); ?></td>
+                                            <td class="num"><?php echo number_format($m['lumi9'], 2); ?> points</td>
+                                        </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                                </div>
+                                <?php if (count($diaperMembers) > 10): ?>
+                                <div class="gzc-row-pagination" data-total-rows="<?php echo count($diaperMembers); ?>"></div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
                         <?php endif; ?>
                     </div>
                     <?php endif; ?>
@@ -298,7 +333,7 @@ var GZC_ROW_PAGE_SIZE = 10;
 $('.gzc-row-pagination').each(function () {
     var $container  = $(this);
     var totalRows   = parseInt($container.data('total-rows'), 10) || 0;
-    var $rows       = $container.closest('.gzc-zone-card').find('tr.gzc-mrow');
+    var $rows       = $container.closest('.gzc-split-col').find('tr.gzc-mrow');
     var totalPages  = Math.max(1, Math.ceil(totalRows / GZC_ROW_PAGE_SIZE));
     var currentPage = 1;
 
