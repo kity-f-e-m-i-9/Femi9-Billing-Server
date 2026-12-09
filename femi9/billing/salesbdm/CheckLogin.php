@@ -98,11 +98,19 @@ try {
         throw new Exception('Too many login attempts. Please try again after 15 minutes.');
     }
 
+    // Self-migrating soft-delete column (same pattern as territory_partners/
+    // marketing_staff) — guarded here too so login never hard-fails if this
+    // column hasn't been created yet on this environment.
+    $_bdmDelCol = mysqli_query($db_conn, "SHOW COLUMNS FROM sales_bdm_staff LIKE 'deleted_at'");
+    if ($_bdmDelCol && mysqli_num_rows($_bdmDelCol) === 0) {
+        mysqli_query($db_conn, "ALTER TABLE sales_bdm_staff ADD COLUMN deleted_at TIMESTAMP NULL DEFAULT NULL");
+    }
+
     // Query user from database
     $stmt = mysqli_prepare($db_conn,
         "SELECT id, bdm_name, password, bdm_email, bdm_mobile, account_status
          FROM sales_bdm_staff
-         WHERE bdm_mobile = ?
+         WHERE bdm_mobile = ? AND deleted_at IS NULL
          LIMIT 1"
     );
 

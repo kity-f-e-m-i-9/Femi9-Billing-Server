@@ -135,11 +135,40 @@ if (!empty($invIds)) {
     $invById = [];
     foreach ($invRows as $ir) { $invById[$ir['id']] = $ir; $invNumbers[$ir['id']] = $ir['invoice_number']; }
 
+    // Once a PO is actually invoiced, "who approved the request" (approver_type
+    // at submission time) is no longer the useful answer — the TP wants to
+    // know who the stock actually moved FROM. That's the invoice's own
+    // source_cp_id (a real Channel Partner) or, failing that, whether Company
+    // or a Super Stockist created the bill (created_by_user_type).
+    $cpIds = array_values(array_unique(array_filter(array_map(fn($ir) => (int)($ir['source_cp_id'] ?? 0), $invRows))));
+    $cpNameById = [];
+    if (!empty($cpIds)) {
+        $cpPh = implode(',', array_fill(0, count($cpIds), '?'));
+        $cpTypes = str_repeat('i', count($cpIds));
+        $cpStmt2 = $db_conn->prepare("SELECT id, name FROM channel_partners WHERE id IN ($cpPh)");
+        $cpStmt2->bind_param($cpTypes, ...$cpIds);
+        $cpStmt2->execute();
+        foreach ($cpStmt2->get_result()->fetch_all(MYSQLI_ASSOC) as $cr) {
+            $cpNameById[(int)$cr['id']] = $cr['name'];
+        }
+        $cpStmt2->close();
+    }
+
     foreach ($orders as $key => $o) {
         if ($o['tp_invoice_id'] && isset($invById[$o['tp_invoice_id']])) {
             $orders[$key]['bill'] = tpBillInfo($db_conn, $invById[$o['tp_invoice_id']]);
             $orders[$key]['lines'] = tpInvoiceItemLines($db_conn, (int)$o['tp_invoice_id']);
             $orders[$key]['total'] = $orders[$key]['bill']['total'];
+
+            $invRow = $invById[$o['tp_invoice_id']];
+            $fulfillCpId = (int)($invRow['source_cp_id'] ?? 0);
+            if ($fulfillCpId > 0 && isset($cpNameById[$fulfillCpId])) {
+                $orders[$key]['approver_label'] = $cpNameById[$fulfillCpId] . ' (CP)';
+            } elseif (($invRow['created_by_user_type'] ?? '') === 'super_stockiest') {
+                $orders[$key]['approver_label'] = 'Super Stockist';
+            } else {
+                $orders[$key]['approver_label'] = 'Company';
+            }
         }
     }
 }
@@ -159,8 +188,32 @@ if ($statusFilter === 'all' || $statusFilter === 'completed') {
     $directInvoices = mysqli_stmt_get_result($stmtD)->fetch_all(MYSQLI_ASSOC);
     mysqli_stmt_close($stmtD);
 
+    // Resolve any real Channel Partner these direct invoices actually drew
+    // stock from, same as the PO-linked branch above.
+    $directCpIds = array_values(array_unique(array_filter(array_map(fn($inv) => (int)($inv['source_cp_id'] ?? 0), $directInvoices))));
+    $directCpNameById = [];
+    if (!empty($directCpIds)) {
+        $dcpPh = implode(',', array_fill(0, count($directCpIds), '?'));
+        $dcpTypes = str_repeat('i', count($directCpIds));
+        $dcpStmt = $db_conn->prepare("SELECT id, name FROM channel_partners WHERE id IN ($dcpPh)");
+        $dcpStmt->bind_param($dcpTypes, ...$directCpIds);
+        $dcpStmt->execute();
+        foreach ($dcpStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $cr) {
+            $directCpNameById[(int)$cr['id']] = $cr['name'];
+        }
+        $dcpStmt->close();
+    }
+
     foreach ($directInvoices as $inv) {
         $key = 'inv_' . $inv['id'];
+        $directFulfillCpId = (int)($inv['source_cp_id'] ?? 0);
+        if ($directFulfillCpId > 0 && isset($directCpNameById[$directFulfillCpId])) {
+            $directApproverLabel = $directCpNameById[$directFulfillCpId] . ' (CP)';
+        } elseif (($inv['created_by_user_type'] ?? '') === 'super_stockiest') {
+            $directApproverLabel = 'Super Stockist';
+        } else {
+            $directApproverLabel = 'Company';
+        }
         $orders[$key] = [
             'kind'          => 'invoice',
             'po_id'         => null,
@@ -169,12 +222,11 @@ if ($statusFilter === 'all' || $statusFilter === 'completed') {
             'tp_invoice_id' => $inv['id'],
             'cancel_reason' => null,
             // Direct invoices (no originating PO) are created either by
-            // Company or, for TPs assigned to an SS, by that SS directly
-            // from their own stock (super-stockist/tp-invoice-action.php) —
-            // both always draw from the company-approved pool today (see
-            // that file's own $invoiceApprover), so labeling by creator here
-            // reflects who billed it, not a routing choice the TP made.
-            'approver_label' => ($inv['created_by_user_type'] ?? '') === 'super_stockiest' ? 'Super Stockist' : 'Company',
+            // Company, a CP-sourced Company bill, or (for TPs assigned to an
+            // SS) by that SS directly from their own stock
+            // (super-stockist/tp-invoice-action.php) — labeled by who the
+            // stock actually moved from, same convention as the PO branch.
+            'approver_label' => $directApproverLabel,
             // No originating PO to carry a type from — Phase 2 adds
             // product_type directly to tp_invoices; until then this is left
             // null (badge omitted) rather than guessed from line items here.

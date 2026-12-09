@@ -370,48 +370,72 @@ try {
     ensurePartnerZonesTables($db_conn);
     $myTpId = (int)$Login_user_IDvl;
     $zones  = getAllZonesWithCounts($db_conn);
+
+    // Every zone's own TP id list, collected once — reused both to find
+    // which zone this TP belongs to AND (2026-12-08 ask: "ella zone laium
+    // entha zone top la irukangalo athu vanthu irukanum" — across all
+    // zones, which one is overall top, not just my own zone) to rank every
+    // zone's total combined points.
+    $zoneTpIdsMap = []; // zoneId => [tpId, ...]
     $myZoneId = null; $myZoneName = null; $myZoneTpIds = [];
     foreach ($zones as $z) {
-        $zTpIds = getZoneTpIds($db_conn, (int)$z['id'], false);
-        if (in_array($myTpId, $zTpIds, true)) {
-            $myZoneId = (int)$z['id']; $myZoneName = $z['name']; $myZoneTpIds = $zTpIds;
-            break;
+        $zId = (int)$z['id'];
+        $zTpIds = getZoneTpIds($db_conn, $zId, false);
+        $zoneTpIdsMap[$zId] = $zTpIds;
+        if ($myZoneId === null && in_array($myTpId, $zTpIds, true)) {
+            $myZoneId = $zId; $myZoneName = $z['name']; $myZoneTpIds = $zTpIds;
         }
     }
-    if ($myZoneId !== null && !empty($myZoneTpIds)) {
-        $idList = implode(',', array_map('intval', $myZoneTpIds));
-        $pointsStmt = $db_conn->prepare("
-            SELECT ui.from_user_id AS tp_id, p.category AS cat, COALESCE(SUM(uii.total), 0) AS amt
-            FROM user_invoice ui
-            STRAIGHT_JOIN user_invoice_items uii ON uii.inv_id = ui.inv_id
-            STRAIGHT_JOIN products p ON p.id = uii.pr_id
-            WHERE ui.from_user_type = 'territory_partner' AND ui.to_user_type = 'shop'
-              AND ui.sub_total > 0 AND ui.rwpoints_enable = 1
-              AND ui.from_user_id IN ($idList)
-              AND ui.date BETWEEN ? AND ?
-              AND p.category IN ('napkin', 'diaper')
-            GROUP BY ui.from_user_id, p.category
-        ");
-        $__gbcFrom = GBC_PROGRAM_FROM; $__gbcTo = GBC_PROGRAM_TO;
-        $pointsStmt->bind_param('ss', $__gbcFrom, $__gbcTo);
-        $pointsStmt->execute();
-        $ptsRes = $pointsStmt->get_result();
-        $zonePts = []; // tp_id => ['femi9' => pts, 'lumi9' => pts]
-        while ($row = $ptsRes->fetch_assoc()) {
-            $tid = (int)$row['tp_id'];
-            if (!isset($zonePts[$tid])) { $zonePts[$tid] = ['femi9' => 0.0, 'lumi9' => 0.0]; }
-            $pts = round((float)$row['amt'] / 100, 2);
-            if ($row['cat'] === 'napkin') { $zonePts[$tid]['femi9'] = $pts; }
-            if ($row['cat'] === 'diaper') { $zonePts[$tid]['lumi9'] = $pts; }
-        }
-        $pointsStmt->close();
 
+    if ($myZoneId !== null && !empty($myZoneTpIds)) {
+        // Points for EVERY TP across EVERY zone in one batched query (not
+        // scoped to just my own zone any more) — needed for the overall
+        // Top Zone ranking; still reused below for my own zone's own
+        // champion/rank figures, same formula, just filtered to my zone's
+        // own ids in PHP afterward (same convention as
+        // company/gbc-zone-champions.php's own single-query-then-sum-per-
+        // zone approach).
+        $allTpIds = [];
+        foreach ($zoneTpIdsMap as $ids) { foreach ($ids as $id) { $allTpIds[(int)$id] = true; } }
+        $allTpIds = array_keys($allTpIds);
+        $zonePts = []; // tp_id => ['femi9' => pts, 'lumi9' => pts]
+        if (!empty($allTpIds)) {
+            $idListAll = implode(',', array_map('intval', $allTpIds));
+            $pointsStmt = $db_conn->prepare("
+                SELECT ui.from_user_id AS tp_id, p.category AS cat, COALESCE(SUM(uii.total), 0) AS amt
+                FROM user_invoice ui
+                STRAIGHT_JOIN user_invoice_items uii ON uii.inv_id = ui.inv_id
+                STRAIGHT_JOIN products p ON p.id = uii.pr_id
+                WHERE ui.from_user_type = 'territory_partner' AND ui.to_user_type = 'shop'
+                  AND ui.sub_total > 0 AND ui.rwpoints_enable = 1
+                  AND ui.from_user_id IN ($idListAll)
+                  AND ui.date BETWEEN ? AND ?
+                  AND p.category IN ('napkin', 'diaper')
+                GROUP BY ui.from_user_id, p.category
+            ");
+            $__gbcFrom = GBC_PROGRAM_FROM; $__gbcTo = GBC_PROGRAM_TO;
+            $pointsStmt->bind_param('ss', $__gbcFrom, $__gbcTo);
+            $pointsStmt->execute();
+            $ptsRes = $pointsStmt->get_result();
+            while ($row = $ptsRes->fetch_assoc()) {
+                $tid = (int)$row['tp_id'];
+                if (!isset($zonePts[$tid])) { $zonePts[$tid] = ['femi9' => 0.0, 'lumi9' => 0.0]; }
+                $pts = round((float)$row['amt'] / 100, 2);
+                if ($row['cat'] === 'napkin') { $zonePts[$tid]['femi9'] = $pts; }
+                if ($row['cat'] === 'diaper') { $zonePts[$tid]['lumi9'] = $pts; }
+            }
+            $pointsStmt->close();
+        }
+
+        $idList = implode(',', array_map('intval', $myZoneTpIds));
         $namesRes = $db_conn->query("SELECT id, tp_id, name FROM territory_partners WHERE id IN ($idList)");
         $tpNames = [];
         while ($row = $namesRes->fetch_assoc()) { $tpNames[(int)$row['id']] = $row; }
 
         $femi9Ranked = []; $lumi9Ranked = [];
-        foreach ($zonePts as $tid => $p) {
+        foreach ($myZoneTpIds as $tid) {
+            $tid = (int)$tid;
+            $p = $zonePts[$tid] ?? ['femi9' => 0.0, 'lumi9' => 0.0];
             if ($p['femi9'] > 0) { $femi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['femi9']]; }
             if ($p['lumi9'] > 0) { $lumi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['lumi9']]; }
         }
@@ -430,16 +454,43 @@ try {
             return ['name' => $tp['name'], 'code' => $tp['tp_id'], 'pts' => $top['pts'], 'tp_id' => $top['tp_id']];
         };
 
+        // Top 5 in MY OWN zone — per-category (Napkin/Femi9, Diaper/Lumi9),
+        // shown as two carousel slides, per 2026-12-08 follow-up ("intha
+        // TOP 5 napkin odathu kattuthu, aduthu diaper odathu TOP 5 carousel
+        // la kattanum" — show a separate Napkin Top 5 and Diaper Top 5,
+        // switchable via a carousel, instead of one combined-points list).
+        $buildTop5 = function (array $ranked) use ($tpNames, $myTpId) {
+            $out = [];
+            foreach (array_slice($ranked, 0, 5) as $r) {
+                $tp = $tpNames[$r['tp_id']] ?? null;
+                if (!$tp) continue;
+                $out[] = [
+                    'tp_id'  => $r['tp_id'],
+                    'name'   => $tp['name'],
+                    'code'   => $tp['tp_id'],
+                    'pts'    => $r['pts'],
+                    'is_me'  => $r['tp_id'] === $myTpId,
+                ];
+            }
+            return $out;
+        };
+        $zoneTop5Femi9 = $buildTop5($femi9Ranked);
+        $zoneTop5Lumi9 = $buildTop5($lumi9Ranked);
+
         $gbcZoneInfo = [
-            'zone_name'      => $myZoneName,
-            'femi9_champion' => $buildChampion($femi9Ranked),
-            'lumi9_champion' => $buildChampion($lumi9Ranked),
-            'my_femi9_pts'   => $zonePts[$myTpId]['femi9'] ?? 0.0,
-            'my_lumi9_pts'   => $zonePts[$myTpId]['lumi9'] ?? 0.0,
-            'my_femi9_rank'  => $findRank($femi9Ranked, $myTpId),
-            'my_lumi9_rank'  => $findRank($lumi9Ranked, $myTpId),
-            'femi9_total'    => count($femi9Ranked),
-            'lumi9_total'    => count($lumi9Ranked),
+            'zone_name'        => $myZoneName,
+            'femi9_champion'   => $buildChampion($femi9Ranked),
+            'lumi9_champion'   => $buildChampion($lumi9Ranked),
+            'my_femi9_pts'     => $zonePts[$myTpId]['femi9'] ?? 0.0,
+            'my_lumi9_pts'     => $zonePts[$myTpId]['lumi9'] ?? 0.0,
+            'my_femi9_rank'    => $findRank($femi9Ranked, $myTpId),
+            'my_lumi9_rank'    => $findRank($lumi9Ranked, $myTpId),
+            'femi9_total'      => count($femi9Ranked),
+            'lumi9_total'      => count($lumi9Ranked),
+            'femi9_leader_pts' => $femi9Ranked[0]['pts'] ?? 0.0,
+            'lumi9_leader_pts' => $lumi9Ranked[0]['pts'] ?? 0.0,
+            'top5_femi9'       => $zoneTop5Femi9,
+            'top5_lumi9'       => $zoneTop5Lumi9,
         ];
     }
 } catch (\Throwable $e) {
@@ -482,14 +533,15 @@ try {
         .tp-stat-hoverable { position:relative; cursor:default; }
         .tp-stat-tooltip {
             display:none; position:absolute; top:100%; left:0; margin-top:6px;
-            z-index:50; background:#fff; border:1px solid #e5e7eb; border-radius:10px;
+            z-index:500; background:#fff; border:1px solid #e5e7eb; border-radius:10px;
             box-shadow:0 8px 24px rgba(16,24,40,.14); padding:10px 12px;
             min-width:180px; max-width:260px; max-height:240px; overflow-y:auto; text-align:left;
             font-size:12.5px; color:#374151;
         }
         .tp-stat-hoverable:hover .tp-stat-tooltip,
         .tp-stat-hoverable:focus-within .tp-stat-tooltip,
-        .tp-stat-hoverable:focus .tp-stat-tooltip { display:block; }
+        .tp-stat-hoverable:focus .tp-stat-tooltip,
+        .tp-stat-hoverable.tp-stat-tooltip-open .tp-stat-tooltip { display:block; }
         .tp-stat-tooltip-row { padding:3px 0; border-bottom:1px solid #f8fafc; }
         .tp-stat-tooltip-row:last-child { border-bottom:none; }
 
@@ -523,6 +575,51 @@ try {
             .gbc-roadmap-label { font-size:9.5px; }
             .gbc-roadmap-connector { min-width:10px; margin:17px 1px 0; }
             .gbc-legend-item { font-size:10.5px; }
+
+            /* Napkin/Diaper/Combined/Your Target hover tooltips were sitting
+               relative to their own narrow stat cell and spilling down over
+               the roadmap/progress-bar content right behind them, looking
+               like a layering glitch on a phone (2026-12-09 ask — "hover
+               panna irukurathu melaiyee ipadi irukku" / the popup sits
+               messily on top of other content below it). Pinned as a proper
+               centered overlay instead, with a dimmed backdrop (box-shadow
+               spread-to-viewport trick, no extra markup needed) so it reads
+               clearly as a popup covering the page, not stray overlap.
+               Scoped to just the GBC hero stats — the Locations card / product
+               table's own .tp-stat-hoverable tooltips are narrower and don't
+               have this problem, left untouched. */
+            .gbc-hero-stat.tp-stat-hoverable .tp-stat-tooltip {
+                position:fixed; top:50%; left:50%; margin-top:0;
+                transform:translate(-50%,-50%);
+                width:88vw; max-width:300px; max-height:70vh;
+                box-shadow:0 8px 24px rgba(16,24,40,.25), 0 0 0 9999px rgba(15,23,42,.55);
+                z-index:2000;
+            }
+
+            /* Zone Leaderboard card (2026-12-07 addition) — 2026-12-08 ask
+               ("mobile view ku ella pages responsive ahh panni, mukkiyama
+               intha dashboard page proper ahh irukanum") — this card never
+               got its own mobile tightening when it was split out into a
+               separate card; same treatment as .gbc-hero above so neither
+               card looks oversized next to the other once they stack. */
+            .gbc-hero-zone-card { padding:16px 16px; }
+            .gbc-hero-zone-title { font-size:10.5px; margin-bottom:9px; }
+            .gbc-hero-zone-row { padding:9px 11px; margin-bottom:8px; }
+            .gbc-hero-zone-label { font-size:12px; }
+            .gbc-hero-zone-detail { font-size:10.5px; }
+
+            /* Lock-unlock crown/badge fly animation — 2026-12-08 bug report
+               ("vanathula mela parakkuthu illaina side la poguthu, antha
+               path ah onnu kattala" — the badge looked like it was flying
+               off-screen / covering everything, roadmap looked "missing"):
+               real cause was .gbc-fly-badge's own 55vw sizing, tuned for
+               desktop, computing to ~190px+ on a narrow phone — nearly half
+               the screen, so the badge visually swallowed the Zone
+               Leaderboard card and roadmap beneath it mid-animation (which
+               were rendering correctly the whole time, just hidden under
+               the oversized floating badge). Capped much smaller here so it
+               reads as a badge, not a screen-covering overlay. */
+            .gbc-fly-badge { width:clamp(100px, 32vw, 160px); height:clamp(100px, 32vw, 160px); }
         }
 
         /* GBC Chapter 5 progress widget — theme colour + "game" lock/unlock
@@ -531,6 +628,17 @@ try {
         .gbc-hero {
             border-radius:14px; padding:20px 22px; margin-top:16px; color:#fff;
             position:relative; overflow:hidden; box-shadow:0 6px 20px rgba(16,24,40,.18);
+            /* 2026-12-08 real bug found ("last la antha icon iruka, ithu move
+               aguthu, athunala intha content serthu mariduthu" — once the
+               roadmap auto-scrolled to its last node, the card's OWN top
+               content, above the roadmap, got clipped on the left too) —
+               overflow:hidden still makes this a scroll container Chrome can
+               silently shift via its own "scroll anchoring" feature when a
+               scrollable descendant (.gbc-roadmap) changes scrollLeft/layout,
+               even though nothing here is meant to scroll at all. Turning
+               anchoring off stops the browser from ever touching this card's
+               own scroll position. */
+            overflow-anchor: none;
         }
         .gbc-hero::after {
             content:""; position:absolute; right:-40px; top:-40px; width:160px; height:160px;
@@ -547,7 +655,12 @@ try {
         .gbc-hero-level { font-size:21px; font-weight:700; margin:0; }
         .gbc-hero-achieved-date { font-size:12px; font-weight:600; margin:3px 0 0; opacity:.85; }
         .gbc-hero-breakdown {
-            display:flex; gap:18px; flex-wrap:wrap; margin-top:14px; position:relative; z-index:1;
+            /* z-index raised above .gbc-roadmap's own z-index:1 (2026-12-08
+               fix — the Napkin/Diaper/Combined/Target hover tooltips were
+               rendering BEHIND the roadmap icons below them, since the
+               roadmap comes later in the DOM at the same z-index and so
+               painted on top of this card's own stacking context). */
+            display:flex; gap:18px; flex-wrap:wrap; margin-top:14px; position:relative; z-index:5;
         }
         .gbc-hero-stat { font-size:12.5px; opacity:.95; }
         .gbc-hero-stat b { display:block; font-size:15px; font-weight:700; }
@@ -578,7 +691,14 @@ try {
            "stop" with a connecting progress rail between them, like a game
            level-path. 2026-12-03, user-requested ("ball collect panni lock
            release agura mathiri"). */
-        .gbc-roadmap { display:flex; align-items:flex-start; margin-top:18px; position:relative; z-index:1; overflow-x:auto; padding-bottom:4px; }
+        .gbc-roadmap { display:flex; align-items:flex-start; margin-top:18px; position:relative; z-index:1; overflow-x:auto; padding-bottom:4px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,0.4) transparent; }
+        /* 2026-12-08 ask ("lowebar ivvalavu visible ahh venam" — the native
+           horizontal scrollbar under the roadmap was too thick/prominent) —
+           thin, semi-transparent track instead of the browser's bold
+           default, same convention as a typical mobile "swipe strip". */
+        .gbc-roadmap::-webkit-scrollbar { height:4px; }
+        .gbc-roadmap::-webkit-scrollbar-track { background:transparent; }
+        .gbc-roadmap::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.4); border-radius:4px; }
         .gbc-roadmap-node { display:flex; flex-direction:column; align-items:center; flex-shrink:0; width:72px; position:relative; }
         .gbc-roadmap-circle {
             width:46px; height:46px; border-radius:50%; display:flex; align-items:center; justify-content:center;
@@ -587,8 +707,22 @@ try {
         .gbc-roadmap-circle .material-icons-outlined { font-size:22px; color:#fff; }
         .gbc-roadmap-locked .gbc-roadmap-circle { background:rgba(0,0,0,0.22); border-color:rgba(255,255,255,0.25); }
         .gbc-roadmap-locked .gbc-roadmap-circle .material-icons-outlined { color:rgba(255,255,255,0.55); }
-        .gbc-roadmap-achieved .gbc-roadmap-circle { background:rgba(255,255,255,0.95); box-shadow:0 2px 8px rgba(0,0,0,0.2); }
+        /* 2026-12-08 ask ("romba clear ahh therithu, lite ahh blur white
+           sheet mela vechu kudu" — the achieved circle's white backdrop was
+           too stark/bright behind the icon; softened to a translucent,
+           blurred "frosted glass" sheet instead of a solid near-opaque white. */
+        .gbc-roadmap-achieved .gbc-roadmap-circle { background:rgba(255,255,255,0.55); backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px); box-shadow:0 2px 6px rgba(0,0,0,0.12); }
         .gbc-roadmap-achieved .gbc-roadmap-circle .material-icons-outlined { color:#16a34a; }
+        /* 2026-12-08: achieved node now keeps its own level badge image behind
+           a small overlaid check badge (not a plain checkmark replacing it). */
+        .gbc-roadmap-check-badge {
+            position:absolute; bottom:-3px; right:-3px; z-index:4;
+            width:20px; height:20px; border-radius:50%;
+            background:#16a34a; border:2px solid #fff;
+            display:flex; align-items:center; justify-content:center;
+            box-shadow:0 1px 4px rgba(0,0,0,0.3);
+        }
+        .gbc-roadmap-check-badge .material-icons-outlined { color:#fff !important; font-size:13px; line-height:1; }
         .gbc-roadmap-current .gbc-roadmap-circle {
             background:rgba(255,255,255,0.98); box-shadow:0 0 0 5px rgba(255,255,255,0.28), 0 2px 10px rgba(0,0,0,0.25);
             animation:gbcNodePulse 1.8s ease-in-out infinite;
@@ -666,6 +800,55 @@ try {
             .gbc-reqs-name img, .gbc-reqs-name .material-icons-outlined { width:26px; height:26px; font-size:24px; }
             .gbc-reqs-amt { gap:8px 12px; font-size:11.5px; }
             .gbc-reqs-amt b { font-size:12px; }
+        }
+
+        /* "Achievement Level Recognition" table, 2026-12-08, user's final
+           call: back INSIDE the hero card (dark/coloured gradient
+           background) as a plain table, below the "Level Icons" legend —
+           user explicitly pointed at a screenshot of this exact table-
+           inside-the-hero layout and said "give me exactly this", after an
+           earlier round that pulled it out into its own separate white
+           card. Dark-on-colour styling to match the hero's own background;
+           current level's own row gets a brighter underline + "You are
+           here" suffix on its label (no separate badge column needed). */
+        .gbc-cashback-inline { margin-top:22px; padding-top:18px; border-top:1px solid rgba(255,255,255,0.22); position:relative; z-index:1; }
+        .gbc-cashback-inline-title { font-size:16px; font-weight:700; color:#fff; margin-bottom:10px; }
+        .gbc-cashback-inline-title small { font-weight:500; color:rgba(255,255,255,0.75); font-size:13px; }
+        .gbc-cashback-table-wrap {
+            overflow-x:auto;
+            scrollbar-width:thin;
+            scrollbar-color:rgba(255,255,255,0.55) rgba(255,255,255,0.12);
+        }
+        .gbc-cashback-table-wrap::-webkit-scrollbar { height:6px; }
+        .gbc-cashback-table-wrap::-webkit-scrollbar-track { background:rgba(255,255,255,0.12); border-radius:3px; }
+        .gbc-cashback-table-wrap::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.55); border-radius:3px; }
+        .gbc-cashback-table-wrap::-webkit-scrollbar-thumb:hover { background:rgba(255,255,255,0.75); }
+        .gbc-cashback-table { width:100%; border-collapse:collapse; }
+        .gbc-cashback-table th { text-align:left; font-size:10.5px; letter-spacing:.4px; text-transform:uppercase; color:rgba(255,255,255,0.75); font-weight:600; padding:6px 10px; border-bottom:1px solid rgba(255,255,255,0.25); white-space:nowrap; }
+        .gbc-cashback-table td { padding:12px 10px; font-size:13px; color:#fff; border-bottom:1px solid rgba(255,255,255,0.12); white-space:nowrap; }
+        .gbc-cashback-table tr.current td { font-weight:700; background:rgba(255,255,255,0.10); }
+        .gbc-cb-level { display:flex; align-items:center; gap:8px; font-weight:700; }
+        .gbc-cb-level img, .gbc-cb-level .material-icons-outlined { width:20px; height:20px; font-size:19px; flex-shrink:0; }
+        /* Mobile fallback, 2026-12-08 follow-up ("sidebar... movile view laium
+           propoer ahh iruka mathiri" — the table's own horizontal scrollbar
+           looked ugly/cramped on a narrow screen): below 767px the table is
+           swapped for a plain stacked list (one block per level, label:value
+           pairs) instead of a side-scrolling table — same data, no
+           horizontal-scroll chrome to look awkward on a phone. */
+        .gbc-cashback-mobile-list { display:none; }
+        .gbc-cashback-mobile-row { padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.14); }
+        .gbc-cashback-mobile-row:last-child { border-bottom:none; }
+        .gbc-cashback-mobile-row.current { background:rgba(255,255,255,0.10); border-radius:8px; padding:10px 8px; }
+        .gbc-cashback-mobile-row .gbc-cb-level { font-size:13px; margin-bottom:6px; }
+        .gbc-cashback-mobile-amts { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:11.5px; color:rgba(255,255,255,0.9); }
+        .gbc-cashback-mobile-amts b { color:#fff; }
+        @media (max-width:767.98px) {
+            .gbc-cashback-table-wrap { display:none; }
+            .gbc-cashback-mobile-list { display:block; }
+        }
+        @media (max-width:575.98px) {
+            .gbc-cashback-inline { margin-top:16px; padding-top:14px; }
+            .gbc-cashback-table th, .gbc-cashback-table td { font-size:11.5px; padding:8px 6px; }
         }
 
         /* Big centered lock -> unlock -> zoom-out overlay, 2026-12-04
@@ -806,8 +989,16 @@ try {
            down the page. */
         .gbc-hero-row { display:flex; gap:20px; align-items:stretch; }
         .gbc-hero-row .gbc-hero { flex:1 1 0; min-width:0; margin:0; }
+        /* 2026-12-08 ask ("two ah mela kila nu thani thani card ahh pirichu" —
+           split into two separate cards, stacked top/bottom) — the zone
+           column now holds TWO independent cards: an "Overall Top Zone" card
+           (which zone, across ALL zones, is currently #1) on top, and the
+           pre-existing per-own-zone Femi9/Lumi9 breakdown card below it,
+           unchanged. Both share the same fixed-width column so the row
+           layout next to the level card is untouched. */
+        .gbc-zone-col { flex:0 0 320px; min-width:260px; display:flex; flex-direction:column; gap:16px; }
         .gbc-hero-zone-card {
-            flex:0 0 320px; min-width:260px;
+            flex:1 1 auto;
             border-radius:16px; padding:24px 28px; color:#fff;
             box-shadow:0 4px 18px rgba(0,0,0,0.12);
             display:flex; flex-direction:column; justify-content:center;
@@ -821,9 +1012,48 @@ try {
         .gbc-hero-zone-label { font-weight:700; font-size:13px; margin-bottom:4px; }
         .gbc-hero-zone-detail { font-size:11.5px; opacity:.9; line-height:1.5; }
         .gbc-hero-zone-detail b { font-weight:700; }
+        /* Top 5 Napkin/Diaper carousel (2026-12-08) — two slides, one
+           visible at a time, toggled by the prev/next arrows. */
+        .gbc-top5-carousel-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+        .gbc-top5-carousel-head .gbc-hero-zone-title { flex:1; text-align:center; }
+        .gbc-top5-nav-btn {
+            background:rgba(255,255,255,0.18); border:none; color:#fff; width:28px; height:28px;
+            border-radius:50%; font-size:13px; line-height:1; cursor:pointer; flex-shrink:0;
+            display:flex; align-items:center; justify-content:center;
+        }
+        .gbc-top5-nav-btn:hover { background:rgba(255,255,255,0.3); }
+        .gbc-top5-slide { display:none; }
+        .gbc-top5-slide.active { display:block; }
+        .gbc-top5-carousel { transition:background .4s ease; }
         @media (max-width:767.98px) {
             .gbc-hero-row { flex-direction:column; gap:16px; }
-            .gbc-hero-zone-card { flex:1 1 auto; }
+            .gbc-zone-col { flex:1 1 auto; }
+            /* 2026-12-08 real bug found via devtools: .gbc-hero-row .gbc-hero
+               keeps its desktop flex:1 1 0 (flex-basis:0) here too, but once
+               the row above switches to flex-direction:column that same
+               flex-basis now governs HEIGHT, not width — in a flex container
+               with no fixed height (auto, from content) flex-grow has no
+               extra space to distribute into, so the whole card collapsed
+               to near-zero height and .gbc-hero's own overflow:hidden
+               clipped everything below the title line (icon, level name,
+               breakdown, progress bar, roadmap — all present in the DOM,
+               confirmed via devtools, just visually clipped away). Only the
+               Zone Leaderboard card (flex:1 1 auto, sized from its own
+               content) rendered normally next to it. Overriding to
+               flex-basis:auto here fixes it the same way. */
+            .gbc-hero-row .gbc-hero { flex:1 1 auto; }
+
+            /* 2026-12-08 ask — the lock-unlock badge animation's own size
+               (.gbc-fly-badge, below) is tuned for desktop and reads as
+               oversized once .gbc-hero-row has ALREADY stacked into a
+               column here (the Zone Leaderboard card sits directly under
+               the hero card at this width) — at the earlier, narrower
+               575.98px breakpoint alone it stayed desktop-sized on any
+               screen between 576px and 768px, visually swallowing the
+               now-adjacent Zone Leaderboard card mid-animation. Capped at
+               this wider breakpoint instead, matching where the stacking
+               itself actually starts. */
+            .gbc-fly-badge { width:clamp(100px, 30vw, 170px); height:clamp(100px, 30vw, 170px); }
         }
     </style>
     <script>
@@ -892,6 +1122,23 @@ try {
                                                         return '<img src="' . htmlspecialchars($assetsBase . $theme['image']) . '" alt="' . htmlspecialchars($alt) . '" style="width:' . $size . 'px;height:' . $size . 'px;object-fit:contain;display:block;">';
                                                     }
                                                     return '<i class="material-icons-outlined">' . htmlspecialchars($theme['icon']) . '</i>';
+                                                }
+                                            }
+                                            // 2026-12-08 ask ("antha yellow na yellow la light ahh vechu" —
+                                            // keep the Diaper slide's inverted (solid zone-font-colour)
+                                            // background, just make it a lighter tint of that same colour,
+                                            // not the full-strength swatch) — blends the hex colour toward
+                                            // white by a fixed ratio.
+                                            if (!function_exists('gbcLightenHex')) {
+                                                function gbcLightenHex(string $hex, float $amt = 0.55): string {
+                                                    $hex = ltrim($hex, '#');
+                                                    if (strlen($hex) === 3) { $hex = $hex[0].$hex[0].$hex[1].$hex[1].$hex[2].$hex[2]; }
+                                                    if (strlen($hex) !== 6) { return '#' . $hex; }
+                                                    [$r, $g, $b] = [hexdec(substr($hex,0,2)), hexdec(substr($hex,2,2)), hexdec(substr($hex,4,2))];
+                                                    $r = (int)round($r + (255 - $r) * $amt);
+                                                    $g = (int)round($g + (255 - $g) * $amt);
+                                                    $b = (int)round($b + (255 - $b) * $amt);
+                                                    return sprintf('#%02x%02x%02x', $r, $g, $b);
                                                 }
                                             }
                                             $gbcAssetsBase = '../../assets/images/';
@@ -963,25 +1210,15 @@ try {
                                                         $gbcWindowEnd = $gbcCurrentRequired + 0.10 * ($gbcNextRequired - $gbcCurrentRequired);
                                                         $gbcAnimWindowActive = $gbcProgress['combined'] >= $gbcCurrentRequired && $gbcProgress['combined'] <= $gbcWindowEnd;
                                                     } else {
-                                                        // Royal Icon — no level above it to measure a "gap to next"
-                                                        // from, so the old code left this window open forever (the
-                                                        // lock-unlock celebration replayed on EVERY login once a TP
-                                                        // maxed out — user flagged this via screenshot, 2026-12-07:
-                                                        // "intha lock mattum ethukku chumma vantu irukku" / why does
-                                                        // this lock just keep showing up for no reason). Fixed by
-                                                        // extrapolating the same 10%-of-gap rule using the gap from
-                                                        // the PREVIOUS stage (Champion) into Royal Icon itself, so it
-                                                        // gets a real window and then goes quiet, same as every other
-                                                        // stage — not a special "never stops" case.
-                                                        $gbcPrevCatForAnim = $gbcCurIdxForAnim !== false && $gbcCurIdxForAnim > 0
-                                                            ? GBC_CATEGORY_ORDER[$gbcCurIdxForAnim - 1] : null;
-                                                        $gbcPrevRequired = $gbcPrevCatForAnim !== null ? ($gbcReqByKey[$gbcPrevCatForAnim] ?? null) : null;
-                                                        if ($gbcPrevRequired !== null) {
-                                                            $gbcWindowEnd = $gbcCurrentRequired + 0.10 * ($gbcCurrentRequired - $gbcPrevRequired);
-                                                            $gbcAnimWindowActive = $gbcProgress['combined'] >= $gbcCurrentRequired && $gbcProgress['combined'] <= $gbcWindowEnd;
-                                                        } else {
-                                                            $gbcAnimWindowActive = $gbcProgress['combined'] >= $gbcCurrentRequired;
-                                                        }
+                                                        // Royal Icon — deliberately exempt from the 10%-window
+                                                        // rule (2026-12-08 ask): every other stage goes quiet once
+                                                        // the TP is deep past it, since they'll reach the NEXT
+                                                        // stage soon anyway and get a fresh window there. Royal
+                                                        // Icon has no next stage to "move on" to, so once it's
+                                                        // achieved the celebration should just keep showing on
+                                                        // every refresh, with no stop — explicitly NOT the same
+                                                        // extrapolated-from-Champion window a prior pass added here.
+                                                        $gbcAnimWindowActive = $gbcProgress['combined'] >= $gbcCurrentRequired;
                                                     }
                                                 }
                                             }
@@ -1009,6 +1246,44 @@ try {
                                                 $gbcBarNextLabel = $gbcProgress['next_category'] ? GBC_CATEGORY_LABELS[$gbcProgress['next_category']] : null;
                                             }
                                             $gbcBarPct = ($gbcBarTarget && $gbcBarTarget > 0) ? min(100, round($gbcBarHave / $gbcBarTarget * 100, 1)) : 100;
+
+                                            // Hover-tooltip breakdowns for the 4 hero stats, 2026-12-08 ask:
+                                            // - "Your Target": month-wise split (Dec/Jan/Feb/Mar) that sums to the
+                                            //   total 4-month target shown on the card.
+                                            // - "Napkin Purchase": the Points that value itself earns.
+                                            // - "Diaper Purchase": the mandatory 50%-of-target floor doesn't earn
+                                            //   points on its own (it's just the qualifying minimum) — only the
+                                            //   portion ABOVE that floor earns points, shown split out here.
+                                            // - "Combined": Napkin's full value + Diaper's extra-above-floor value
+                                            //   (the mandatory Diaper floor itself excluded) — a TP-facing
+                                            //   explanation of which part of their purchase actually "counts" for
+                                            //   points, since the card's own headline Combined figure (used for
+                                            //   level-gating elsewhere) is the plain raw napkin+diaper total.
+                                            $gbcMonthList = [];
+                                            $gbcMonthCursor = strtotime(date('Y-m-01', strtotime(GBC_PROGRAM_FROM)));
+                                            $gbcMonthEnd = strtotime(date('Y-m-01', strtotime(GBC_PROGRAM_TO)));
+                                            while ($gbcMonthCursor <= $gbcMonthEnd) {
+                                                $gbcMonthList[] = ['label' => date('M Y', $gbcMonthCursor), 'amount' => $totalTarget];
+                                                $gbcMonthCursor = strtotime('+1 month', $gbcMonthCursor);
+                                            }
+                                            // 2026-12-09 ask: an invoice Company has marked "Reward Points:
+                                            // Disabled" (tp_invoices.rwpoints_enable=0) still counts toward
+                                            // the raw Napkin/Diaper Purchase value above (qualification is
+                                            // unaffected), but must earn ZERO GBC Points — shown as its own
+                                            // separate breakdown line, not silently subtracted with no trace.
+                                            // gbcPointsEligiblePurchase() (shared/GbcQualifier.php) is the same
+                                            // single function company/gbc-qualifier.php's real Cash Back payout
+                                            // uses, so this dashboard display and the actual payout can never
+                                            // silently drift apart again.
+                                            $gbcEligible = gbcPointsEligiblePurchase($db_conn, (int)$Login_user_IDvl, $gbcProgress['napkin_purchase'], $gbcProgress['diaper_purchase'], $gbcProgress['target'], GBC_PROGRAM_FROM, GBC_PROGRAM_TO);
+                                            $gbcNapkinDisabledValue = $gbcEligible['napkin_disabled'];
+                                            $gbcDiaperDisabledAboveFloor = $gbcEligible['diaper_disabled_above_floor'];
+                                            $gbcNapkinPoints = gbcCombinedPoints($gbcEligible['napkin_eligible']);
+                                            $gbcDiaperExtra = $gbcEligible['diaper_extra'];
+                                            $gbcDiaperExtraPoints = gbcCombinedPoints($gbcEligible['diaper_extra_eligible']);
+                                            $gbcCombinedAdjusted = $gbcProgress['napkin_purchase'] + $gbcDiaperExtra;
+                                            $gbcCombinedAdjustedEligible = $gbcEligible['points_counted'];
+                                            $gbcCombinedAdjustedPoints = gbcCombinedPoints($gbcCombinedAdjustedEligible);
                                         ?>
                                         <div class="gbc-hero-row">
                                         <div class="gbc-hero" style="background:linear-gradient(135deg, <?=$gbcTheme['from']?> 0%, <?=$gbcTheme['to']?> 100%);" id="gbcHeroCard">
@@ -1025,10 +1300,48 @@ try {
                                                 </div>
                                             </div>
                                             <div class="gbc-hero-breakdown">
-                                                <div class="gbc-hero-stat">Napkin Purchase<b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
-                                                <div class="gbc-hero-stat">Diaper Purchase<b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></div>
-                                                <div class="gbc-hero-stat">Combined<b>&#8377;<?=number_format($gbcProgress['combined'],0)?></b></div>
-                                                <div class="gbc-hero-stat">Your Target<b>&#8377;<?=number_format($gbcProgress['target'],0)?></b></div>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Napkin Purchase<b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcNapkinPoints,2)?> pts)</small></b>
+                                                    <div class="tp-stat-tooltip">
+                                                        <div class="tp-stat-tooltip-row">Napkin Purchase: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Points: <b><?=number_format($gbcNapkinPoints,2)?></b></div>
+                                                        <?php if ($gbcNapkinDisabledValue > 0): ?>
+                                                        <div class="tp-stat-tooltip-row" style="border-top:1px dashed rgba(255,255,255,.25);margin-top:4px;padding-top:4px;">Disabled Invoice Value: <b>&#8377;<?=number_format($gbcNapkinDisabledValue,0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Disabled Invoice Points: <b>0.00</b></div>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Diaper Purchase<b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcDiaperExtraPoints,2)?> pts)</small></b>
+                                                    <div class="tp-stat-tooltip">
+                                                        <div class="tp-stat-tooltip-row">Diaper Purchase: <b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Mandatory (no points): <b>&#8377;<?=number_format($gbcProgress['diaper_requirement'],0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Extra (points counted): <b>&#8377;<?=number_format($gbcDiaperExtra,0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Points: <b><?=number_format($gbcDiaperExtraPoints,2)?></b></div>
+                                                        <?php if ($gbcDiaperDisabledAboveFloor > 0): ?>
+                                                        <div class="tp-stat-tooltip-row" style="border-top:1px dashed rgba(255,255,255,.25);margin-top:4px;padding-top:4px;">Disabled Invoice Value: <b>&#8377;<?=number_format($gbcDiaperDisabledAboveFloor,0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Disabled Invoice Points: <b>0.00</b></div>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Combined<b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcCombinedAdjustedPoints,2)?> pts)</small></b>
+                                                    <div class="tp-stat-tooltip">
+                                                        <div class="tp-stat-tooltip-row">Napkin Value: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">+ Diaper Value (above mandatory 50%): <b>&#8377;<?=number_format($gbcDiaperExtra,0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">= Points-Counted Total: <b>&#8377;<?=number_format($gbcCombinedAdjustedEligible,0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Points: <b><?=number_format($gbcCombinedAdjustedPoints,2)?></b></div>
+                                                        <?php if (($gbcNapkinDisabledValue + $gbcDiaperDisabledAboveFloor) > 0): ?>
+                                                        <div class="tp-stat-tooltip-row" style="border-top:1px dashed rgba(255,255,255,.25);margin-top:4px;padding-top:4px;">Disabled Invoice Value: <b>&#8377;<?=number_format($gbcNapkinDisabledValue + $gbcDiaperDisabledAboveFloor,0)?></b></div>
+                                                        <div class="tp-stat-tooltip-row">Disabled Invoice Points: <b>0.00</b></div>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                </div>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Your Target<b>&#8377;<?=number_format($gbcProgress['target'],0)?></b>
+                                                    <div class="tp-stat-tooltip">
+                                                        <?php foreach ($gbcMonthList as $__gm): ?>
+                                                        <div class="tp-stat-tooltip-row"><?=htmlspecialchars($__gm['label'])?>: <b>&#8377;<?=number_format($__gm['amount'],0)?></b></div>
+                                                        <?php endforeach; ?>
+                                                        <div class="tp-stat-tooltip-row">Total (<?=$gbcProgress['months']?> months): <b>&#8377;<?=number_format($gbcProgress['target'],0)?></b></div>
+                                                    </div>
+                                                </div>
                                             </div>
                                             <?php if ($gbcBarNextLabel): ?>
                                             <div class="gbc-progress-label" style="margin-top:14px;position:relative;z-index:1;">
@@ -1073,25 +1386,65 @@ try {
                                                     // Per-level "how much more" — needed so a TP can click ANY
                                                     // locked stop (not just the immediate next one) and see what
                                                     // it'll take to get there, not only the nearest unlock.
+                                                    //
+                                                    // 2026-12-09 bug fix ("67366 nu kattuthu etha base panni
+                                                    // kattuthu" — Qualifier's own roadmap node showed Need
+                                                    // ₹67,366, which didn't match the correct "Napkin needed
+                                                    // ₹2,72,686 / Diaper needed ₹1,94,680" shown right above it)
+                                                    // — Qualifier is a DUAL gate (full Napkin + 50% Diaper, BOTH
+                                                    // mandatory, per gbcStageRequirements()'s own special-cased
+                                                    // combined_required = target*1.5), not a single blended
+                                                    // threshold like every level above it. The generic
+                                                    // "(levelPct+50)/100*target" formula below is only valid from
+                                                    // Rising Star onward; applied to Qualifier (levelPct=0) it
+                                                    // silently computed 50% of target instead of the real 150%,
+                                                    // understating what's actually needed. Qualifier's node now
+                                                    // reuses $gbcProgress['napkin_remaining']/['diaper_remaining']
+                                                    // directly — the exact same, already-correct figures the
+                                                    // "Collect to unlock" line above already shows.
                                                     $__lvlNeedText = '';
-                                                    if ($__state === 'locked' && $gbcProgress['target'] > 0) {
+                                                    if ($__state === 'locked' && $__lvl === 'qualifier') {
+                                                        $__lvlNeedText = 'Napkin: &#8377;' . number_format($gbcProgress['napkin_remaining'], 0) . ' more, Diaper: &#8377;' . number_format($gbcProgress['diaper_remaining'], 0) . ' more';
+                                                    } elseif ($__state === 'locked' && $gbcProgress['target'] > 0) {
+                                                        // 2026-12-09: switched to the SAME raw published % (no +50
+                                                        // offset) as the Achievement Level Recognition table below,
+                                                        // per explicit user correction ("ithu innum change agala" —
+                                                        // this still hadn't changed to match that table).
+                                                        // Same day, user caught a 2nd gap with a worked example
+                                                        // (Napkin 127,314 + Diaper 5,320, mandatory diaper floor not
+                                                        // yet met at all so its extra-above-floor is ₹0): "remaining"
+                                                        // must be measured against $gbcCombinedAdjusted (Napkin +
+                                                        // Diaper-above-its-own-mandatory-floor only), the exact same
+                                                        // points-counted figure already shown as "Combined" at the
+                                                        // top of this card — NOT the raw napkin+diaper total, which
+                                                        // double-counts the diaper floor that's purely a qualifying
+                                                        // gate, never a progression contributor.
                                                         $__lvlThresholdPct = GBC_LEVEL_PCT_THRESHOLDS[$__lvl] ?? null;
                                                         if ($__lvlThresholdPct !== null) {
-                                                            $__lvlCombinedNeeded = ($__lvlThresholdPct + 50) / 100 * $gbcProgress['target'];
-                                                            $__lvlRemaining = max(0.0, $__lvlCombinedNeeded - $gbcProgress['combined']);
+                                                            $__lvlCombinedNeeded = $__lvlThresholdPct / 100 * $gbcProgress['target'];
+                                                            $__lvlRemaining = max(0.0, $__lvlCombinedNeeded - $gbcCombinedAdjusted);
                                                             $__lvlNeedText = 'Need &#8377;' . number_format($__lvlRemaining, 0) . ' more';
                                                         }
                                                     }
                                                 ?>
                                                 <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?>>
                                                     <div class="gbc-roadmap-circle">
-                                                        <?php if ($__state === 'current'): ?>
+                                                        <?php if ($__state === 'current' || $__state === 'achieved'): ?>
                                                         <?=gbcBadgeHtml($__lvlTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__lvl], 26)?>
                                                         <?php else: ?>
                                                         <i class="material-icons-outlined gbc-icon-locked"><?=$__icon?></i>
                                                         <?php endif; ?>
                                                         <?php if ($__state === 'locked'): ?>
                                                         <i class="material-icons-outlined gbc-icon-unlocked">lock_open</i>
+                                                        <?php endif; ?>
+                                                        <?php if ($__state === 'achieved'): ?>
+                                                        <!-- 2026-12-08 ask ("mudichathu ellam tick kattudhu, athukku
+                                                             background la antha icon irukkanum athukku mela tick
+                                                             varattum" — a finished level showed only a plain
+                                                             checkmark, replacing its own level icon entirely;
+                                                             wanted the real level badge kept, with the tick as a
+                                                             small overlay on top of it instead). -->
+                                                        <span class="gbc-roadmap-check-badge"><i class="material-icons-outlined">check</i></span>
                                                         <?php endif; ?>
                                                     </div>
                                                     <div class="gbc-roadmap-label"><?=htmlspecialchars(GBC_CATEGORY_LABELS[$__lvl])?></div>
@@ -1124,6 +1477,101 @@ try {
                                                     <?php endforeach; ?>
                                                 </div>
                                             </div>
+                                            <?php
+                                                // "Achievement Level Recognition" — 2026-12-08, user's final call:
+                                                // back inside the hero card as a TABLE ("intha mathiri venam
+                                                // enakku second image matthiriyee vechu kuduthudu" — pointed at
+                                                // the exact table-inside-the-red-card screenshot and said give me
+                                                // that, not the separate white tile-grid card). Back to the
+                                                // table/column layout, same dark-on-colour styling as the rest of
+                                                // the hero card, current level's row underlined + "You are here".
+                                                // 2026-12-09: briefly switched this table to the (+50)-offset
+                                                // formula (matching the roadmap's real unlock math) after the user
+                                                // flagged a mismatch — user then looked at the rendered table and
+                                                // explicitly reverted that call ("125% than correct, 175% thappu"
+                                                // — the original raw-published-% figures were the correct ones for
+                                                // THIS table). Reverted back to raw published % (125/150/180/
+                                                // 210/250/300), no +50 offset, matching the printed poster exactly
+                                                // — same as the 2026-12-08 state. The live roadmap's own "Need ₹X
+                                                // more" wording still uses the separate (+50-offset) unlock math
+                                                // (gbcResolveCategory()/gbcStageRequirements(), untouched) — that
+                                                // mismatch between the two displays is a separate open question,
+                                                // not resolved by this revert.
+                                                $gbcCashbackLevels = ['rising_star', 'leader', 'legend', 'elite', 'champion', 'royal_icon'];
+                                                $gbcCashbackReqs = [];
+                                                $gbcCashbackPcts = [];
+                                                foreach ($gbcCashbackLevels as $__clKey) {
+                                                    $gbcCashbackPcts[$__clKey] = GBC_LEVEL_PCT_THRESHOLDS[$__clKey];
+                                                    $gbcCashbackReqs[$__clKey] = $gbcCashbackPcts[$__clKey] / 100 * $gbcProgress['target'];
+                                                }
+                                            ?>
+                                            <div class="gbc-cashback-inline">
+                                                <div class="gbc-cashback-inline-title">GBC Chapter 5 &mdash; Achievement Level Recognition <small>(based on your own Target)</small></div>
+                                                <div class="gbc-cashback-table-wrap">
+                                                <table class="gbc-cashback-table">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Level</th>
+                                                            <th>Target Achievement</th>
+                                                            <th>Combined Purchase Value</th>
+                                                            <th>Points (PP)</th>
+                                                            <th>Cash Back (Per Point)</th>
+                                                            <th>Total Cash Back</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php foreach ($gbcCashbackLevels as $__cl):
+                                                            $__clTheme = GBC_CATEGORY_THEME[$__cl];
+                                                            $__clPct = $gbcCashbackPcts[$__cl] ?? 0;
+                                                            $__clReq = $gbcCashbackReqs[$__cl] ?? 0.0;
+                                                            $__clPoints = gbcCombinedPoints($__clReq);
+                                                            $__clRate = GBC_CASH_BACK_PER_POINT[$__cl] ?? 0;
+                                                            $__clCashBack = gbcTotalCashBack($__clReq, $__cl);
+                                                            $__clCurrent = $__cl === $gbcCat;
+                                                        ?>
+                                                        <tr class="<?=$__clCurrent ? 'current' : ''?>">
+                                                            <td>
+                                                                <div class="gbc-cb-level">
+                                                                    <?=gbcBadgeHtml($__clTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__cl], 20)?>
+                                                                    <span><?=htmlspecialchars(GBC_CATEGORY_LABELS[$__cl])?><?=$__clCurrent ? ' &mdash; You are here' : ''?></span>
+                                                                </div>
+                                                            </td>
+                                                            <td><?=$__clPct?>%</td>
+                                                            <td>&#8377;<?=number_format($__clReq,0)?></td>
+                                                            <td><?=number_format($__clPoints,2)?></td>
+                                                            <td>&#8377;<?=number_format($__clRate,2)?></td>
+                                                            <td>&#8377;<?=number_format($__clCashBack,0)?></td>
+                                                        </tr>
+                                                        <?php endforeach; ?>
+                                                    </tbody>
+                                                </table>
+                                                </div>
+                                                <div class="gbc-cashback-mobile-list">
+                                                    <?php foreach ($gbcCashbackLevels as $__cl):
+                                                        $__clTheme = GBC_CATEGORY_THEME[$__cl];
+                                                        $__clPct = $gbcCashbackPcts[$__cl] ?? 0;
+                                                        $__clReq = $gbcCashbackReqs[$__cl] ?? 0.0;
+                                                        $__clPoints = gbcCombinedPoints($__clReq);
+                                                        $__clRate = GBC_CASH_BACK_PER_POINT[$__cl] ?? 0;
+                                                        $__clCashBack = gbcTotalCashBack($__clReq, $__cl);
+                                                        $__clCurrent = $__cl === $gbcCat;
+                                                    ?>
+                                                    <div class="gbc-cashback-mobile-row<?=$__clCurrent ? ' current' : ''?>">
+                                                        <div class="gbc-cb-level">
+                                                            <?=gbcBadgeHtml($__clTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__cl], 18)?>
+                                                            <span><?=htmlspecialchars(GBC_CATEGORY_LABELS[$__cl])?><?=$__clCurrent ? ' &mdash; You are here' : ''?></span>
+                                                        </div>
+                                                        <div class="gbc-cashback-mobile-amts">
+                                                            <span>Target: <b><?=$__clPct?>%</b></span>
+                                                            <span>Value: <b>&#8377;<?=number_format($__clReq,0)?></b></span>
+                                                            <span>Points: <b><?=number_format($__clPoints,2)?></b></span>
+                                                            <span>Cash Back/pt: <b>&#8377;<?=number_format($__clRate,2)?></b></span>
+                                                            <span>Total Cash Back: <b>&#8377;<?=number_format($__clCashBack,0)?></b></span>
+                                                        </div>
+                                                    </div>
+                                                    <?php endforeach; ?>
+                                                </div>
+                                            </div>
                                             <div class="gbc-unlock-overlay" id="gbcUnlockOverlay">
                                                 <i class="material-icons gbc-unlock-overlay-icon" id="gbcUnlockOverlayIcon">lock</i>
                                                 <div class="gbc-unlock-overlay-label" id="gbcUnlockOverlayLabel"></div>
@@ -1134,36 +1582,62 @@ try {
                                             $__gbcZoneFont = $gbcZoneFontColors[$gbcZoneInfo['zone_name']] ?? $gbcZoneFontColorDefault;
                                         ?>
                                         <!-- GBC Chapter 5 Zone Leaderboard — "zone wise la yaaru top" — its own
-                                             separate card sitting next to the level card, 2026-12-07 ask ("rendu
-                                             card ahh vechuru" — two separate cards, not one split card) with a
-                                             background matching whichever zone this TP belongs to ("entha zone
-                                             varutho antha zone colour vechu kudu background la"), matched
-                                             against the real Femi9 zone-logo colours via $gbcZoneThemes above,
-                                             and the zone name/points coloured to match that same logo's own
-                                             font colour via $gbcZoneFontColors. -->
+                                             column sitting next to the level card. 2026-12-08 correction: the
+                                             "Overall Top Zone" card (which zone overall is #1) was explicitly
+                                             removed ("intha overall top zone venam") and replaced with a
+                                             "Top 5 in your own zone" card — the actual people, by name and
+                                             combined Femi9+Lumi9 points, in the TP's own zone
+                                             ("avanga zone la top 5 yaru avanga points ennathu athu venum"). -->
+                                        <div class="gbc-zone-col">
+                                        <?php
+                                            // 2026-12-08 ask ("intha card mela vechuru mela iruka card ahh kila
+                                            // kondu vanthidu" — put Zone Leaderboard on top, move Top 5 below it).
+                                        ?>
                                         <div class="gbc-hero-zone-card" style="background:linear-gradient(135deg, <?=$__gbcZoneTheme[0]?> 0%, <?=$__gbcZoneTheme[1]?> 100%);">
-                                            <div class="gbc-hero-zone-title" style="color:<?=$__gbcZoneFont?>;">Zone Leaderboard <small>(<?=htmlspecialchars($gbcZoneInfo['zone_name'])?>)</small></div>
+                                            <div class="gbc-hero-zone-title" style="color:<?=$__gbcZoneFont?>;">Your Retail Shop Points <small>(<?=htmlspecialchars($gbcZoneInfo['zone_name'])?>)</small></div>
                                             <?php
-                                                // 2026-12-07 follow-up ("points mattum kattuna pothum, napkin
-                                                // ku diaper ku yaarunu la katta venam, athula enna colour
-                                                // iruko athuvey use pannu" — just show the points, don't show
-                                                // WHO the champion is; use whatever colour Femi9/Lumi9 already
-                                                // have elsewhere) — simplified to just the top points per
-                                                // category, no champion name/rank, styled with the same
-                                                // Femi9=pink / Lumi9=green accent already used on
-                                                // company/gbc-zone-champions.php's own champion cards
-                                                // (.gzc-champion.femi9 / .gzc-champion.lumi9).
+                                                // 2026-12-09 ask ("Zone Leaderboard ithukku pathila YOUR RETAIL
+                                                // SHOP POINTS nu varanum" — renamed). The "remove the box fill"
+                                                // follow-up that briefly replaced this was actually meant for the
+                                                // Top 5 carousel card below, not this one — user confirmed via a
+                                                // screenshot of THIS exact card ("ithula iruka mathiri than venum")
+                                                // that the solid yellow-bg/red-font box for the Diaper row here is
+                                                // the wanted, final look — reverted back to it.
+                                                // 2026-12-09 ask ("4th member nu mattum kattu first reach panna
+                                                // innum evvalavu points venumo atha hover panna kattanum" — stop
+                                                // showing "(#4 of 20)", show just the ordinal rank, and add a
+                                                // hover telling them exactly how many more points they need to
+                                                // reach #1 in their own zone).
+                                                function gbcOrdinal(int $n): string {
+                                                    if ($n % 100 >= 11 && $n % 100 <= 13) return $n . 'th';
+                                                    switch ($n % 10) {
+                                                        case 1: return $n . 'st';
+                                                        case 2: return $n . 'nd';
+                                                        case 3: return $n . 'rd';
+                                                        default: return $n . 'th';
+                                                    }
+                                                }
                                                 $__zlRows = [
-                                                    ['label' => 'Femi9 (Napkin)', 'champion' => $gbcZoneInfo['femi9_champion'], 'accent' => '#f3c6dd'],
-                                                    ['label' => 'Lumi9 (Diaper)',  'champion' => $gbcZoneInfo['lumi9_champion'], 'accent' => '#bfe9cf'],
+                                                    ['label' => 'Femi9 (Napkin)', 'pts' => $gbcZoneInfo['my_femi9_pts'], 'rank' => $gbcZoneInfo['my_femi9_rank'], 'leader_pts' => $gbcZoneInfo['femi9_leader_pts'], 'bg' => null, 'font' => $__gbcZoneFont],
+                                                    ['label' => 'Lumi9 (Diaper)',  'pts' => $gbcZoneInfo['my_lumi9_pts'], 'rank' => $gbcZoneInfo['my_lumi9_rank'], 'leader_pts' => $gbcZoneInfo['lumi9_leader_pts'], 'bg' => $__gbcZoneFont, 'font' => $__gbcZoneTheme[0]],
                                                 ];
                                             ?>
-                                            <?php foreach ($__zlRows as $__zl): ?>
-                                            <div class="gbc-hero-zone-row" style="border-left:4px solid <?=$__zl['accent']?>;">
-                                                <div class="gbc-hero-zone-label"><?=htmlspecialchars($__zl['label'])?></div>
-                                                <div class="gbc-hero-zone-detail">
-                                                    <?php if ($__zl['champion'] !== null): ?>
-                                                        <b style="font-size:18px;color:<?=$__gbcZoneFont?>;"><?=number_format($__zl['champion']['pts'],2)?></b> pts
+                                            <?php foreach ($__zlRows as $__zl):
+                                                $__zlStyle = 'border-left:4px solid ' . $__zl['font'] . ';';
+                                                if ($__zl['bg']) { $__zlStyle .= ' background:' . $__zl['bg'] . ';'; }
+                                                $__zlGap = max(0.0, $__zl['leader_pts'] - $__zl['pts']);
+                                            ?>
+                                            <div class="gbc-hero-zone-row" style="<?=$__zlStyle?>">
+                                                <div class="gbc-hero-zone-label" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>"><?=htmlspecialchars($__zl['label'])?></div>
+                                                <div class="gbc-hero-zone-detail" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
+                                                    <?php if ($__zl['rank'] !== null): ?>
+                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['pts'],2)?></b> pts
+                                                        <span style="font-size:13px;font-weight:700;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
+                                                            <?=$__zl['rank'] === 1 ? '&#127942; 1st' : gbcOrdinal((int)$__zl['rank'])?>
+                                                        </span>
+                                                        <?php if ($__zl['rank'] !== 1): ?>
+                                                            <div style="font-size:11px;opacity:0.8;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">Need <b><?=number_format($__zlGap, 2)?></b> more pts for 1st</div>
+                                                        <?php endif; ?>
                                                     <?php else: ?>
                                                         No qualifying sales in this zone yet.
                                                     <?php endif; ?>
@@ -1171,8 +1645,77 @@ try {
                                             </div>
                                             <?php endforeach; ?>
                                         </div>
+                                        <?php
+                                            // 2026-12-08 follow-up ("intha TOP 5 napkin odathu kattuthu, aduthu
+                                            // diaper odathu TOP 5 carousel la kattanum" — two slides, Napkin
+                                            // first then Diaper) — then further corrected the same day
+                                            // ("napkin ku red with yellow avanga zone colour vechu iruka, diaper
+                                            // ku yellow background red la font colour vechuru, 1s ku once
+                                            // automatic-ah change aganum" — Napkin keeps the TP's own zone
+                                            // theme (red bg / gold-ish font), Diaper slide INVERTS it (solid
+                                            // zone-font colour as background, zone's own dark shade as text),
+                                            // and the two auto-rotate every 1 second, not just on manual tap).
+                                            // 2026-12-09 final correction ("kila iruka top 5 lumi diaper la
+                                            // kattunalum background la same antha zone colour vechuttu antha
+                                            // member oda card oda colour than matha sollura" — the SLIDE's own
+                                            // background must stay the zone's normal theme (same red gradient as
+                                            // the Napkin slide) for Diaper too; only each individual TP's own row
+                                            // box gets its own distinct colour (gold), not the whole slide.
+                                            $__top5Slides = [
+                                                [
+                                                    'key'         => 'femi9',
+                                                    'label'       => 'Top 5 Retails Napkin',
+                                                    'rows'        => $gbcZoneInfo['top5_femi9'],
+                                                    'bgFrom'      => $__gbcZoneTheme[0],
+                                                    'bgTo'        => $__gbcZoneTheme[1],
+                                                    'fontCol'     => $__gbcZoneFont,
+                                                    'rowBg'       => null,
+                                                    'rowFontCol'  => $__gbcZoneFont,
+                                                ],
+                                                [
+                                                    'key'         => 'lumi9',
+                                                    'label'       => 'Top 5 Retails Diaper',
+                                                    'rows'        => $gbcZoneInfo['top5_lumi9'],
+                                                    'bgFrom'      => $__gbcZoneTheme[0],
+                                                    'bgTo'        => $__gbcZoneTheme[1],
+                                                    'fontCol'     => $__gbcZoneFont,
+                                                    'rowBg'       => $__gbcZoneFont,
+                                                    'rowFontCol'  => $__gbcZoneTheme[0],
+                                                ],
+                                            ];
+                                        ?>
+                                        <?php if (!empty($__top5Slides[0]['rows']) || !empty($__top5Slides[1]['rows'])): ?>
+                                        <div class="gbc-hero-zone-card gbc-top5-carousel" data-autorotate="2000"
+                                             style="background:linear-gradient(135deg, <?=$__top5Slides[0]['bgFrom']?> 0%, <?=$__top5Slides[0]['bgTo']?> 100%);">
+                                            <div class="gbc-top5-carousel-head">
+                                                <button type="button" class="gbc-top5-nav-btn" data-top5-prev aria-label="Previous">&#10094;</button>
+                                                <div class="gbc-hero-zone-title" style="color:<?=$__gbcZoneFont?>;margin:0;" data-top5-title></div>
+                                                <button type="button" class="gbc-top5-nav-btn" data-top5-next aria-label="Next">&#10095;</button>
+                                            </div>
+                                            <?php foreach ($__top5Slides as $__si => $__slide): ?>
+                                            <div class="gbc-top5-slide<?=$__si === 0 ? ' active' : ''?>" data-top5-slide
+                                                 data-title="<?=htmlspecialchars($__slide['label'] . ' (' . $gbcZoneInfo['zone_name'] . ')')?>"
+                                                 data-bg-from="<?=htmlspecialchars($__slide['bgFrom'])?>" data-bg-to="<?=htmlspecialchars($__slide['bgTo'])?>"
+                                                 data-font-col="<?=htmlspecialchars($__slide['fontCol'])?>">
+                                                <?php if (empty($__slide['rows'])): ?>
+                                                <div class="gbc-hero-zone-row"><div class="gbc-hero-zone-detail" style="color:<?=$__slide['fontCol']?>;">No qualifying sales in this zone yet.</div></div>
+                                                <?php else: ?>
+                                                <?php foreach ($__slide['rows'] as $__ti => $__t): $__rowTxt = $__slide['rowFontCol'] ?? $__slide['fontCol']; ?>
+                                                <div class="gbc-hero-zone-row" style="border:2px solid #000000;<?=$__slide['rowBg'] ? ' background:'.$__slide['rowBg'].';' : ''?>">
+                                                    <div class="gbc-hero-zone-label" style="color:<?=$__rowTxt?>;">#<?=$__ti + 1?> <?=htmlspecialchars($__t['name'])?> <small>(<?=htmlspecialchars($__t['code'])?>)</small><?=$__t['is_me'] ? ' <b>(You)</b>' : ''?></div>
+                                                    <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pts'],2)?></b> <span style="color:<?=$__rowTxt?>;">pts</span></div>
+                                                </div>
+                                                <?php endforeach; ?>
+                                                <?php endif; ?>
+                                            </div>
+                                            <?php endforeach; ?>
+                                        </div>
                                         <?php endif; ?>
                                         </div>
+                                        <?php endif; ?>
+                                        </div>
+
+
                                         <script>
                                         // Shared lock -> unlock -> zoom-out sequence, used by BOTH the automatic
                                         // page-load entrance (below) and a manual tap on a locked future stop.
@@ -1244,6 +1787,35 @@ try {
                                             var srcImg = targetNode ? targetNode.querySelector('img') : null;
                                             if (!srcImg || !targetNode) { if (onDone) onDone(); return; }
 
+                                            // 2026-12-08 ask ("ithu enna na enga engaiyoo roll agi poguthu" —
+                                            // the badge looked like it flew off to some random spot) — the
+                                            // roadmap scrolls horizontally on a narrow phone (.gbc-roadmap's
+                                            // own overflow-x:auto), so a current level near the END of the
+                                            // path (Champion/Royal Icon) can sit scrolled OUT of view when
+                                            // this fires. getBoundingClientRect() below would then measure
+                                            // its off-screen position, making the fly-to/fly-back destination
+                                            // land somewhere the user never sees. Scrolling it into view
+                                            // first (instant, not smooth, so the rect read right after is
+                                            // already final) fixes the destination for every level, not just
+                                            // this one case.
+                                            //
+                                            // 2026-12-08 real bug found ("content pathiya kanam maranjuruchu,
+                                            // Royal icon oda image ahh pathi kanam" — half the hero card's
+                                            // content, including the crown badge up top, got clipped on the
+                                            // left) — native scrollIntoView() walks up EVERY ancestor that is
+                                            // programmatically scrollable, and overflow:hidden (not just auto)
+                                            // still counts as scrollable even though it shows no scrollbar.
+                                            // .gbc-hero itself is overflow:hidden, so the browser was setting
+                                            // scrollLeft on the WHOLE hero card (not just the roadmap strip)
+                                            // to center this node, clipping everything above/beside it.
+                                            // Scrolling only the roadmap's own strip directly (not letting the
+                                            // browser touch any outer ancestor) fixes this.
+                                            var scrollStrip = targetNode.closest('.gbc-roadmap');
+                                            if (scrollStrip) {
+                                                var targetCenter = targetNode.offsetLeft + (targetNode.offsetWidth / 2);
+                                                scrollStrip.scrollLeft = targetCenter - (scrollStrip.clientWidth / 2);
+                                            }
+
                                             var floater = document.createElement('img');
                                             floater.src = srcImg.src;
                                             floater.alt = '';
@@ -1308,8 +1880,12 @@ try {
                                                 // up to centre with NO rotation yet; leg 2 (SPIN_MS) then
                                                 // plays the full 360° rotateY spin while stationary at
                                                 // centre, already at full size.
-                                                var TRAVEL_MS = 700;
-                                                var SPIN_MS = 1000;
+                                                // 2026-12-08 ask ("ipadiyee romba neram nikkuthu" — the crown
+                                                // was sitting centre-screen too long before handing off to the
+                                                // shared sparkle/fly-back) — trimmed from 700/1000 to tighten
+                                                // the travel+spin leg without losing the visible 3D spin.
+                                                var TRAVEL_MS = 450;
+                                                var SPIN_MS = 600;
                                                 var circle0 = targetNode.querySelector('.gbc-roadmap-circle');
                                                 var rect0 = (circle0 || targetNode).getBoundingClientRect();
                                                 floater.style.transition = 'none';
@@ -1457,7 +2033,11 @@ try {
                                                     // against that stage's own combined requirement.
                                                     $__srNapkinBal   = $__sr['key'] === 'qualifier' ? $gbcProgress['napkin_remaining'] : null;
                                                     $__srDiaperBal   = $__sr['key'] === 'qualifier' ? $gbcProgress['diaper_remaining'] : null;
-                                                    $__srCombinedBal = $__sr['key'] !== 'qualifier' ? max(0.0, $__sr['combined_required'] - $gbcProgress['combined']) : null;
+                                                    // 2026-12-09: "Achieved"/"Balance" above Qualifier now measured
+                                                    // against $gbcCombinedAdjusted (Napkin + Diaper-above-its-own-
+                                                    // mandatory-floor), not the raw napkin+diaper total — same fix
+                                                    // and same reasoning as the roadmap's own "Need ₹X more" text.
+                                                    $__srCombinedBal = $__sr['key'] !== 'qualifier' ? max(0.0, $__sr['combined_required'] - $gbcCombinedAdjusted) : null;
                                                 ?>
                                                 <div class="gbc-reqs-row<?=$__srCurrent ? ' current' : ''?>" style="<?=$__srStyle?>">
                                                     <div class="gbc-reqs-name">
@@ -1469,12 +2049,12 @@ try {
                                                             <span>Napkin Target: <b>&#8377;<?=number_format($__sr['napkin_required'],0)?></b></span>
                                                             <span>Napkin Achieved: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></span>
                                                             <span>Napkin Balance: <b><?=$__srNapkinBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srNapkinBal,0)?></b></span>
-                                                            <span>Diaper Target: <b>&#8377;<?=number_format($__sr['diaper_required'],0)?></b></span>
+                                                            <span>Diaper 50%: <b>&#8377;<?=number_format($__sr['diaper_required'],0)?></b></span>
                                                             <span>Diaper Achieved: <b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></span>
                                                             <span>Diaper Balance: <b><?=$__srDiaperBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srDiaperBal,0)?></b></span>
                                                         <?php else: ?>
                                                             <span>Target (Napkin or Diaper): <b>&#8377;<?=number_format($__sr['combined_required'],0)?></b></span>
-                                                            <span>Achieved: <b>&#8377;<?=number_format($gbcProgress['combined'],0)?></b></span>
+                                                            <span>Achieved: <b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?></b></span>
                                                             <span>Balance: <b><?=$__srCombinedBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srCombinedBal,0)?></b></span>
                                                         <?php endif; ?>
                                                     </div>
@@ -1846,6 +2426,70 @@ try {
         });
     </script>
     <?php endif; ?>
+
+    <script>
+        /* Tap-to-toggle fallback for .tp-stat-hoverable tooltips on mobile —
+           the plain :focus/:focus-within CSS trick is unreliable on iOS
+           Safari for non-form elements, so toggle an explicit class on tap
+           instead (2026-12-08, "touch panna therium ahh mobile view ku"). */
+        document.addEventListener('DOMContentLoaded', function () {
+            var hoverables = document.querySelectorAll('.tp-stat-hoverable');
+            hoverables.forEach(function (el) {
+                el.addEventListener('click', function (e) {
+                    var wasOpen = el.classList.contains('tp-stat-tooltip-open');
+                    hoverables.forEach(function (other) { other.classList.remove('tp-stat-tooltip-open'); });
+                    if (!wasOpen) {
+                        el.classList.add('tp-stat-tooltip-open');
+                        e.stopPropagation();
+                    }
+                });
+            });
+            document.addEventListener('click', function (e) {
+                if (!e.target.closest('.tp-stat-hoverable')) {
+                    hoverables.forEach(function (el) { el.classList.remove('tp-stat-tooltip-open'); });
+                }
+            });
+
+            /* Top 5 Napkin/Diaper carousel (2026-12-08) — auto-rotates every
+               1 second (data-autorotate, ms) between the Napkin (zone theme)
+               and Diaper (inverted colour) slides, each slide swapping the
+               whole card's background/font colour to match; manual
+               prev/next also jumps straight there and restarts the timer. */
+            document.querySelectorAll('.gbc-top5-carousel').forEach(function (carousel) {
+                var slides = Array.prototype.slice.call(carousel.querySelectorAll('[data-top5-slide]'));
+                var titleEl = carousel.querySelector('[data-top5-title]');
+                var idx = slides.findIndex(function (s) { return s.classList.contains('active'); });
+                if (idx < 0) { idx = 0; }
+                function render() {
+                    slides.forEach(function (s, i) { s.classList.toggle('active', i === idx); });
+                    var cur = slides[idx];
+                    if (!cur) { return; }
+                    if (titleEl) { titleEl.innerHTML = cur.getAttribute('data-title') || ''; }
+                    var bgFrom = cur.getAttribute('data-bg-from');
+                    var bgTo = cur.getAttribute('data-bg-to');
+                    var fontCol = cur.getAttribute('data-font-col');
+                    if (bgFrom && bgTo) {
+                        carousel.style.background = 'linear-gradient(135deg, ' + bgFrom + ' 0%, ' + bgTo + ' 100%)';
+                    }
+                    if (titleEl && fontCol) { titleEl.style.color = fontCol; }
+                }
+                var timer = null;
+                function startAuto() {
+                    var ms = parseInt(carousel.getAttribute('data-autorotate'), 10) || 0;
+                    if (ms > 0 && slides.length > 1) {
+                        if (timer) { clearInterval(timer); }
+                        timer = setInterval(function () { idx = (idx + 1) % slides.length; render(); }, ms);
+                    }
+                }
+                var prevBtn = carousel.querySelector('[data-top5-prev]');
+                var nextBtn = carousel.querySelector('[data-top5-next]');
+                if (prevBtn) { prevBtn.addEventListener('click', function () { idx = (idx - 1 + slides.length) % slides.length; render(); startAuto(); }); }
+                if (nextBtn) { nextBtn.addEventListener('click', function () { idx = (idx + 1) % slides.length; render(); startAuto(); }); }
+                render();
+                startAuto();
+            });
+        });
+    </script>
 
     <script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
     <script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>

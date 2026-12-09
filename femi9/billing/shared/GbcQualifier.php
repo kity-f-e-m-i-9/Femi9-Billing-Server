@@ -102,6 +102,63 @@ function gbcCombinedPoints(float $combinedPurchase): float {
     return $combinedPurchase / 100;
 }
 
+// The ACTUAL purchase value that earns Purchase Points, for a TP's real
+// achieved Napkin+Diaper purchase (2026-12-08 correction — "diaper 50%
+// mandatory-ah kattina andha value purchase points-ku koodathu, athu
+// eligibility-ku mattum" / the Diaper amount used to satisfy the mandatory
+// 50%-of-target gate earns NO points at all — only Napkin's full value, plus
+// whatever Diaper was purchased ABOVE that mandatory floor, actually counts).
+// Worked example confirmed with the user: Napkin ₹2,00,000 + Diaper exactly
+// at its ₹1,00,000 mandatory floor (no extra) -> exactly 2,000 points, not
+// 3,000 — the floor itself is purely a qualifying gate, never a points
+// source. This is distinct from gbcStageRequirements()'s own
+// combined_required figures (a HYPOTHETICAL "how much more to reach stage X"
+// target, not an actual achieved purchase) — those stay on the raw combined
+// formula unchanged; only a TP's real, already-achieved points use this.
+function gbcPointsCountedPurchase(float $napkinPurchase, float $diaperPurchase, float $target): float {
+    $diaperFloor = $target * 0.5;
+    $diaperCounted = max(0.0, $diaperPurchase - $diaperFloor);
+    return $napkinPurchase + $diaperCounted;
+}
+
+// Same points-counted formula as gbcPointsCountedPurchase() above, shared by
+// the TP dashboard's own breakdown tooltip AND company/gbc-qualifier.php's
+// real Cash Back payout calculation (both must agree, never two copies that
+// could drift).
+// 2026-12-09 correction: $napkinPurchase/$diaperPurchase (normally straight
+// from gbcComputeTpProgress()) are now ALREADY net of any rwpoints_enable=0
+// disabled invoice (gbcTpPurchaseByType() excludes it directly at the
+// source, for eligibility too, not just Points) — so this function no longer
+// subtracts disabled amounts itself (doing so again here would double-count
+// them). The 'napkin_disabled'/'diaper_disabled_above_floor' fields below are
+// now purely informational — the raw disabled-invoice value already folded
+// out of the net figures above, shown back to the TP as "this much of your
+// invoiced purchase doesn't count at all" rather than "subtract this."
+// @return array{napkin_eligible:float,diaper_extra:float,diaper_extra_eligible:float,
+//               points_counted:float,napkin_disabled:float,diaper_disabled_above_floor:float}
+function gbcPointsEligiblePurchase(mysqli $db_conn, int $tpId, float $napkinPurchase, float $diaperPurchase, float $target, string $from, string $to): array {
+    $diaperFloor = $target * 0.5;
+    $diaperExtra = max(0.0, $diaperPurchase - $diaperFloor);
+
+    // Display-only — how much of the raw tp_invoices total was marked
+    // Disabled (same convention as the floor: a disabled Diaper invoice is
+    // treated as sitting inside the mandatory 50% floor first, which never
+    // earned points anyway, before any excess is attributed to the
+    // points-earning "extra" portion).
+    $napkinDisabled = gbcTpDisabledPurchaseByType($db_conn, $tpId, 'napkin', $from, $to);
+    $diaperDisabled = gbcTpDisabledPurchaseByType($db_conn, $tpId, 'diaper', $from, $to);
+    $diaperDisabledAboveFloor = max(0.0, $diaperDisabled - $diaperFloor);
+
+    return [
+        'napkin_eligible'             => $napkinPurchase,
+        'diaper_extra'                => $diaperExtra,
+        'diaper_extra_eligible'       => $diaperExtra,
+        'points_counted'              => $napkinPurchase + $diaperExtra,
+        'napkin_disabled'             => $napkinDisabled,
+        'diaper_disabled_above_floor' => $diaperDisabledAboveFloor,
+    ];
+}
+
 // Total Cash Back (₹) = Combined Points x the category's own Cash Back per
 // Point rate.
 function gbcTotalCashBack(float $combinedPurchase, string $category): float {
@@ -129,10 +186,17 @@ function gbcStageRequirements(float $target): array {
             ];
             continue;
         }
+        // 2026-12-09: raw published % x target, no +50 baseline offset —
+        // matches the printed poster, per the user's own explicit, repeated
+        // correction (both the TP dashboard's "Achievement Level
+        // Recognition" table and its roadmap "Need ₹X more" text were
+        // switched the same way, same day). Kept consistent across every
+        // caller of this shared function (this TP dashboard's own "Stage
+        // Requirements" card, company/gbc-qualifier.php's hover tooltip).
         $out[] = [
             'key' => $key,
             'label' => GBC_CATEGORY_LABELS[$key],
-            'combined_required' => ($levelPct + 50) / 100 * $target,
+            'combined_required' => $levelPct / 100 * $target,
             'napkin_required' => null,
             'diaper_required' => null,
         ];
@@ -198,10 +262,45 @@ function gbcTpPurchaseByType(mysqli $db_conn, int $tpId, string $productType, st
     // or from Company side — the Credit Note / tp-cnote-* flow, both write to
     // the same user_return_stock(+items) table with from_usertype=
     // 'territory_partner') must reduce the TP's GBC eligible amount by
-    // exactly the returned value, same category only. Floored at 0 so a
-    // same-span return can never push a category's net purchase negative.
+    // exactly the returned value, same category only.
     $returned = gbcTpReturnByType($db_conn, $tpId, $productType, $spanStart, $spanEnd);
-    return max(0.0, $gross - $returned);
+
+    // 2026-12-09 correction — a TP invoice Company has explicitly marked
+    // "Reward Points: Disabled" (rwpoints_enable=0) must not count AT ALL —
+    // not just for Points/Cash Back, but for GBC qualification/level/target
+    // eligibility too ("points ku mattum illa target eligiblity kuda edutha
+    // kudathu" — this must be excluded not only from points, but from target
+    // eligibility as well). This is now the single net figure every GBC
+    // consumer (TP dashboard headline, level/category resolution,
+    // gbcComputeTpProgress()'s target-remaining math, company/
+    // gbc-qualifier.php's report + Cash Back payout) reads — never a
+    // gross-with-a-note display, so nothing can silently drift.
+    $disabled = gbcTpDisabledPurchaseByType($db_conn, $tpId, $productType, $spanStart, $spanEnd);
+
+    // Floored at 0 so returns/disabled invoices in the same span can never
+    // push a category's net purchase negative.
+    return max(0.0, $gross - $returned - $disabled);
+}
+
+// Of a TP's own purchase (tp_invoices) over the span, how much sits on
+// invoices Company has explicitly marked rwpoints_enable=0 — these invoices
+// still count toward the TP's real purchase/eligibility (gbcTpPurchaseByType
+// above is untouched), but must earn ZERO GBC Points/Cash Back, same rule
+// the regular Reward Points system already applies to this same column
+// (2026-12-09 ask — "disable panna invoice ku points illa" / a
+// points-disabled invoice must show its own value and points, 0, separately,
+// not silently folded into the main Points figure).
+function gbcTpDisabledPurchaseByType(mysqli $db_conn, int $tpId, string $productType, string $spanStart, string $spanEnd): float {
+    $stmt = $db_conn->prepare("
+        SELECT COALESCE(SUM(total_amount), 0) AS total FROM tp_invoices
+        WHERE territory_partner_id = ? AND product_type = ? AND rwpoints_enable = 0
+          AND invoice_date BETWEEN ? AND ?
+    ");
+    $stmt->bind_param('isss', $tpId, $productType, $spanStart, $spanEnd);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return (float)$row['total'];
 }
 
 function gbcTpReturnByType(mysqli $db_conn, int $tpId, string $productType, string $spanStart, string $spanEnd): float {

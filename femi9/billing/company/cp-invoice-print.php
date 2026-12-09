@@ -60,7 +60,7 @@ if (!$invData) { header("Location: cp-today-orders.php"); exit; }
                         '@page { margin: 0; size: auto; }' +
                         'body { margin: 10mm; }' +
                         '</style></head>' +
-                        '<body onload="window.print()">' + divToPrint.innerHTML + '</body></html>'
+                        '<body onload="window.print()"><div id="divToPrint">' + divToPrint.innerHTML + '</div></body></html>'
                     );
                     popupWin.document.close();
                 }
