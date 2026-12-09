@@ -754,6 +754,7 @@ try {
            it settles back to locked (it isn't ACTUALLY unlocked just by
            tapping; this is a preview/peek). 2026-12-04, user-requested. */
         .gbc-roadmap-locked { cursor:pointer; }
+        .gbc-roadmap-achieved { cursor:pointer; }
         .gbc-roadmap-circle { position:relative; }
         .gbc-icon-unlocked {
             position:absolute; top:0; left:0; right:0; bottom:0; z-index:3;
@@ -1427,7 +1428,7 @@ try {
                                                         }
                                                     }
                                                 ?>
-                                                <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?>>
+                                                <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?><?= $__state === 'achieved' ? ' onclick="gbcReplayUnlockForNode(this,\''.$__lvl.'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcReplayUnlockForNode(this,\''.$__lvl.'\');}" role="button" tabindex="0"' : '' ?>>
                                                     <div class="gbc-roadmap-circle">
                                                         <?php if ($__state === 'current' || $__state === 'achieved'): ?>
                                                         <?=gbcBadgeHtml($__lvlTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__lvl], 26)?>
@@ -1761,6 +1762,22 @@ try {
                                             gbcPlayUnlockOverlay(labelHtml);
                                         }
 
+                                        // Replays the lock-release + badge-fly celebration for a node the TP
+                                        // has already achieved (tick-marked), targeting THAT node (not
+                                        // necessarily their current level) — see gbcFlyBadgeToNode() above.
+                                        var gbcReplayInProgress = false;
+                                        function gbcReplayUnlockForNode(el, levelKey) {
+                                            if (gbcReplayInProgress) { return; }
+                                            gbcReplayInProgress = true;
+                                            var labelEl = el.querySelector('.gbc-roadmap-label');
+                                            var labelHtml = labelEl ? labelEl.textContent : '';
+                                            gbcPlayUnlockOverlay(labelHtml, function () {
+                                                gbcFlyBadgeToNode(el, levelKey, function () {
+                                                    gbcReplayInProgress = false;
+                                                });
+                                            });
+                                        }
+
                                         // Rolls the progress rail in from empty, leg by leg, left to right, up to
                                         // wherever the TP's current level actually sits — the "ball collecting its
                                         // way along the path" effect, 2026-12-04 ask ("ipo enga achieve panni
@@ -1783,7 +1800,18 @@ try {
                                         // quietly if that level has no real image yet (falls back to the plain
                                         // Material icon already shown on the node — nothing to animate there).
                                         function gbcFlyBadgeToCurrentNode(onDone) {
-                                            var targetNode = document.getElementById('gbcRoadmapCurrentNode');
+                                            gbcFlyBadgeToNode(document.getElementById('gbcRoadmapCurrentNode'), <?= json_encode($gbcCat) ?>, onDone);
+                                        }
+
+                                        // 2026-12-09 ask ("intha achieve pannatha click panna antha lock
+                                        // release agi animation varum la thu varanum" — clicking an
+                                        // already-achieved, tick-marked roadmap node should replay the same
+                                        // lock-release + badge-fly celebration it played when first reached,
+                                        // not just the plain info-reveal the still-locked nodes get) — same
+                                        // fly sequence as gbcFlyBadgeToCurrentNode(), generalized to target
+                                        // ANY node (achieved or current), with its own level key deciding
+                                        // whether the Royal-Icon-only entrance leg applies.
+                                        function gbcFlyBadgeToNode(targetNode, levelKey, onDone) {
                                             var srcImg = targetNode ? targetNode.querySelector('img') : null;
                                             if (!srcImg || !targetNode) { if (onDone) onDone(); return; }
 
@@ -1856,7 +1884,7 @@ try {
                                             // travelling up to centre-screen; only once that lands does the
                                             // shared sparkle->fly-back sequence every other level already
                                             // uses take over, completely unchanged for them.
-                                            var isRoyalIcon = <?= json_encode($gbcCat === 'royal_icon') ?>;
+                                            var isRoyalIcon = (levelKey === 'royal_icon');
                                             var entranceDelay = 0;
                                             if (isRoyalIcon) {
                                                 // Uses the independent `translate`/`rotate`/`scale` CSS
