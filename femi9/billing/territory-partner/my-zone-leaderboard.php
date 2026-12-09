@@ -115,7 +115,9 @@ if ($myZoneId !== null) {
             'code'       => $tp['tp_id'],
             'name'       => $tp['name'],
             'femi9'      => $pointsMap[$tpId]['femi9_pts'],
+            'femi9_amt'  => $femi9Amt,
             'femi9_pct'  => ($tgt > 0) ? round($femi9Amt / $tgt * 100, 2) : null,
+            'target'     => $tgt,
             'lumi9'      => $pointsMap[$tpId]['lumi9_pts'],
             'is_me'      => $tpId === $myTpId,
         ];
@@ -275,7 +277,7 @@ usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
                                     <div>
                                         <div class="label">Femi9 Retail Sales Champion</div>
                                         <div class="name"><?php echo htmlspecialchars($femi9Champion['name']); ?> <small style="color:#999;">(<?php echo htmlspecialchars($femi9Champion['code']); ?>)</small><?php echo $femi9Champion['is_me'] ? ' <b>(You)</b>' : ''; ?></div>
-                                        <div class="pts"><?php echo number_format($femi9Champion['femi9_pct'], 2); ?>% of Target <small style="opacity:.8;">(<?php echo number_format($femi9Champion['femi9'], 2); ?> pts)</small></div>
+                                        <div class="pts"><?php echo number_format($femi9Champion['femi9_pct'], 2); ?>% of Target <small style="opacity:.8;">(&#8377;<?php echo number_format($femi9Champion['femi9_amt'], 0); ?> of &#8377;<?php echo number_format($femi9Champion['target'], 0); ?> &mdash; <?php echo number_format($femi9Champion['femi9'], 2); ?> pts)</small></div>
                                     </div>
                                     <?php else: ?>
                                     No qualifying Femi9 (Napkin) sales in this span.
@@ -284,7 +286,7 @@ usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
                                 <div style="overflow-x:auto;">
                                 <table class="gzc-table">
                                     <thead>
-                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">% of Target (Napkin)</th><th class="num">Points</th></tr>
+                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">Target Amount</th><th class="num">Napkin Invoice Value</th><th class="num">% of Target (Napkin)</th><th class="num">Points</th></tr>
                                     </thead>
                                     <tbody>
                                         <?php foreach ($napkinMembers as $i => $m): ?>
@@ -292,6 +294,8 @@ usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
                                             <td><?php echo $i + 1; ?></td>
                                             <td><?php echo htmlspecialchars($m['name']); ?><?php echo $m['is_me'] ? ' <b>(You)</b>' : ''; ?></td>
                                             <td><?php echo htmlspecialchars($m['code']); ?></td>
+                                            <td class="num">&#8377;<?php echo number_format($m['target'], 0); ?></td>
+                                            <td class="num">&#8377;<?php echo number_format($m['femi9_amt'], 0); ?></td>
                                             <td class="num"><?php echo $m['femi9_pct'] === null ? 'No target' : number_format($m['femi9_pct'], 2) . '%'; ?></td>
                                             <td class="num"><?php echo number_format($m['femi9'], 2); ?> points</td>
                                         </tr>
