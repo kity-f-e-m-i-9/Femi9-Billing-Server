@@ -88,12 +88,12 @@ const GBC_LEVEL_PCT_THRESHOLDS = [
 const GBC_CASH_BACK_PER_POINT = [
     'not_qualified' => 0,
     'qualifier'     => 0,
-    'rising_star'   => 2.00,
-    'leader'        => 2.50,
-    'legend'        => 3.00,
-    'elite'         => 3.50,
-    'champion'      => 4.00,
-    'royal_icon'    => 5.00,
+    'rising_star'   => 3.00,
+    'leader'        => 3.50,
+    'legend'        => 4.00,
+    'elite'         => 4.50,
+    'champion'      => 5.00,
+    'royal_icon'    => 5.50,
 ];
 
 // Combined Points (PP) = Combined Purchase Value / 100, per the published
