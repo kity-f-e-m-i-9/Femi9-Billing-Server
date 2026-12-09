@@ -419,9 +419,10 @@ try {
             $ptsRes = $pointsStmt->get_result();
             while ($row = $ptsRes->fetch_assoc()) {
                 $tid = (int)$row['tp_id'];
-                if (!isset($zonePts[$tid])) { $zonePts[$tid] = ['femi9' => 0.0, 'lumi9' => 0.0]; }
-                $pts = round((float)$row['amt'] / 100, 2);
-                if ($row['cat'] === 'napkin') { $zonePts[$tid]['femi9'] = $pts; }
+                if (!isset($zonePts[$tid])) { $zonePts[$tid] = ['femi9' => 0.0, 'lumi9' => 0.0, 'femi9_amt' => 0.0]; }
+                $amt = (float)$row['amt'];
+                $pts = round($amt / 100, 2);
+                if ($row['cat'] === 'napkin') { $zonePts[$tid]['femi9'] = $pts; $zonePts[$tid]['femi9_amt'] = $amt; }
                 if ($row['cat'] === 'diaper') { $zonePts[$tid]['lumi9'] = $pts; }
             }
             $pointsStmt->close();
@@ -432,14 +433,40 @@ try {
         $tpNames = [];
         while ($row = $namesRes->fetch_assoc()) { $tpNames[(int)$row['id']] = $row; }
 
+        // 2026-12-09 ask: Napkin ranking ("Top 5 Retails Napkin" + this
+        // zone leaderboard's Napkin side) is no longer by raw Sales Points —
+        // each TP's own target amount differs, so a bigger-territory TP
+        // always looked "ahead" regardless of effort. Ranked instead by
+        // % of each TP's OWN target achieved via Napkin shop invoices
+        // (same formula worked through with the user: target 10,000,
+        // Napkin shop invoice 5,000 -> 50%; target 30,000, invoice 13,500
+        // -> 45% — whoever's % is highest is #1, same span/invoice figure
+        // as the points query above, just divided by target instead of
+        // 100). Diaper/Lumi9 ranking is explicitly untouched ("ithu napkin
+        // ku mattum thaan") — stays raw Sales Points.
+        $targetMap = [];
+        if ($idList !== '') {
+            $targetRes = $db_conn->query("
+                SELECT tpl.territory_partner_id AS tp_id, COALESCE(SUM(leaf.target_amount), 0) AS monthly_target
+                FROM territory_partner_locations tpl
+                JOIN partner_location_nodes leaf ON leaf.id = tpl.location_id
+                WHERE tpl.territory_partner_id IN ($idList)
+                GROUP BY tpl.territory_partner_id
+            ");
+            while ($row = $targetRes->fetch_assoc()) { $targetMap[(int)$row['tp_id']] = (float)$row['monthly_target']; }
+        }
+
         $femi9Ranked = []; $lumi9Ranked = [];
         foreach ($myZoneTpIds as $tid) {
             $tid = (int)$tid;
-            $p = $zonePts[$tid] ?? ['femi9' => 0.0, 'lumi9' => 0.0];
-            if ($p['femi9'] > 0) { $femi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['femi9']]; }
+            $p = $zonePts[$tid] ?? ['femi9' => 0.0, 'lumi9' => 0.0, 'femi9_amt' => 0.0];
+            $tgt = $targetMap[$tid] ?? 0.0;
+            if ($p['femi9_amt'] > 0 && $tgt > 0) {
+                $femi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['femi9'], 'pct' => round($p['femi9_amt'] / $tgt * 100, 2)];
+            }
             if ($p['lumi9'] > 0) { $lumi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['lumi9']]; }
         }
-        usort($femi9Ranked, fn($a, $b) => $b['pts'] <=> $a['pts']);
+        usort($femi9Ranked, fn($a, $b) => $b['pct'] <=> $a['pct']);
         usort($lumi9Ranked, fn($a, $b) => $b['pts'] <=> $a['pts']);
 
         $findRank = function (array $ranked, int $tpId) {
@@ -451,7 +478,7 @@ try {
             $top = $ranked[0];
             $tp  = $tpNames[$top['tp_id']] ?? null;
             if (!$tp) return null;
-            return ['name' => $tp['name'], 'code' => $tp['tp_id'], 'pts' => $top['pts'], 'tp_id' => $top['tp_id']];
+            return ['name' => $tp['name'], 'code' => $tp['tp_id'], 'pts' => $top['pts'], 'pct' => $top['pct'] ?? null, 'tp_id' => $top['tp_id']];
         };
 
         // Top 5 in MY OWN zone — per-category (Napkin/Femi9, Diaper/Lumi9),
@@ -469,6 +496,7 @@ try {
                     'name'   => $tp['name'],
                     'code'   => $tp['tp_id'],
                     'pts'    => $r['pts'],
+                    'pct'    => $r['pct'] ?? null,
                     'is_me'  => $r['tp_id'] === $myTpId,
                 ];
             }
@@ -477,17 +505,22 @@ try {
         $zoneTop5Femi9 = $buildTop5($femi9Ranked);
         $zoneTop5Lumi9 = $buildTop5($lumi9Ranked);
 
+        $myFemi9Row = null;
+        foreach ($femi9Ranked as $r) { if ($r['tp_id'] === $myTpId) { $myFemi9Row = $r; break; } }
+
         $gbcZoneInfo = [
             'zone_name'        => $myZoneName,
             'femi9_champion'   => $buildChampion($femi9Ranked),
             'lumi9_champion'   => $buildChampion($lumi9Ranked),
             'my_femi9_pts'     => $zonePts[$myTpId]['femi9'] ?? 0.0,
+            'my_femi9_pct'     => $myFemi9Row['pct'] ?? 0.0,
             'my_lumi9_pts'     => $zonePts[$myTpId]['lumi9'] ?? 0.0,
             'my_femi9_rank'    => $findRank($femi9Ranked, $myTpId),
             'my_lumi9_rank'    => $findRank($lumi9Ranked, $myTpId),
             'femi9_total'      => count($femi9Ranked),
             'lumi9_total'      => count($lumi9Ranked),
             'femi9_leader_pts' => $femi9Ranked[0]['pts'] ?? 0.0,
+            'femi9_leader_pct' => $femi9Ranked[0]['pct'] ?? 0.0,
             'lumi9_leader_pts' => $lumi9Ranked[0]['pts'] ?? 0.0,
             'top5_femi9'       => $zoneTop5Femi9,
             'top5_lumi9'       => $zoneTop5Lumi9,
@@ -1620,25 +1653,29 @@ try {
                                                     }
                                                 }
                                                 $__zlRows = [
-                                                    ['label' => 'Femi9 (Napkin)', 'pts' => $gbcZoneInfo['my_femi9_pts'], 'rank' => $gbcZoneInfo['my_femi9_rank'], 'leader_pts' => $gbcZoneInfo['femi9_leader_pts'], 'bg' => null, 'font' => $__gbcZoneFont],
-                                                    ['label' => 'Lumi9 (Diaper)',  'pts' => $gbcZoneInfo['my_lumi9_pts'], 'rank' => $gbcZoneInfo['my_lumi9_rank'], 'leader_pts' => $gbcZoneInfo['lumi9_leader_pts'], 'bg' => $__gbcZoneFont, 'font' => $__gbcZoneTheme[0]],
+                                                    ['label' => 'Femi9 (Napkin)', 'is_pct' => true,  'value' => $gbcZoneInfo['my_femi9_pct'], 'secondary' => $gbcZoneInfo['my_femi9_pts'], 'rank' => $gbcZoneInfo['my_femi9_rank'], 'leader_value' => $gbcZoneInfo['femi9_leader_pct'], 'bg' => null, 'font' => $__gbcZoneFont],
+                                                    ['label' => 'Lumi9 (Diaper)',  'is_pct' => false, 'value' => $gbcZoneInfo['my_lumi9_pts'], 'secondary' => null, 'rank' => $gbcZoneInfo['my_lumi9_rank'], 'leader_value' => $gbcZoneInfo['lumi9_leader_pts'], 'bg' => $__gbcZoneFont, 'font' => $__gbcZoneTheme[0]],
                                                 ];
                                             ?>
                                             <?php foreach ($__zlRows as $__zl):
                                                 $__zlStyle = 'border-left:4px solid ' . $__zl['font'] . ';';
                                                 if ($__zl['bg']) { $__zlStyle .= ' background:' . $__zl['bg'] . ';'; }
-                                                $__zlGap = max(0.0, $__zl['leader_pts'] - $__zl['pts']);
+                                                $__zlGap = max(0.0, $__zl['leader_value'] - $__zl['value']);
                                             ?>
                                             <div class="gbc-hero-zone-row" style="<?=$__zlStyle?>">
                                                 <div class="gbc-hero-zone-label" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>"><?=htmlspecialchars($__zl['label'])?></div>
                                                 <div class="gbc-hero-zone-detail" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
                                                     <?php if ($__zl['rank'] !== null): ?>
-                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['pts'],2)?></b> points
+                                                        <?php if ($__zl['is_pct']): ?>
+                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['value'],2)?>%</b> of Target <small style="opacity:.8;">(<?=number_format($__zl['secondary'],2)?> pts)</small>
+                                                        <?php else: ?>
+                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['value'],2)?></b> points
+                                                        <?php endif; ?>
                                                         <span style="font-size:13px;font-weight:700;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
                                                             <?=$__zl['rank'] === 1 ? '&#127942; 1st place' : gbcOrdinal((int)$__zl['rank']) . ' place'?>
                                                         </span>
                                                         <?php if ($__zl['rank'] !== 1): ?>
-                                                            <div style="font-size:11px;opacity:0.8;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">Need <b><?=number_format($__zlGap, 2)?></b> more points for 1st</div>
+                                                            <div style="font-size:11px;opacity:0.8;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">Need <b><?=number_format($__zlGap, 2)?><?=$__zl['is_pct'] ? '%' : ''?></b> more <?=$__zl['is_pct'] ? 'to reach' : 'points for'?> 1st</div>
                                                         <?php endif; ?>
                                                     <?php else: ?>
                                                         No qualifying sales in this zone yet.
@@ -1705,7 +1742,11 @@ try {
                                                 <?php foreach ($__slide['rows'] as $__ti => $__t): $__rowTxt = $__slide['rowFontCol'] ?? $__slide['fontCol']; ?>
                                                 <div class="gbc-hero-zone-row" style="border:2px solid #000000;<?=$__slide['rowBg'] ? ' background:'.$__slide['rowBg'].';' : ''?>">
                                                     <div class="gbc-hero-zone-label" style="color:<?=$__rowTxt?>;">#<?=$__ti + 1?> <?=htmlspecialchars($__t['name'])?> <small>(<?=htmlspecialchars($__t['code'])?>)</small><?=$__t['is_me'] ? ' <b>(You)</b>' : ''?></div>
+                                                    <?php if (isset($__t['pct']) && $__t['pct'] !== null): ?>
+                                                    <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pct'],2)?>%</b> <span style="color:<?=$__rowTxt?>;">of Target</span> <small style="color:<?=$__rowTxt?>;opacity:.8;">(<?=number_format($__t['pts'],2)?> pts)</small></div>
+                                                    <?php else: ?>
                                                     <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pts'],2)?></b> <span style="color:<?=$__rowTxt?>;">points</span></div>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <?php endforeach; ?>
                                                 <?php endif; ?>

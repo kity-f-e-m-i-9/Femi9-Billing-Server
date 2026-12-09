@@ -50,12 +50,32 @@ function gbcMyZonePointsMap(mysqli $db_conn, string $from, string $to): array {
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
         $tpId = (int)$row['tp_id'];
-        if (!isset($map[$tpId])) { $map[$tpId] = ['femi9_pts' => 0.0, 'lumi9_pts' => 0.0]; }
+        if (!isset($map[$tpId])) { $map[$tpId] = ['femi9_pts' => 0.0, 'lumi9_pts' => 0.0, 'femi9_amt' => 0.0]; }
         $amt = (float)$row['amt'];
-        if ($row['cat'] === 'napkin') { $map[$tpId]['femi9_pts'] = round($amt / 100, 2); }
+        if ($row['cat'] === 'napkin') { $map[$tpId]['femi9_pts'] = round($amt / 100, 2); $map[$tpId]['femi9_amt'] = $amt; }
         if ($row['cat'] === 'diaper') { $map[$tpId]['lumi9_pts'] = round($amt / 100, 2); }
     }
     $stmt->close();
+    return $map;
+}
+
+// 2026-12-09 ask: Napkin ranking is by % of each TP's OWN target achieved
+// via Napkin shop invoices (target 10,000 / Napkin invoice 5,000 -> 50%;
+// target 30,000 / invoice 13,500 -> 45% — highest % is #1), not raw Sales
+// Points — same formula added to the TP's own Top 5 Napkin card. Diaper
+// ranking is explicitly untouched ("ithu napkin ku mattum thaan").
+function gbcMyZoneTargetMap(mysqli $db_conn, array $tpIds): array {
+    $map = [];
+    $idList = implode(',', array_map('intval', $tpIds));
+    if ($idList === '') { return $map; }
+    $res = $db_conn->query("
+        SELECT tpl.territory_partner_id AS tp_id, COALESCE(SUM(leaf.target_amount), 0) AS monthly_target
+        FROM territory_partner_locations tpl
+        JOIN partner_location_nodes leaf ON leaf.id = tpl.location_id
+        WHERE tpl.territory_partner_id IN ($idList)
+        GROUP BY tpl.territory_partner_id
+    ");
+    while ($row = $res->fetch_assoc()) { $map[(int)$row['tp_id']] = (float)$row['monthly_target']; }
     return $map;
 }
 
@@ -81,22 +101,27 @@ if ($myZoneId !== null) {
         while ($row = $res->fetch_assoc()) { $tpDetails[(int)$row['id']] = $row; }
     }
 
+    $targetMap = gbcMyZoneTargetMap($db_conn, $myZoneTpIds);
+
     foreach ($myZoneTpIds as $tpId) {
         $tpId = (int)$tpId;
         if (!isset($pointsMap[$tpId])) { continue; }
         $tp = $tpDetails[$tpId] ?? null;
         if (!$tp) { continue; }
+        $tgt = $targetMap[$tpId] ?? 0.0;
+        $femi9Amt = $pointsMap[$tpId]['femi9_amt'] ?? 0.0;
         $members[] = [
-            'tp_id'  => $tpId,
-            'code'   => $tp['tp_id'],
-            'name'   => $tp['name'],
-            'femi9'  => $pointsMap[$tpId]['femi9_pts'],
-            'lumi9'  => $pointsMap[$tpId]['lumi9_pts'],
-            'is_me'  => $tpId === $myTpId,
+            'tp_id'      => $tpId,
+            'code'       => $tp['tp_id'],
+            'name'       => $tp['name'],
+            'femi9'      => $pointsMap[$tpId]['femi9_pts'],
+            'femi9_pct'  => ($tgt > 0) ? round($femi9Amt / $tgt * 100, 2) : null,
+            'lumi9'      => $pointsMap[$tpId]['lumi9_pts'],
+            'is_me'      => $tpId === $myTpId,
         ];
     }
     foreach ($members as $m) {
-        if ($m['femi9'] > 0 && ($femi9Champion === null || $m['femi9'] > $femi9Champion['femi9'])) { $femi9Champion = $m; }
+        if ($m['femi9_pct'] !== null && ($femi9Champion === null || $m['femi9_pct'] > $femi9Champion['femi9_pct'])) { $femi9Champion = $m; }
         if ($m['lumi9'] > 0 && ($lumi9Champion === null || $m['lumi9'] > $lumi9Champion['lumi9'])) { $lumi9Champion = $m; }
     }
 }
@@ -105,9 +130,12 @@ if ($myZoneId !== null) {
 // (Napkin+Diaper) total, so Diaper's own 1st/2nd/... order was never shown
 // ("napkin oda first yaaru second yaaru apdi kattuthu diaper ku kattala") —
 // split into two independent rankings, each under its own champion card,
-// each with its own pagination.
+// each with its own pagination. Napkin side then switched (same day,
+// follow-up ask) from raw points to % of each TP's own target — members
+// with no assigned target (pct === null) still appear, just sort to the
+// bottom (nothing to rank them against).
 $napkinMembers = $members;
-usort($napkinMembers, fn($a, $b) => $b['femi9'] <=> $a['femi9']);
+usort($napkinMembers, fn($a, $b) => ($b['femi9_pct'] ?? -1) <=> ($a['femi9_pct'] ?? -1));
 $diaperMembers = $members;
 usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
 ?>
@@ -247,7 +275,7 @@ usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
                                     <div>
                                         <div class="label">Femi9 Retail Sales Champion</div>
                                         <div class="name"><?php echo htmlspecialchars($femi9Champion['name']); ?> <small style="color:#999;">(<?php echo htmlspecialchars($femi9Champion['code']); ?>)</small><?php echo $femi9Champion['is_me'] ? ' <b>(You)</b>' : ''; ?></div>
-                                        <div class="pts"><?php echo number_format($femi9Champion['femi9'], 2); ?> Napkin Sales Points</div>
+                                        <div class="pts"><?php echo number_format($femi9Champion['femi9_pct'], 2); ?>% of Target <small style="opacity:.8;">(<?php echo number_format($femi9Champion['femi9'], 2); ?> pts)</small></div>
                                     </div>
                                     <?php else: ?>
                                     No qualifying Femi9 (Napkin) sales in this span.
@@ -256,7 +284,7 @@ usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
                                 <div style="overflow-x:auto;">
                                 <table class="gzc-table">
                                     <thead>
-                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">Femi9 (Napkin) Points</th></tr>
+                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">% of Target (Napkin)</th><th class="num">Points</th></tr>
                                     </thead>
                                     <tbody>
                                         <?php foreach ($napkinMembers as $i => $m): ?>
@@ -264,6 +292,7 @@ usort($diaperMembers, fn($a, $b) => $b['lumi9'] <=> $a['lumi9']);
                                             <td><?php echo $i + 1; ?></td>
                                             <td><?php echo htmlspecialchars($m['name']); ?><?php echo $m['is_me'] ? ' <b>(You)</b>' : ''; ?></td>
                                             <td><?php echo htmlspecialchars($m['code']); ?></td>
+                                            <td class="num"><?php echo $m['femi9_pct'] === null ? 'No target' : number_format($m['femi9_pct'], 2) . '%'; ?></td>
                                             <td class="num"><?php echo number_format($m['femi9'], 2); ?> points</td>
                                         </tr>
                                         <?php endforeach; ?>
