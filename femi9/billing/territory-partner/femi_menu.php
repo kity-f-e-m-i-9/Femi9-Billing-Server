@@ -45,6 +45,9 @@ $_tp_can_invoice = $_menu_tp_row && (int)$_menu_tp_row['stock_initialized'] === 
         <li>
             <a href="reward-points-sls.php"><i class="material-icons-two-tone">analytics</i>Reward Points: Sls</a>
         </li>
+        <li>
+            <a href="my-zone-leaderboard.php"><i class="material-icons-two-tone">military_tech</i>Your Zone: Competitor Points</a>
+        </li>
 
 
         <li>

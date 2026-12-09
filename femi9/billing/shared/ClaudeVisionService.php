@@ -156,6 +156,16 @@ Read the screenshot carefully and identify:
    photo, or anything else that isn't proof of a payment having been made.
 2. The amount actually paid (not a masked account number, not a transaction
    ID, not a phone number, not a date/time, not any other number on screen).
+   IMPORTANT, a real recurring misread: the Indian Rupee symbol (₹) is
+   sometimes visually similar to the digit "3" or "7", especially in a
+   small, compressed, or low-resolution screenshot — do not read the ₹
+   symbol itself as a leading digit glued onto the amount (e.g. a screen
+   that actually shows "₹290" must never be read as "3290" or "7290" by
+   mistaking the ₹ glyph for an extra leading "3"/"7"). Look carefully at
+   whether a leading "3" or "7" right before the rest of the digits is
+   really part of the number, or is actually the currency symbol itself —
+   if you cannot tell for certain, report confidence "low" rather than
+   including that digit.
 3. The payment reference number — this is usually labeled UTR, RRN, UPI
    Reference No, UPI Transaction ID, or similar. It is normally 6-25
    alphanumeric characters. Do not confuse a "Google transaction ID" (an

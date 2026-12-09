@@ -82,6 +82,8 @@ foreach ($tps as $tpId => $t) {
 
     if ($selected_category !== '' && $p['category'] !== $selected_category) { continue; }
 
+    $gbcEligible = gbcPointsEligiblePurchase($db_conn, $tpId, $p['napkin_purchase'], $p['diaper_purchase'], $p['target'], $from_date, $to_date);
+
     $rows[] = array_merge($t, [
         'tp_id'           => $tpId,
         'months'          => $p['months'],
@@ -92,9 +94,24 @@ foreach ($tps as $tpId => $t) {
         'combined_pct'    => $p['combined_pct'],
         'level_pct'       => $p['level_pct'],
         'category'        => $p['category'],
-        'points'          => gbcCombinedPoints($p['combined']),
+        // 2026-12-08 correction: the Diaper amount used to satisfy the
+        // mandatory 50%-of-target gate earns NO points — only Napkin's full
+        // value, plus whatever Diaper was purchased above that floor,
+        // actually counts (gbcPointsCountedPurchase(), shared/GbcQualifier.
+        // php). Previously this used the raw $p['combined'] (napkin+diaper
+        // with no floor exclusion), which over-counted the mandatory Diaper
+        // floor as if it earned points too.
+        // 2026-12-09 correction: an invoice Company has marked "Reward
+        // Points: Disabled" (tp_invoices.rwpoints_enable=0) must earn ZERO
+        // Points/Cash Back here too — gbcPointsEligiblePurchase() is the
+        // single shared function the TP dashboard's own breakdown tooltip
+        // also uses, so a disabled invoice is excluded identically on both
+        // sides, never silently paid out here while the TP's own dashboard
+        // shows 0.
+        'points_counted_purchase' => $gbcEligible['points_counted'],
+        'points'          => gbcCombinedPoints($gbcEligible['points_counted']),
         'cashback_rate'   => GBC_CASH_BACK_PER_POINT[$p['category']] ?? 0,
-        'total_cashback'  => gbcTotalCashBack($p['combined'], $p['category']),
+        'total_cashback'  => gbcTotalCashBack($gbcEligible['points_counted'], $p['category']),
         'stage_requirements' => gbcStageRequirements($p['target']),
     ]);
     $lastRow = &$rows[count($rows) - 1];

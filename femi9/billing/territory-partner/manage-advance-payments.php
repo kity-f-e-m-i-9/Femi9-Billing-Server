@@ -19,9 +19,10 @@ if (!in_array($statusFilter, $allowedStatusFilters, true)) $statusFilter = 'all'
 $stmt = mysqli_prepare($db_conn,
     "SELECT sub.id, sub.amount, sub.payment_date, sub.payment_mode, sub.reference_number, sub.note, sub.status,
             sub.rejection_reason, sub.advance_payment_id, sub.created_at, sub.approver_type, sub.approver_ss_id,
-            ss.name AS approver_ss_name
+            sub.source_cp_id, ss.name AS approver_ss_name, cp.name AS approver_cp_name
      FROM tp_advance_payment_submissions sub
      LEFT JOIN super_stockiest ss ON ss.id = sub.approver_ss_id
+     LEFT JOIN channel_partners cp ON cp.id = sub.source_cp_id
      WHERE sub.territory_partner_id=? AND sub.status != 'draft' AND DATE(sub.created_at) BETWEEN ? AND ?"
     . ($statusFilter !== 'all' ? " AND sub.status = ?" : '')
     . "\n     ORDER BY sub.created_at DESC"
@@ -54,7 +55,15 @@ if (!empty($submissionIds)) {
 }
 foreach ($submissions as &$sub) {
     $sub['screenshots'] = $screenshotsBySubmission[$sub['id']] ?? [];
-    $sub['approver_label'] = $sub['approver_type'] === 'ss' ? ($sub['approver_ss_name'] ?? 'Super Stockist') : 'Company';
+    if ($sub['approver_type'] === 'ss') {
+        $sub['approver_label'] = $sub['approver_ss_name'] ?? 'Super Stockist';
+    } elseif (!empty($sub['source_cp_id']) && $sub['approver_cp_name']) {
+        // "Channel Partner" submissions are still reviewed by Company — this
+        // just shows WHO the payment is for, not who approves it.
+        $sub['approver_label'] = $sub['approver_cp_name'] . ' (CP)';
+    } else {
+        $sub['approver_label'] = 'Company';
+    }
 }
 unset($sub);
 
@@ -255,7 +264,7 @@ $advBalance = $advBalanceByType['napkin'] + $advBalanceByType['diaper'];
                                         <tr>
                                             <th>Submitted</th>
                                             <th>Amount</th>
-                                            <th>Approver</th>
+                                            <th>Approver / For</th>
                                             <th>Mode</th>
                                             <th>Reference</th>
                                             <th>Screenshots</th>

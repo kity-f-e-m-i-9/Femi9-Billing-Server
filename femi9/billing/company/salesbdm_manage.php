@@ -165,7 +165,11 @@ $i= $start_from;
 												$teamLevelMap[(int)$rowTeamLevel['id']] = $rowTeamLevel['level_name'];
 											}
 										}
-										$select_product_list="select * from sales_bdm_staff order by id desc";
+										$_delCol = $db_conn->query("SHOW COLUMNS FROM sales_bdm_staff LIKE 'deleted_at'");
+										if ($_delCol && $_delCol->num_rows === 0) {
+											$db_conn->query("ALTER TABLE sales_bdm_staff ADD COLUMN deleted_at TIMESTAMP NULL DEFAULT NULL");
+										}
+										$select_product_list="select * from sales_bdm_staff where deleted_at is null order by id desc";
 										$fetch_product_list=mysqli_query($db_conn,$select_product_list);
 										while($result_product_list=mysqli_fetch_array($fetch_product_list))
 										{
