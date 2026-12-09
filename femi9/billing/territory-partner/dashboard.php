@@ -755,6 +755,7 @@ try {
            tapping; this is a preview/peek). 2026-12-04, user-requested. */
         .gbc-roadmap-locked { cursor:pointer; }
         .gbc-roadmap-achieved { cursor:pointer; }
+        .gbc-roadmap-current { cursor:pointer; }
         .gbc-roadmap-circle { position:relative; }
         .gbc-icon-unlocked {
             position:absolute; top:0; left:0; right:0; bottom:0; z-index:3;
@@ -1428,7 +1429,7 @@ try {
                                                         }
                                                     }
                                                 ?>
-                                                <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?><?= $__state === 'achieved' ? ' onclick="gbcReplayUnlockForNode(this,\''.$__lvl.'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcReplayUnlockForNode(this,\''.$__lvl.'\');}" role="button" tabindex="0"' : '' ?>>
+                                                <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?><?= ($__state === 'achieved' || $__state === 'current') ? ' onclick="gbcReplayUnlockForNode(this,\''.$__lvl.'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcReplayUnlockForNode(this,\''.$__lvl.'\');}" role="button" tabindex="0"' : '' ?>>
                                                     <div class="gbc-roadmap-circle">
                                                         <?php if ($__state === 'current' || $__state === 'achieved'): ?>
                                                         <?=gbcBadgeHtml($__lvlTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__lvl], 26)?>
