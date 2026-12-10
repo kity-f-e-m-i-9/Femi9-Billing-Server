@@ -174,8 +174,8 @@ if (!empty($zoneRows) && $zoneRows[0]['total_points'] > 0) {
         .gzc-zone-card { background:#fff; border:2px solid #E8D9A0; border-radius:16px; padding:20px; margin-bottom:22px; box-shadow:0 2px 12px rgba(0,0,0,0.06); }
         .gzc-zone-title { font-weight:800; font-size:18px; color:#4A1960; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
         .gzc-champion-row { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:16px; }
-        .gzc-split-row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
-        .gzc-split-col { flex:1; min-width:320px; }
+        .gzc-split-row { display:flex; gap:16px; flex-wrap:wrap; align-items:stretch; }
+        .gzc-split-col { flex:1; min-width:320px; display:flex; flex-direction:column; }
         .gzc-split-col .gzc-champion { margin-bottom:12px; }
         .gzc-champion { flex:1; min-width:260px; border-radius:12px; padding:14px 16px; display:flex; align-items:center; gap:12px; }
         .gzc-champion.femi9 { background:linear-gradient(135deg,#fdf0f6 0%,#fbe4ef 100%); border:1px solid #f3c6dd; }
@@ -196,7 +196,7 @@ if (!empty($zoneRows) && $zoneRows[0]['total_points'] > 0) {
         .gzc-zone-nav-btn:disabled { opacity:.35; cursor:default; }
         .gzc-zone-nav-btn i { font-size:17px; }
         .gzc-zone-nav-label { background:#4A1960; color:#FFE9A8; font-weight:700; font-size:12.5px; padding:7px 18px; border-radius:999px; white-space:nowrap; }
-        .gzc-row-pagination { display:flex; align-items:center; justify-content:flex-end; gap:6px; padding:10px 2px 0; flex-wrap:wrap; }
+        .gzc-row-pagination { display:flex; align-items:center; justify-content:flex-end; gap:6px; padding:10px 2px 0; flex-wrap:wrap; margin-top:auto; }
         .gzc-row-pagination button { padding:4px 11px; border-radius:6px; border:1px solid #e5e7eb; background:#fff; color:#374151; font-size:12.5px; font-weight:600; cursor:pointer; }
         .gzc-row-pagination button.active { background:#667eea; border-color:#667eea; color:#fff; }
         .gzc-row-pagination button:disabled { opacity:.4; cursor:default; }
@@ -323,7 +323,7 @@ if (!empty($zoneRows) && $zoneRows[0]['total_points'] > 0) {
                                 <div style="overflow-x:auto;">
                                 <table class="gzc-table">
                                     <thead>
-                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">Target Amount</th><th class="num">Napkin Invoice Value</th><th class="num">% of Target</th><th class="num">Points</th></tr>
+                                        <tr><th>#</th><th>TP Name</th><th>TP Code</th><th class="num">Target Amount</th><th class="num">Napkin Invoice Value</th><th class="num">% of Target</th></tr>
                                     </thead>
                                     <tbody>
                                         <?php foreach ($zr['napkin_members'] as $i => $m): ?>
@@ -333,10 +333,9 @@ if (!empty($zoneRows) && $zoneRows[0]['total_points'] > 0) {
                                             <td><?php echo htmlspecialchars($m['code']); ?></td>
                                             <td class="num">&#8377;<?php echo number_format($m['target'], 0); ?></td>
                                             <td class="num gzc-hoverable" data-tp-id="<?php echo $m['tp_id']; ?>" data-tp-name="<?php echo htmlspecialchars($m['name'], ENT_QUOTES); ?>" data-category="napkin" data-from="<?php echo htmlspecialchars($from); ?>" data-to="<?php echo htmlspecialchars($to); ?>">
-                                                &#8377;<?php echo number_format($m['femi9_value'], 2); ?>
+                                                &#8377;<?php echo number_format($m['femi9_value'], 2); ?><br/><small>(<?php echo number_format($m['femi9'], 2); ?> pts)</small>
                                             </td>
                                             <td class="num"><?php echo $m['femi9_pct'] === null ? 'No target' : number_format($m['femi9_pct'], 2) . '%'; ?></td>
-                                            <td class="num"><?php echo number_format($m['femi9'], 2); ?> pts</td>
                                         </tr>
                                         <?php endforeach; ?>
                                     </tbody>
