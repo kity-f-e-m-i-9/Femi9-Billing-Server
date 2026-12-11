@@ -10,6 +10,14 @@ $_tp_can_invoice = $_menu_tp_row && (int)$_menu_tp_row['stock_initialized'] === 
             <a href="dashboard.php"><i class="material-icons-two-tone">dashboard</i>Dashboard</a>
         </li>
 
+        <!-- 2026-12-10 ask: its own dedicated page, not the whole Dashboard
+             scrolled down to it ("dashboard la irukkura template ahh katta
+             venam") — shows just the Stage Requirements card (Napkin/
+             Diaper/Balance per level), nothing else. -->
+        <li>
+            <a href="gbc-chapter5.php"><i class="material-icons-two-tone">military_tech</i>GBC Chapter 5</a>
+        </li>
+
         <li>
             <a href="mis-report.php"><i class="material-icons-two-tone">assessment</i>MIS Report</a>
         </li>

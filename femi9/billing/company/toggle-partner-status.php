@@ -26,7 +26,7 @@ if (!$id) { echo json_encode(['success' => false]); exit; }
 // Company-side sessions need the matching Edit permission (Sales BDM is
 // scoped separately below instead, since it has no admin_log row).
 if (($Login_user_TYPEvl ?? '') !== 'salesbdm') {
-    if (!hasPermission($type === 'tp' ? 'territory_partner_edit' : 'channel_partner_edit')) {
+    if (!hasPermission($type === 'tp' ? 'territory_partner_toggle_status' : 'channel_partner_toggle_status')) {
         echo json_encode(['success' => false]); exit;
     }
 }

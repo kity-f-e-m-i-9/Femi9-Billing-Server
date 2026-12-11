@@ -818,6 +818,12 @@ try {
         .gbc-reqs-card { background:#fff; border-radius:14px; box-shadow:0 2px 12px rgba(0,0,0,0.08); padding:22px 26px; margin-top:16px; }
         .gbc-reqs-title { font-size:18px; font-weight:700; color:#343a40; margin-bottom:18px; }
         .gbc-reqs-title small { font-weight:500; color:#868e96; font-size:14px; }
+        /* 2026-12-10 ask: Stage Requirements card now hidden by default,
+           only shown when the TP clicks the GBC Chapter 5 hero card above
+           it ("GBC Chapter 5 ahh click panna varattum") — was previously
+           always-visible. */
+        #gbcHeroCard { cursor:pointer; }
+        .gbc-hero-click-hint { font-size:11px; opacity:.85; margin:6px 0 0; position:relative; z-index:1; }
         .gbc-reqs-list { display:flex; flex-direction:column; gap:12px; }
         .gbc-reqs-row {
             display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
@@ -1321,7 +1327,7 @@ try {
                                             $gbcCombinedAdjustedPoints = gbcCombinedPoints($gbcCombinedAdjustedEligible);
                                         ?>
                                         <div class="gbc-hero-row">
-                                        <div class="gbc-hero" style="background:linear-gradient(135deg, <?=$gbcTheme['from']?> 0%, <?=$gbcTheme['to']?> 100%);" id="gbcHeroCard">
+                                        <div class="gbc-hero" style="background:linear-gradient(135deg, <?=$gbcTheme['from']?> 0%, <?=$gbcTheme['to']?> 100%);" id="gbcHeroCard" role="button" tabindex="0" onclick="gbcToggleStageReqs()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gbcToggleStageReqs();}">
                                             <div class="gbc-hero-top">
                                                 <div class="gbc-hero-title">
                                                     <div class="gbc-hero-icon" id="gbcHeroIcon"><?=gbcBadgeHtml($gbcTheme, $gbcAssetsBase, $gbcLabel, 38)?></div>
@@ -1331,6 +1337,7 @@ try {
                                                         <?php if ($gbcAchievedAt && $gbcCat !== 'not_qualified'): ?>
                                                         <p class="gbc-hero-achieved-date">Achieved on <?=date('d-m-Y h:i A', strtotime($gbcAchievedAt))?></p>
                                                         <?php endif; ?>
+                                                        <p class="gbc-hero-click-hint" id="gbcHeroClickHint">&#9660; Tap to view Stage Requirements</p>
                                                     </div>
                                                 </div>
                                             </div>
@@ -2072,6 +2079,21 @@ try {
                                                 }, 400);
                                             }
                                         })();
+
+                                        // 2026-12-10 ask: Stage Requirements card is hidden by default now —
+                                        // clicking the GBC Chapter 5 hero card above toggles it open/closed.
+                                        function gbcToggleStageReqs() {
+                                            var card = document.getElementById('gbcReqsCard');
+                                            var hint = document.getElementById('gbcHeroClickHint');
+                                            if (!card) return;
+                                            var isHidden = (card.style.display === 'none' || !card.style.display);
+                                            card.style.display = isHidden ? '' : 'none';
+                                            if (hint) hint.innerHTML = isHidden ? '&#9650; Tap to hide Stage Requirements' : '&#9660; Tap to view Stage Requirements';
+                                            if (isHidden) {
+                                                setTimeout(function () { card.scrollIntoView({behavior:'smooth', block:'start'}); }, 50);
+                                            }
+                                        }
+
                                         </script>
 
                                         <?php
@@ -2084,7 +2106,7 @@ try {
                                             // own theme colour, same convention as the roadmap above.
                                             $gbcStageReqs = gbcStageRequirements($gbcProgress['target']);
                                         ?>
-                                        <div class="gbc-reqs-card">
+                                        <div class="gbc-reqs-card" id="gbcReqsCard" style="display:none;">
                                             <div class="gbc-reqs-title">GBC Chapter 5 &mdash; Stage Requirements <small>(based on your own Target)</small></div>
                                             <div class="gbc-reqs-list">
                                                 <?php foreach ($gbcStageReqs as $__sr):
@@ -2122,9 +2144,11 @@ try {
                                                             <span>Diaper 50%: <b>&#8377;<?=number_format($__sr['diaper_required'],0)?></b></span>
                                                             <span>Diaper Achieved: <b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></span>
                                                             <span>Diaper Balance: <b><?=$__srDiaperBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srDiaperBal,0)?></b></span>
-                                                        <?php else: ?>
+                                        <?php else: ?>
                                                             <span>Target (Napkin or Diaper): <b>&#8377;<?=number_format($__sr['combined_required'],0)?></b></span>
-                                                            <span>Achieved: <b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?></b></span>
+                                                            <span>Napkin Achieved: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></span>
+                                                            <span>Diaper Achieved: <b>&#8377;<?=number_format($gbcDiaperExtra,0)?></b></span>
+                                                            <span>Achieved (Combined): <b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?></b></span>
                                                             <span>Balance: <b><?=$__srCombinedBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srCombinedBal,0)?></b></span>
                                                         <?php endif; ?>
                                                     </div>
