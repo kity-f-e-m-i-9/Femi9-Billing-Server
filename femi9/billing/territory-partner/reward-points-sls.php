@@ -3,6 +3,7 @@
  * Reward Points (Sales) - Territory Partner
  */
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "reward_points_sls", "view");
 include("config.php");
 error_reporting(0);
 ini_set('display_errors', 0);

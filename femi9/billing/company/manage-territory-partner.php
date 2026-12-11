@@ -4,6 +4,8 @@ require_once("include/PermissionCheck.php"); requirePermission('territory_partne
 error_reporting(0);
 $canEditTp   = hasPermission('territory_partner_edit');
 $canDeleteTp = hasPermission('territory_partner_delete');
+$canLoginAsTp = hasPermission('territory_partner_login_as');
+$canToggleTp  = hasPermission('territory_partner_toggle_status');
 require_once __DIR__ . '/../shared/EncryptionService.php';
 $_enc = new EncryptionService();
 function decryptPassword($enc, $hash) {
@@ -355,6 +357,7 @@ $i = 0;
                                     <thead>
                                         <tr>
                                             <th>#</th>
+                                            <th>Company Name</th>
                                             <th>Photo</th>
                                             <th>TP ID</th>
                                             <th>Name</th>
@@ -402,6 +405,7 @@ $i = 0;
                                     ?>
                                         <tr>
                                             <td style="color:#9ca3af;font-size:13px;"><?php echo ++$i; ?></td>
+                                            <td style="font-size:13.5px;"><?php echo htmlspecialchars((string)($tp['company_name'] ?: '—')); ?></td>
                                             <td>
                                                 <?php if ($tp['photo']): ?>
                                                     <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
@@ -525,11 +529,13 @@ $i = 0;
                                                     <a href="edit-territory-partner?tpid=<?php echo $enc_id; ?>" class="action-link" title="Edit">
                                                         <i class="material-icons-outlined" style="font-size:17px;color:#667eea;">edit</i>
                                                     </a>
-                                                    <?php if ($tp['is_active']): ?>
+                                                    <?php endif; ?>
+                                                    <?php if ($canLoginAsTp && $tp['is_active']): ?>
                                                     <a href="login-as-tp?tpid=<?php echo $enc_id; ?>" class="action-link" title="Login as this Territory Partner" target="_blank" rel="noopener">
                                                         <i class="material-icons-outlined" style="font-size:17px;color:#059669;">login</i>
                                                     </a>
                                                     <?php endif; ?>
+                                                    <?php if ($canToggleTp): ?>
                                                     <button type="button" class="action-link toggle-status-btn"
                                                             title="<?php echo $tp['is_active'] ? 'Deactivate' : 'Activate'; ?>"
                                                             data-id="<?php echo $enc_id; ?>"

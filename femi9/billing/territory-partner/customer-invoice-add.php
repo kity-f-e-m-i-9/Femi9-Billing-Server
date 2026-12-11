@@ -1,5 +1,6 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "customer_invoice_add", "add");
 date_default_timezone_set("Asia/Kolkata");
 error_reporting(0);
 include("config.php");

@@ -11,7 +11,7 @@
 // company session at all — both stay logged in independently in the same
 // browser, same as the TP bridge.
 include("checksession.php");
-require_once("include/PermissionCheck.php"); requirePermission('channel_partner');
+require_once("include/PermissionCheck.php"); requirePermission('channel_partner_login_as');
 
 $cpid = (int) base64_decode($_GET['cpid'] ?? '');
 if ($cpid <= 0) {

@@ -1,5 +1,6 @@
 <?php
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "purchase_order_manage", "delete");
 include("config.php");
 require_once __DIR__ . '/../shared/TpCourierPayment.php';
 error_reporting(0);
