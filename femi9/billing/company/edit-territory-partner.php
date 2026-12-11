@@ -402,6 +402,24 @@ $preselected_json = json_encode(array_map(function($loc) {
                                                 </select>
                                             </div>
 
+                                            <?php
+                                            // Role (sidebar/page visibility) — shared/PortalRolePermissions.php.
+                                            // Defaults to "Full Access" for every existing TP, so leaving this
+                                            // untouched never changes current behaviour.
+                                            require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+                                            ensureDefaultFullAccessRole($db_conn, 'tp');
+                                            $_tpRoles = $db_conn->query("SELECT id, role_name FROM portal_roles WHERE portal_type='tp' ORDER BY is_default DESC, role_name ASC");
+                                            $_tpCurrentRoleId = getPortalLoginRoleId($db_conn, 'tp', (int) $tp['id']);
+                                            ?>
+                                            <div class="mb-3">
+                                                <label class="form-label">Role (TP Portal Access)</label>
+                                                <select name="tp_role_id" class="form-control">
+                                                    <?php while ($_tpRoleRow = $_tpRoles->fetch_assoc()): ?>
+                                                    <option value="<?=$_tpRoleRow['id']?>" <?=((int)$_tpRoleRow['id']===$_tpCurrentRoleId)?'selected':''?>><?=htmlspecialchars($_tpRoleRow['role_name'])?></option>
+                                                    <?php endwhile; ?>
+                                                </select>
+                                            </div>
+
                                         </div>
                                     </div>
                                 </div>

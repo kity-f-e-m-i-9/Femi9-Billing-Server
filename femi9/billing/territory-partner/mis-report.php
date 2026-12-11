@@ -1,5 +1,6 @@
 <?php
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "mis_report", "view");
 include("config.php");
 require_once __DIR__ . '/../shared/TpProductType.php';
 error_reporting(E_ALL);          // TEMP DEBUG — set back to 0 once the 500 is diagnosed

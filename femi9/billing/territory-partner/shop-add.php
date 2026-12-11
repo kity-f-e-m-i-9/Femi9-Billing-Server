@@ -1,5 +1,7 @@
 <?php
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "shop_add", "add");
+$_tpShowShopGst = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'shop_add', 'gst');
 include("config.php");
 error_reporting(0);
 date_default_timezone_set("Asia/Kolkata");
@@ -174,9 +176,11 @@ document.addEventListener('DOMContentLoaded', function () {
 <textarea name="address" class="form-control" required></textarea>
 <br/>
 
+<?php if ($_tpShowShopGst): ?>
 <label class="form-label">GST Number</label>
 <input type="text" name="gstin" class="form-control">
 <br/>
+<?php endif; ?>
 
 <button type="submit" name="add-superstockiest" onclick="return confirm('Please make a confirm');" class="btn btn-primary">
     <i class="material-icons">add</i>Add

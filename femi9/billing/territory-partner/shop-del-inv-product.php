@@ -1,5 +1,6 @@
 <?php
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "shop_invoice_add", "edit");
 include("config.php");
 require_once("include/ShopInvoiceHistory.php");
 require_once __DIR__ . '/../shared/TpShopInvoiceActionRequest.php';

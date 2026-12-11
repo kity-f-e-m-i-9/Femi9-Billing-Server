@@ -138,4 +138,11 @@ if (!isset($_SESSION['LOGIN_USER_ID'])) {
 if (!isset($_SESSION['LOGIN_USER_NAME'])) {
     $_SESSION['LOGIN_USER_NAME'] = $result_LoGuserDtails['name'];
 }
+
+// Role-based page/action visibility (shared/PortalRolePermissions.php) —
+// resolved fresh every request (cheap, 2 lookups, cached per-process) so a
+// role change by Company takes effect on the TP's very next page load, no
+// re-login needed.
+require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+$_SESSION['TP_ROLE_ID'] = getPortalLoginRoleId($db_conn, 'tp', (int) $result_LoGuserDtails['id']);
 ?>

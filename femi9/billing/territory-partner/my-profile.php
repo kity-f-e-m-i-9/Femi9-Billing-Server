@@ -1,7 +1,11 @@
 <?php require_once __DIR__ . '/../shared/safe-upload.php';
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "my_profile", "view");
 include("config.php");
 error_reporting(0);
+$_tpShowMobile = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'my_profile', 'mobile');
+$_tpShowGst = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'my_profile', 'gst');
+$_tpShowBank = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'my_profile', 'bank');
 
 $advBalance = 0;
 $tp_id = (int) $Login_user_IDvl;
@@ -25,7 +29,11 @@ $stmtProf->close();
 if (isset($_REQUEST['updateprofile'])) {
     $name          = str_replace("'", "&#39;", $_REQUEST['name']          ?? '');
     $email         = str_replace("'", "&#39;", $_REQUEST['email']         ?? '');
-    $gstin         = str_replace("'", "&#39;", $_REQUEST['gstin']         ?? '');
+    // If the GSTIN field is hidden for this TP's role, the form never
+    // submits it — keep the existing stored value instead of blanking it.
+    $gstin         = $_tpShowGst
+        ? str_replace("'", "&#39;", $_REQUEST['gstin'] ?? '')
+        : ($result_tp['gstin'] ?? '');
     $company_name  = str_replace("'", "&#39;", $_REQUEST['companyname']   ?? '');
     $branch_line1  = str_replace("'", "&#39;", $_REQUEST['branch_line1']  ?? '');
     $branch_line2  = str_replace("'", "&#39;", $_REQUEST['branch_line2']  ?? '');
@@ -38,13 +46,14 @@ if (isset($_REQUEST['updateprofile'])) {
     $stmtUpd->execute();
     $stmtUpd->close();
 
-    // Bank/profile details
-    $acname          = $_REQUEST['acname']          ?? '';
-    $acnumber        = $_REQUEST['acnumber']        ?? '';
-    $bankname        = $_REQUEST['bankname']        ?? '';
-    $branchname      = $_REQUEST['branchname']      ?? '';
-    $ifsc            = $_REQUEST['ifsc']            ?? '';
-    $upinumber       = $_REQUEST['upinumber']       ?? '';
+    // Bank/profile details — same "hidden field keeps its stored value"
+    // rule as GSTIN above, when this TP's role hides Bank Details entirely.
+    $acname          = $_tpShowBank ? ($_REQUEST['acname']     ?? '') : ($result_profile['acname']     ?? '');
+    $acnumber        = $_tpShowBank ? ($_REQUEST['acnumber']   ?? '') : ($result_profile['acnumber']   ?? '');
+    $bankname        = $_tpShowBank ? ($_REQUEST['bankname']   ?? '') : ($result_profile['bankname']   ?? '');
+    $branchname      = $_tpShowBank ? ($_REQUEST['branchname'] ?? '') : ($result_profile['branchname'] ?? '');
+    $ifsc            = $_tpShowBank ? ($_REQUEST['ifsc']       ?? '') : ($result_profile['ifsc']       ?? '');
+    $upinumber       = $_tpShowBank ? ($_REQUEST['upinumber']  ?? '') : ($result_profile['upinumber']  ?? '');
     $companyname     = $_REQUEST['companyname']     ?? '';
     $deliveryaddress = $_REQUEST['deliveryaddress'] ?? '';
 
@@ -135,17 +144,21 @@ if (isset($_REQUEST['updateprofile'])) {
 <input type="text" required name="name" value="<?php echo htmlspecialchars($result_tp['name'] ?? ''); ?>" class="form-control">
 <br/>
 
+<?php if ($_tpShowMobile): ?>
 <label class="form-label">Mobile Number</label>
 <input type="text" value="<?php echo htmlspecialchars($result_tp['mobile'] ?? ''); ?>" disabled class="form-control">
 <br/>
+<?php endif; ?>
 
 <label class="form-label">Email ID</label>
 <input type="email" name="email" value="<?php echo htmlspecialchars($result_tp['email'] ?? ''); ?>" class="form-control">
 <br/>
 
+<?php if ($_tpShowGst): ?>
 <label class="form-label">GSTIN</label>
 <input type="text" name="gstin" value="<?php echo htmlspecialchars($result_tp['gstin'] ?? ''); ?>" class="form-control">
 <br/>
+<?php endif; ?>
 
 <label class="form-label">Company Name</label>
 <input type="text" name="companyname" value="<?php echo htmlspecialchars($result_tp['company_name'] ?? $result_profile['companyname'] ?? ''); ?>" class="form-control">
@@ -184,6 +197,7 @@ if (isset($_REQUEST['updateprofile'])) {
 <textarea name="deliveryaddress" class="form-control"><?php echo htmlspecialchars($result_profile['deliveryaddress'] ?? ''); ?></textarea>
 <br/>
 
+<?php if ($_tpShowBank): ?>
 <h5>Bank Details</h5>
 
 <label class="form-label">A/c Name</label>
@@ -209,6 +223,7 @@ if (isset($_REQUEST['updateprofile'])) {
 <label class="form-label">UPI Number</label>
 <input type="text" name="upinumber" value="<?php echo htmlspecialchars($result_profile['upinumber'] ?? ''); ?>" class="form-control">
 <br/>
+<?php endif; ?>
 
 <button type="submit" name="updateprofile" class="btn btn-primary"><i class="material-icons">update</i>Update</button>
 

@@ -1,5 +1,6 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "demofree_manage", "view");
 include("config.php");
 error_reporting(0);
 

@@ -1,5 +1,6 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "customer_manage", "edit");
 include("config.php");
 $prid = (int)base64_decode($_REQUEST['prid'] ?? '');
 $res  = mysqli_fetch_array(mysqli_query($db_conn, "SELECT * FROM customers WHERE id='".db_esc($prid)."'"));

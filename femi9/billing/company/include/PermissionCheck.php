@@ -50,8 +50,11 @@ function allowedPermissionKeys(): array
         'bonus_calculator', 'manage_bonus_points', 'manage_bonus_points_edit', 'manage_bonus_points_delete',
         'partner_location',
         'channel_partner', 'channel_partner_edit', 'channel_partner_delete',
+        'channel_partner_login_as', 'channel_partner_toggle_status',
         'territory_partner', 'territory_partner_edit', 'territory_partner_delete',
+        'territory_partner_login_as', 'territory_partner_toggle_status',
         'stock_transfers', 'internal_transfer',
+        'portal_roles', 'company_roles',
     ];
 }
 
@@ -80,6 +83,12 @@ function ensureGranularPermissionColumns(mysqli $db): void
         'manage_payment_entry_edit', 'manage_payment_entry_delete',
         'consolidated_payment_entry_edit', 'consolidated_payment_entry_delete',
         'manage_bonus_points_edit', 'manage_bonus_points_delete',
+        // 'portal_roles' is a plain base key (not a View/Edit/Delete sub-key
+        // of an existing module like the others above), but it migrates in
+        // the exact same way — a brand-new admin_log column added lazily
+        // the first time anything touches it, so a fresh/out-of-sync DB
+        // self-heals instead of a query failing on an unknown column.
+        'portal_roles', 'company_roles',
     ];
     foreach ($newColumns as $col) {
         $res = $db->query("SHOW COLUMNS FROM admin_log LIKE '{$col}'");
@@ -95,6 +104,26 @@ function ensureGranularPermissionColumns(mysqli $db): void
     // only; after that the two permissions are independent.
     $sbdmCols = ['salesbdm_manage' => 'ms', 'salesbdm_manage_edit' => 'ms_edit', 'salesbdm_manage_delete' => 'ms_delete'];
     foreach ($sbdmCols as $col => $seedFrom) {
+        $res = $db->query("SHOW COLUMNS FROM admin_log LIKE '{$col}'");
+        if ($res && $res->num_rows === 0) {
+            $db->query("ALTER TABLE admin_log ADD COLUMN `{$col}` TINYINT(1) NOT NULL DEFAULT 0");
+            $db->query("UPDATE admin_log SET `{$col}` = `{$seedFrom}`");
+        }
+    }
+
+    // "Login As" / "Active-Inactive toggle" used to be bundled inside the
+    // plain *_edit permission for Channel Partner and Territory Partner (a
+    // sub-user who could Edit could also always Login-As/Toggle-Status).
+    // Splitting them into their own columns must not silently revoke that
+    // existing access, so each new column is seeded from its own module's
+    // *_edit value at creation time only — after that they're independent.
+    $actionSplitCols = [
+        'channel_partner_login_as' => 'channel_partner_edit',
+        'channel_partner_toggle_status' => 'channel_partner_edit',
+        'territory_partner_login_as' => 'territory_partner_edit',
+        'territory_partner_toggle_status' => 'territory_partner_edit',
+    ];
+    foreach ($actionSplitCols as $col => $seedFrom) {
         $res = $db->query("SHOW COLUMNS FROM admin_log LIKE '{$col}'");
         if ($res && $res->num_rows === 0) {
             $db->query("ALTER TABLE admin_log ADD COLUMN `{$col}` TINYINT(1) NOT NULL DEFAULT 0");

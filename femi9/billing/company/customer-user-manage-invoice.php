@@ -9,6 +9,12 @@ $getinvuser="customer";
 $displaytitle="Manage Invoice - Customer";
 $lablenamedisplay="Customer Name";
 $tablename="customers";
+
+$_invStatusColMng = $db_conn->query("SHOW COLUMNS FROM invoice LIKE 'status'");
+if ($_invStatusColMng && $_invStatusColMng->num_rows === 0) {
+    $db_conn->query("ALTER TABLE invoice ADD COLUMN status ENUM('confirmed','draft') NOT NULL DEFAULT 'confirmed' AFTER total");
+}
+$se_inv_status = trim((string)($_REQUEST['se_inv_status'] ?? ''));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -136,6 +142,14 @@ $from_date = date ("Y-m-d", strtotime("-2 days", strtotime($to_date)));
 <label class="form-label">To Date</label>
 <input type="date" required="" name="todate" value="<?=$to_date;?>" class="form-control" onkeypress="restrictSpecialChars(event)">
 </div>
+<div id="searchleftcont">
+<label class="form-label">Status</label>
+<select name="se_inv_status" class="form-control">
+<option value="">All Statuses</option>
+<option value="confirmed" <?=($se_inv_status === 'confirmed' ? 'selected' : '')?>>Confirmed</option>
+<option value="draft" <?=($se_inv_status === 'draft' ? 'selected' : '')?>>Draft</option>
+</select>
+</div>
 <div id="searchbuttoncont">
 <button type="submit" name="sedatas" class="btn btn-primary"><i class="material-icons">search</i>Search</button>
 </div>
@@ -193,8 +207,15 @@ $i= $start_from;
                                             </thead>
 											
 											<tbody>
-										<?php $select_product_list="select * from invoice where user_type=? and date between ? and ? order by id desc";
-										$fetch_product_list=db_q($db_conn,$select_product_list,[$Login_user_TYPEvl,$from_date,$to_date]);
+										<?php
+										$select_product_list="select * from invoice where user_type=? and date between ? and ?";
+										$select_product_list_params=[$Login_user_TYPEvl,$from_date,$to_date];
+										if ($se_inv_status === 'confirmed' || $se_inv_status === 'draft') {
+											$select_product_list .= " and status=?";
+											$select_product_list_params[] = $se_inv_status;
+										}
+										$select_product_list .= " order by id desc";
+										$fetch_product_list=db_q($db_conn,$select_product_list,$select_product_list_params);
 										while($result_product_list=mysqli_fetch_array($fetch_product_list))
 										{
 											//customer details
@@ -262,6 +283,9 @@ else if($Total_Receipt_amount>0 && $totalamount==$Total_Receipt_amount)
 													
 													
 													<td style="white-space:nowrap;">
+													<?php if(($result_product_list["status"] ?? 'confirmed') === 'draft'){?>
+<span class="badge" style="background:#f59e0b;color:#fff;" title="Save as Draft was used — no payment recorded, no stock moved yet">DRAFT</span>
+<?php }?>
 													<?php if($result_product_list["sub_total"]>0){?>
 <div style="display:flex;align-items:center;gap:8px;">
 <a href="customer-user-invoice-print?invoiceid=<?php echo base64_encode($result_product_list["inv_id"]);?>" title="Print">
