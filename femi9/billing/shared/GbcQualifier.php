@@ -137,9 +137,6 @@ function gbcPointsCountedPurchase(float $napkinPurchase, float $diaperPurchase, 
 // @return array{napkin_eligible:float,diaper_extra:float,diaper_extra_eligible:float,
 //               points_counted:float,napkin_disabled:float,diaper_disabled_above_floor:float}
 function gbcPointsEligiblePurchase(mysqli $db_conn, int $tpId, float $napkinPurchase, float $diaperPurchase, float $target, string $from, string $to): array {
-    $diaperFloor = $target * 0.5;
-    $diaperExtra = max(0.0, $diaperPurchase - $diaperFloor);
-
     // Display-only — how much of the raw tp_invoices total was marked
     // Disabled (same convention as the floor: a disabled Diaper invoice is
     // treated as sitting inside the mandatory 50% floor first, which never
@@ -147,6 +144,18 @@ function gbcPointsEligiblePurchase(mysqli $db_conn, int $tpId, float $napkinPurc
     // points-earning "extra" portion).
     $napkinDisabled = gbcTpDisabledPurchaseByType($db_conn, $tpId, 'napkin', $from, $to);
     $diaperDisabled = gbcTpDisabledPurchaseByType($db_conn, $tpId, 'diaper', $from, $to);
+    return gbcPointsEligiblePurchaseFromValues($napkinPurchase, $diaperPurchase, $target, $napkinDisabled, $diaperDisabled);
+}
+
+// Same computation as gbcPointsEligiblePurchase() above, but given the
+// Disabled napkin/diaper totals already fetched elsewhere — no DB access.
+// See gbcComputeTpProgressFromPurchases()'s doc comment for why this split
+// exists (company/gbc-qualifier.php batches every TP's figures up front
+// instead of re-querying Disabled twice per TP here on top of the 6 queries
+// gbcComputeTpProgress() already ran).
+function gbcPointsEligiblePurchaseFromValues(float $napkinPurchase, float $diaperPurchase, float $target, float $napkinDisabled, float $diaperDisabled): array {
+    $diaperFloor = $target * 0.5;
+    $diaperExtra = max(0.0, $diaperPurchase - $diaperFloor);
     $diaperDisabledAboveFloor = max(0.0, $diaperDisabled - $diaperFloor);
 
     return [
@@ -322,6 +331,79 @@ function gbcTpReturnByType(mysqli $db_conn, int $tpId, string $productType, stri
     return (float)$row['total'];
 }
 
+// Batched version of gbcTpPurchaseByType() for a report that needs every
+// TP's own net purchase at once (company/gbc-qualifier.php) instead of
+// looping gbcTpPurchaseByType()'s 3 queries per TP (3 x N round-trips for N
+// TPs). Runs the same 3 underlying queries (gross / returned / disabled),
+// each ONE GROUP BY across every requested TP, then nets them per TP in
+// PHP — identical math to gbcTpPurchaseByType(), just batched. Returns
+// [tpId => ['net' => float, 'disabled' => float]], with every requested id
+// present (0.0 default) — 'disabled' is exposed too so a caller looping
+// many TPs (gbc-qualifier.php) can feed it straight into
+// gbcPointsEligiblePurchaseFromValues() instead of re-querying Disabled a
+// 2nd time per TP.
+function gbcTpPurchaseByTypeBatchMap(mysqli $db_conn, array $tpIds, string $productType, string $spanStart, string $spanEnd): array {
+    $tpIds = array_values(array_unique(array_map('intval', $tpIds)));
+    $out = array_fill_keys($tpIds, ['net' => 0.0, 'disabled' => 0.0]);
+    if (empty($tpIds)) return $out;
+    $idListInt = implode(',', $tpIds);
+    $idListStr = implode(',', array_map(fn($id) => "'" . $db_conn->real_escape_string((string)$id) . "'", $tpIds));
+
+    $gross = array_fill_keys($tpIds, 0.0);
+    $stmt = $db_conn->prepare("
+        SELECT territory_partner_id AS tp_id, COALESCE(SUM(total_amount), 0) AS total
+        FROM tp_invoices
+        WHERE territory_partner_id IN ($idListInt) AND product_type = ?
+          AND invoice_date BETWEEN ? AND ?
+        GROUP BY territory_partner_id
+    ");
+    $stmt->bind_param('sss', $productType, $spanStart, $spanEnd);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) { $gross[(int)$row['tp_id']] = (float)$row['total']; }
+    $stmt->close();
+
+    $returned = array_fill_keys($tpIds, 0.0);
+    $stmt = $db_conn->prepare("
+        SELECT urs.from_userid AS tp_id, COALESCE(SUM(uri.total), 0) AS total
+        FROM user_return_stock_items uri
+        INNER JOIN user_return_stock urs ON urs.returnid = uri.returnid
+        INNER JOIN products p ON p.id = uri.prid AND p.category = ?
+        WHERE urs.from_usertype = 'territory_partner' AND urs.from_userid IN ($idListStr)
+          AND urs.status = 'accept' AND urs.deleted_at IS NULL
+          AND uri.deleted_at IS NULL
+          AND urs.date BETWEEN ? AND ?
+        GROUP BY urs.from_userid
+    ");
+    $stmt->bind_param('sss', $productType, $spanStart, $spanEnd);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) { $returned[(int)$row['tp_id']] = (float)$row['total']; }
+    $stmt->close();
+
+    $disabled = array_fill_keys($tpIds, 0.0);
+    $stmt = $db_conn->prepare("
+        SELECT territory_partner_id AS tp_id, COALESCE(SUM(total_amount), 0) AS total
+        FROM tp_invoices
+        WHERE territory_partner_id IN ($idListInt) AND product_type = ? AND rwpoints_enable = 0
+          AND invoice_date BETWEEN ? AND ?
+        GROUP BY territory_partner_id
+    ");
+    $stmt->bind_param('sss', $productType, $spanStart, $spanEnd);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) { $disabled[(int)$row['tp_id']] = (float)$row['total']; }
+    $stmt->close();
+
+    foreach ($tpIds as $id) {
+        $out[$id] = [
+            'net'      => max(0.0, $gross[$id] - $returned[$id] - $disabled[$id]),
+            'disabled' => $disabled[$id],
+        ];
+    }
+    return $out;
+}
+
 function gbcResolveCategory(float $napkinPurchase, float $diaperPurchase, float $target): string {
     if ($target <= 0) { return 'not_qualified'; }
     $diaperRequirement = $target * 0.5;
@@ -349,6 +431,20 @@ function gbcComputeTpProgress(mysqli $db_conn, int $tpId, float $monthlyTarget, 
     $target = $monthlyTarget * $months;
     $napkinPurchase = gbcTpPurchaseByType($db_conn, $tpId, 'napkin', $from, $to);
     $diaperPurchase = gbcTpPurchaseByType($db_conn, $tpId, 'diaper', $from, $to);
+    return gbcComputeTpProgressFromPurchases($napkinPurchase, $diaperPurchase, $monthlyTarget, $months);
+}
+
+// Same computation as gbcComputeTpProgress() above, but given the TP's own
+// net Napkin/Diaper purchase already computed elsewhere — no DB access at
+// all. Split out so a caller looping over MANY TPs (company/gbc-qualifier.php
+// — previously called gbcComputeTpProgress() per TP, 6 queries each, ~1500
+// total round-trips for ~250 TPs) can batch-fetch every TP's purchase figures
+// in a handful of GROUP BY queries up front, then run this pure function per
+// TP with zero extra DB calls. $months is gbcMonthsCovered($from, $to),
+// passed in rather than recomputed per TP since it's the same for every TP
+// in one report's date range.
+function gbcComputeTpProgressFromPurchases(float $napkinPurchase, float $diaperPurchase, float $monthlyTarget, int $months): array {
+    $target = $monthlyTarget * $months;
     $combined = $napkinPurchase + $diaperPurchase;
     $combinedPct = $target > 0 ? round($combined / $target * 100, 1) : 0.0;
     $levelPct = round($combinedPct - 50, 1);
