@@ -14,6 +14,29 @@
 // Taluk's real parent is a DIVISION node (depth 4, hidden from this UI), so
 // district->taluk lookups walk through that intermediate layer.
 
+// Both getMsAssignedDistricts() and getMsAssignedTargetScopeNodes() load the
+// WHOLE active partner_location_nodes tree per call — fine for a single
+// call, but marketing/dashboard.php calls these once per team member (DM),
+// so an ASM with N subordinates re-ran this full-table load N times every
+// page load (confirmed: ~1600 active rows, ~80+ calls on a 9-DM team =
+// most of a multi-second page load). Cached per-request here, same fix
+// already applied to company/include/PartnerZones.php's getZoneTpIds().
+function _msLocationNodeCache($db_conn): array {
+    static $cache = null;
+    if ($cache !== null) { return $cache; }
+    $cache = [];
+    $res = $db_conn->query("SELECT id, parent_id, depth, name FROM partner_location_nodes WHERE is_active=1");
+    while ($row = $res->fetch_assoc()) {
+        $cache[(int)$row['id']] = [
+            'id'        => (int)$row['id'],
+            'parent_id' => $row['parent_id'] !== null ? (int)$row['parent_id'] : null,
+            'depth'     => (int)$row['depth'],
+            'name'      => $row['name'],
+        ];
+    }
+    return $cache;
+}
+
 function getMsAssignedDistricts($db_conn, int $msId): array {
     $stmtAss = $db_conn->prepare(
         "SELECT location_id FROM marketing_staff_locations WHERE ms_id=?"
@@ -27,17 +50,7 @@ function getMsAssignedDistricts($db_conn, int $msId): array {
         return [];
     }
 
-    // Load the whole active tree once — small table, cheaper than N queries.
-    $allNodes = [];
-    $res = $db_conn->query("SELECT id, parent_id, depth, name FROM partner_location_nodes WHERE is_active=1");
-    while ($row = $res->fetch_assoc()) {
-        $allNodes[(int)$row['id']] = [
-            'id'        => (int)$row['id'],
-            'parent_id' => $row['parent_id'] !== null ? (int)$row['parent_id'] : null,
-            'depth'     => (int)$row['depth'],
-            'name'      => $row['name'],
-        ];
-    }
+    $allNodes = _msLocationNodeCache($db_conn);
 
     $districtIds = [];
     foreach ($assignedIds as $locId) {
@@ -124,16 +137,7 @@ function getMsAssignedTargetScopeNodes($db_conn, int $msId): array {
         return [];
     }
 
-    $allNodes = [];
-    $res = $db_conn->query("SELECT id, parent_id, depth, name FROM partner_location_nodes WHERE is_active=1");
-    while ($row = $res->fetch_assoc()) {
-        $allNodes[(int)$row['id']] = [
-            'id'        => (int)$row['id'],
-            'parent_id' => $row['parent_id'] !== null ? (int)$row['parent_id'] : null,
-            'depth'     => (int)$row['depth'],
-            'name'      => $row['name'],
-        ];
-    }
+    $allNodes = _msLocationNodeCache($db_conn);
 
     $scopeIds = [];
     foreach ($assignedIds as $locId) {

@@ -39,6 +39,41 @@ function nettedSalesReturn($db_conn, string $base, string $deductAction, string 
     return [$sales, $returns];
 }
 
+// How much of 'ot_deduct_undo' should actually come out of the displayed
+// Sales Qty figure — grouped by ref_id (= ot_sales.tempid, the SAME ref_id
+// otDeduct() wrote the original deduction under — see ot-sale-delete.php's
+// otDeductUndo() call), NOT a flat sum across the whole product/date/
+// warehouse scope like the old code used. A deleted OT sale (ot-sale-
+// delete.php — the bill itself removed, never a customer return) can be
+// removed minutes, hours or days after it was originally deducted+confirmed,
+// so this is intentionally NOT grouped by created_at the way
+// nettedSalesReturn()'s same-second edit-pairing is — any ref_id match is
+// enough. Capped per ref_id at min(that ref_id's own ot_deduct, its own
+// ot_deduct_undo) within this exact scope, so an undo can never cancel out
+// MORE than what this same query already counted as a sale for that ref_id
+// — if the original deduct happened outside this date range, it was never
+// added to this period's Sales Qty to begin with, so nothing here should be
+// subtracted for it either.
+// Fixes a real bug: a brand-new, unrelated OT sale confirmed the same day a
+// completely different OT sale got deleted was wrongly cancelled down to 0
+// — the old flat sum had no ref_id tie at all, so the deleted sale's undo
+// wiped out the new sale's own count purely because they shared the same
+// product/date/warehouse.
+function nettedOtDeductUndo($db_conn, string $base): int {
+    $sql = "SELECT ref_id,
+                   SUM(CASE WHEN action='ot_deduct' THEN qty ELSE 0 END) AS d,
+                   SUM(CASE WHEN action='ot_deduct_undo' THEN qty ELSE 0 END) AS u
+            FROM stock_ledger
+            WHERE $base AND action IN ('ot_deduct','ot_deduct_undo')
+            GROUP BY ref_id";
+    $res = mysqli_query($db_conn, $sql);
+    $undo = 0;
+    while ($row = mysqli_fetch_assoc($res)) {
+        $undo += min((int)$row['d'], (int)$row['u']);
+    }
+    return $undo;
+}
+
 // Net stock movement for one product over an inclusive date range, read
 // entirely from stock_ledger — the one table StockService guarantees is
 // warehouse-scoped and complete for every write since it was introduced
@@ -106,7 +141,12 @@ function computeStockMovement($db_conn, $prid, $fromDate, $toDate, $companyIdsSq
     // don't pad both Sales Qty and Return Qty — see nettedSalesReturn().
     [$userSalesN, $userReturnN] = nettedSalesReturn($db_conn, $base, 'deduct', 'reverse_deduct');
     [$otSalesN, $otReturnN]     = nettedSalesReturn($db_conn, $base, 'ot_deduct', 'ot_reverse');
-    $total_sales        = $userSalesN + $otSalesN - $otDeductUndo;
+    // Netted per ref_id (not a flat product/date/warehouse-wide sum) so a
+    // deleted OT sale only cancels its OWN contribution out of Sales Qty,
+    // never an unrelated different sale that happens to land in the same
+    // scope — see nettedOtDeductUndo()'s own doc comment.
+    $otDeductUndoNetted = nettedOtDeductUndo($db_conn, $base);
+    $total_sales        = $userSalesN + $otSalesN - $otDeductUndoNetted;
     $total_sales_return = $userReturnN + $otReturnN - $otReverseUndo;
 
     // Demo/Free/Damage Qty — goods that left as demo, free giveaway, or
@@ -321,11 +361,14 @@ function datewiseNetSalesTotal($db_conn, int $prid, string $fromDate, string $to
     };
     [$userSalesN,] = nettedSalesReturn($db_conn, $base, 'deduct', 'reverse_deduct');
     [$otSalesN,]   = nettedSalesReturn($db_conn, $base, 'ot_deduct', 'ot_reverse');
-    // Net of ot_deduct_undo — a sale that was later DELETED (ot-sale-
-    // delete.php, not a customer return) shouldn't still count here. See
-    // computeStockMovement()'s identical note.
-    $otDeductUndo = $sum("SELECT COALESCE(SUM(qty),0) FROM stock_ledger WHERE $base AND action='ot_deduct_undo'");
-    return $userSalesN + $otSalesN - $otDeductUndo;
+    // Net of ot_deduct_undo, matched per ref_id (not a flat scope-wide sum)
+    // so a sale that was later DELETED (ot-sale-delete.php, not a customer
+    // return) only cancels its own contribution, never an unrelated sale
+    // that happens to share the same product/date/warehouse — see
+    // computeStockMovement()'s identical note and nettedOtDeductUndo()'s own
+    // doc comment.
+    $otDeductUndoNetted = nettedOtDeductUndo($db_conn, $base);
+    return $userSalesN + $otSalesN - $otDeductUndoNetted;
 }
 
 // Internal Transfer Qty for one product, scoped to a single warehouse

@@ -1,7 +1,11 @@
 <?php require_once __DIR__ . '/../shared/csrf-guard.php'; femi_csrf_guard();
 // Start session if not already started
-ini_set('session.gc_maxlifetime', 18000); // match 5-hour app timeout; php.ini default (24min) was killing idle sessions
 if (session_status() === PHP_SESSION_NONE) {
+    // match 5-hour app timeout; php.ini default (24min) was killing idle sessions.
+    // Must run before session_start() — several AJAX endpoints call session_start()
+    // themselves before include()-ing this file, and ini_set() for a session.*
+    // directive throws a warning (and is a no-op) once a session is already active.
+    ini_set('session.gc_maxlifetime', 18000);
     if (!is_dir(session_save_path()) || !is_writable(session_save_path())) {
         session_save_path(sys_get_temp_dir());
     }

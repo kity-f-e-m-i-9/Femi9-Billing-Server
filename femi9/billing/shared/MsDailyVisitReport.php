@@ -56,10 +56,17 @@ function getMsDailyVisitRows(mysqli $db_conn, string $from, string $to, array $o
 
     // order_category is self-migrating (added by order_action.php when a No
     // Order is first submitted) — guard so this shared query never runs
-    // before that column exists on a fresh deploy.
-    $_catCol = $db_conn->query("SHOW COLUMNS FROM ms_orders LIKE 'order_category'");
-    if ($_catCol && $_catCol->num_rows === 0) {
-        $db_conn->query("ALTER TABLE ms_orders ADD COLUMN order_category ENUM('napkin','diaper') NULL DEFAULT NULL AFTER new_order");
+    // before that column exists on a fresh deploy. Checked once per
+    // request (this function is called once per team member on
+    // marketing/dashboard.php, so an unguarded SHOW COLUMNS here re-ran
+    // the same schema check once per DM every page load).
+    static $_orderCategoryChecked = false;
+    if (!$_orderCategoryChecked) {
+        $_catCol = $db_conn->query("SHOW COLUMNS FROM ms_orders LIKE 'order_category'");
+        if ($_catCol && $_catCol->num_rows === 0) {
+            $db_conn->query("ALTER TABLE ms_orders ADD COLUMN order_category ENUM('napkin','diaper') NULL DEFAULT NULL AFTER new_order");
+        }
+        $_orderCategoryChecked = true;
     }
 
     $sql = "

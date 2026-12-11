@@ -304,7 +304,7 @@ $preselected_json = json_encode(array_map(function($loc) {
 
                                             <div class="mb-3">
                                                 <label class="form-label">Photo <span class="text-muted" style="font-size:12px;">(leave blank to keep current)</span></label>
-                                                <?php if ($cp['photo']): ?>
+                                                <?php if ($cp['photo'] && is_file(__DIR__ . '/cp_photo/' . $cp['photo'])): ?>
                                                     <div class="mb-2">
                                                         <img src="cp_photo/<?php echo htmlspecialchars($cp['photo']); ?>"
                                                              style="width:52px;height:52px;border-radius:6px;object-fit:cover;border:1px solid #e0e0e0;">

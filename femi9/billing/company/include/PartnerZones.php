@@ -19,6 +19,16 @@
 
 function ensurePartnerZonesTables(mysqli $db_conn): void
 {
+    // Called once per zone by getZoneDistrictNodeIds() — on a page that
+    // loops over every zone (e.g. the Zone Leaderboard, 6 zones) that was
+    // 6 round-trips of 2 CREATE TABLE IF NOT EXISTS statements each, on
+    // every single page load, for every logged-in TP all day. Tables are
+    // created once ever; once this process has confirmed they exist there
+    // is nothing left to check for the rest of this request.
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
     $db_conn->query("
         CREATE TABLE IF NOT EXISTS partner_zones (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -111,26 +121,49 @@ function getZoneDistrictNames(mysqli $db_conn, int $zoneId): array
  * inside this zone's districts — same case-insensitive name match as
  * salesbdm/include/BdmTpScope.php's getBdmAssignedTpIds().
  */
-function getZoneTpIds(mysqli $db_conn, int $zoneId, bool $includeInactive = false): array
+/**
+ * Loads every territory_partners row's (id, is_active, normalized district)
+ * ONCE per request (static cache) instead of the plain-SQL version's
+ * LOWER(TRIM(COALESCE(NULLIF(...)))) WHERE clause — wrapping the matched
+ * columns in functions makes that clause non-sargable (MySQL can't use any
+ * index on assigned_district/branch_district for it), forcing a full table
+ * scan every single call. getZoneTpIds() used to call this per zone (6
+ * zones = 6 full scans) on every single TP/company page that renders a
+ * Zone Leaderboard — this collapses that back down to one table read per
+ * request, with the per-zone name matching done in PHP memory instead.
+ */
+function _tpZoneDistrictCache(mysqli $db_conn): array
 {
-    $names = array_map(fn($n) => mb_strtolower(trim($n)), getZoneDistrictNames($db_conn, $zoneId));
-    if (empty($names)) return [];
+    static $cache = null;
+    if ($cache !== null) return $cache;
 
     $_col = $db_conn->query("SHOW COLUMNS FROM territory_partners LIKE 'assigned_district'");
     if ($_col && $_col->num_rows === 0) {
         $db_conn->query("ALTER TABLE territory_partners ADD COLUMN assigned_district VARCHAR(100) DEFAULT NULL AFTER branch_district");
     }
 
-    $placeholders = implode(',', array_fill(0, count($names), '?'));
-    $types = str_repeat('s', count($names));
-    $activeClause = $includeInactive ? '' : 'is_active = 1 AND ';
-    $stmt = $db_conn->prepare("
-        SELECT id FROM territory_partners
-        WHERE {$activeClause}LOWER(TRIM(COALESCE(NULLIF(assigned_district,''), branch_district))) IN ($placeholders)
-    ");
-    $stmt->bind_param($types, ...$names);
-    $stmt->execute();
-    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-    $stmt->close();
-    return array_map(fn($r) => (int)$r['id'], $rows);
+    $cache = [];
+    $res = $db_conn->query("SELECT id, is_active, COALESCE(NULLIF(assigned_district,''), branch_district) AS district FROM territory_partners");
+    while ($row = $res->fetch_assoc()) {
+        $cache[] = [
+            'id'       => (int) $row['id'],
+            'active'   => (int) $row['is_active'] === 1,
+            'district' => mb_strtolower(trim((string) $row['district'])),
+        ];
+    }
+    return $cache;
+}
+
+function getZoneTpIds(mysqli $db_conn, int $zoneId, bool $includeInactive = false): array
+{
+    $names = array_map(fn($n) => mb_strtolower(trim($n)), getZoneDistrictNames($db_conn, $zoneId));
+    if (empty($names)) return [];
+    $nameSet = array_flip($names);
+
+    $out = [];
+    foreach (_tpZoneDistrictCache($db_conn) as $tp) {
+        if (!$includeInactive && !$tp['active']) continue;
+        if (isset($nameSet[$tp['district']])) $out[] = $tp['id'];
+    }
+    return $out;
 }

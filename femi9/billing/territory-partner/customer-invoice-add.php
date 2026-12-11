@@ -283,7 +283,7 @@ $keepSavedDate = !tpInvoiceDateAllowed($editInvoiceDateVal)
 // native picker from ever committing a value into it.
 // Never into the previous month: Math.max(1, ...) stops at the 1st.
 var editToday = new Date();
-var editInvoiceMinDate = new Date(editToday.getFullYear(), editToday.getMonth(), Math.max(1, editToday.getDate() - 4));
+var editInvoiceMinDate = new Date(editToday.getFullYear(), editToday.getMonth(), Math.max(1, editToday.getDate() - 2));
 var editPicker = flatpickr("#editInvoiceDate", {
     dateFormat: "Y-m-d", altFormat: "d-m-Y", altInput: true,
     maxDate: "today", minDate: editInvoiceMinDate,
@@ -655,7 +655,7 @@ while ($rc = mysqli_fetch_array($res_custs)) {
 // flatpickr's, letting any date through. disableMobile stops the same
 // native picker being used on phones.
 var today = new Date();
-var invoiceMinDate = new Date(today.getFullYear(), today.getMonth(), Math.max(1, today.getDate() - 4));
+var invoiceMinDate = new Date(today.getFullYear(), today.getMonth(), Math.max(1, today.getDate() - 2));
 var invoiceDateOpts = {
     dateFormat: "Y-m-d", altFormat: "d-m-Y", altInput: true,
     maxDate: "today", minDate: invoiceMinDate, disableMobile: true

@@ -333,7 +333,7 @@ $stmt_states->close();
                                                        class="form-control" maxlength="100">
                                                 <br>
 
-                                                <div class="ot-extra-field"<?= $hideExtraFields ? ' style="display:none"' : '' ?>>
+                                                <div class="ot-extra-field ot-mobile-field"<?= $hideExtraFields ? ' style="display:none"' : '' ?>>
                                                 <!-- Customer Mobile -->
                                                 <label class="form-label">Customer Mobile</label>
                                                 <input type="text" name="customer_mobile"
@@ -540,9 +540,16 @@ $stmt_states->close();
         }
         if (HIDE_EXTRA_FIELDS) {
             const show = WALLET_ELIGIBLE_CATS.includes(catLower);
+            // Customer Mobile always shows for WhatsApp Sales — a WhatsApp
+            // order needs the customer's number regardless of wallet
+            // eligibility or usertype, unlike Coupon Code/the other
+            // admin-only "extra" fields this same class otherwise gates.
+            const showMobile = show || catLower === 'whatsapp sales';
             document.querySelectorAll('.ot-extra-field').forEach(function (el) {
-                el.style.display = show ? '' : 'none';
-                if (!show) el.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+                const isMobileField = el.classList.contains('ot-mobile-field');
+                const shouldShow = isMobileField ? showMobile : show;
+                el.style.display = shouldShow ? '' : 'none';
+                if (!shouldShow) el.querySelectorAll('input').forEach(function (i) { i.value = ''; });
             });
         }
         recalculateGrandTotal();

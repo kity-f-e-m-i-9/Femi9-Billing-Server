@@ -20,7 +20,7 @@ if ($rowid <= 0 || $tempid === '' || $newQty <= 0) {
     exit;
 }
 
-$stmt = $db_conn->prepare("SELECT prid, qty, godownid FROM ot_sales WHERE id = ? AND tempid = ?");
+$stmt = $db_conn->prepare("SELECT prid, qty, godownid, warehouse_id FROM ot_sales WHERE id = ? AND tempid = ?");
 $stmt->bind_param('is', $rowid, $tempid);
 $stmt->execute();
 $oldRow = $stmt->get_result()->fetch_assoc();
@@ -34,23 +34,46 @@ if (!$oldRow) {
 $productId = (int) $oldRow['prid'];
 $oldQty    = (int) $oldRow['qty'];
 $godownid  = (string) $oldRow['godownid'];
+// Stock is warehouse-scoped since 2026-09-21 — omitting this (as this file
+// used to) made otDeduct()/otReverse() look for a warehouse_id IS NULL row,
+// which doesn't exist for any product with real (warehouse-tracked) stock,
+// silently throwing "No stock row" and rolling back the whole edit. Same
+// fix as ot-sale-delete.php's own warehouse_id read, see that file's note.
+$warehouseId = $oldRow['warehouse_id'] !== null ? (int) $oldRow['warehouse_id'] : null;
 $delta     = $newQty - $oldQty;
+
+// A still-draft invoice never had this line's stock deducted in the first
+// place (ot-sale-action.php's INSERT branch skips otDeduct() for a draft —
+// see ot-sale-confirm-action.php, the only place that deducts it, at confirm
+// time, using the line's qty AS IT STANDS then). Touching stock here for a
+// draft line would create exactly the same kind of phantom stock movement
+// ot-sale-delete.php used to (see that file's own note) — the qty column
+// below is updated either way, so a draft's later confirm still deducts the
+// correct (edited) amount.
+$stmtStatusEdit = $db_conn->prepare("SELECT status FROM ot_sales_invoice WHERE tempid = ?");
+$stmtStatusEdit->bind_param('s', $tempid);
+$stmtStatusEdit->execute();
+$invRowEdit = $stmtStatusEdit->get_result()->fetch_assoc();
+$stmtStatusEdit->close();
+$wasDraftEdit = ($invRowEdit['status'] ?? 'confirmed') === 'draft';
 
 $stockService = new StockService($db_conn);
 $createdBy    = $_SESSION['LOGIN_USER'] ?? 'system';
 
 $db_conn->begin_transaction();
 try {
-    if ($delta > 0) {
+    if ($wasDraftEdit) {
+        // Nothing to touch — stock was never deducted for this line yet.
+    } elseif ($delta > 0) {
         // Qty increased -- deduct the extra amount, same check as a fresh sale.
-        $available = $stockService->getClosingQty($productId, $Login_user_TYPEvl, $godownid);
+        $available = $stockService->getClosingQty($productId, $Login_user_TYPEvl, $godownid, $warehouseId);
         if ($available === null || $available < $delta) {
             throw new StockException("Insufficient stock. Available: " . ($available ?? 0) . ", Extra needed: $delta");
         }
-        $stockService->otDeduct($productId, $Login_user_TYPEvl, $godownid, $delta, $tempid, $createdBy, true);
+        $stockService->otDeduct($productId, $Login_user_TYPEvl, $godownid, $delta, $tempid, $createdBy, true, $warehouseId);
     } elseif ($delta < 0) {
         // Qty decreased -- give back only the difference.
-        $stockService->otReverse($productId, $Login_user_TYPEvl, $godownid, -$delta, $tempid, $createdBy, true);
+        $stockService->otReverse($productId, $Login_user_TYPEvl, $godownid, -$delta, $tempid, $createdBy, true, $warehouseId);
     }
 
     $stmtProd = $db_conn->prepare("SELECT gst, gst_type FROM products WHERE id = ?");

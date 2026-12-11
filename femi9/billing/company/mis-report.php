@@ -1875,23 +1875,41 @@ $state_anc_cte = "WITH RECURSIVE anc AS (
 // district_id on the super_stockiest row, it just never got looked up. Union
 // across all five entity tables, keyed by the matching to_user_type, so
 // every row that legitimately carries a location gets one.
+// Was a single JOIN against a UNION ALL of all 5 tables (shop alone is
+// 30k+ rows) materialized as one derived table, then Block-Nested-Loop
+// joined against `ui` — MariaDB can't index a UNION ALL derived table, so
+// this scanned the ENTIRE 5-table union and index-probed `ui` once per row
+// of it, instead of the other way round (ui, already filtered down to a
+// handful of rows by date/type, is the one that should drive). Found via
+// the district-level twin of this query (identical shape) timing 19s on a
+// local DB with only ~35k combined shop/stockist/etc rows — confirmed via
+// EXPLAIN (type=ALL + "Using join buffer (flat, BNL join)" on the derived
+// union, no index possible on it). Rewritten as 5 small UNION ALL branches,
+// each starting from `ui` (filtered by to_user_type + the existing date/
+// type WHERE, using its own real index) and indexed-joining into just the
+// one matching business table via its own temp_id index — same result,
+// no derived-table materialization, no BNL join.
+$geo_shop_union = function (string $selectCols, string $join) {
+    $branches = [];
+    foreach (['shop', 'super_stockiest', 'stockiest', 'distributor', 'super_distributor'] as $tbl) {
+        $branches[] = "SELECT {$selectCols} FROM user_invoice ui JOIN {$tbl} s ON s.temp_id=ui.to_user_id
+            WHERE ui.to_user_type='{$tbl}'{$join}";
+    }
+    return implode(' UNION ALL ', $branches);
+};
+$geo_shop_params = function (array $one): array {
+    return array_merge($one, $one, $one, $one, $one);
+};
 $state_sales_shop = call_rows($db_conn,
     "{$state_anc_cte}
-     SELECT COALESCE(a1.anc_name, a2.anc_name) state_name, COUNT(*) cnt, COALESCE(SUM(ui.total-ui.courier_charges),0) revenue
-     FROM user_invoice ui
-     JOIN (
-         SELECT temp_id, district_id, state_id, 'shop' ch FROM shop
-         UNION ALL SELECT temp_id, district_id, state_id, 'super_stockiest' FROM super_stockiest
-         UNION ALL SELECT temp_id, district_id, state_id, 'stockiest' FROM stockiest
-         UNION ALL SELECT temp_id, district_id, state_id, 'distributor' FROM distributor
-         UNION ALL SELECT temp_id, district_id, state_id, 'super_distributor' FROM super_distributor
-     ) s ON s.temp_id=ui.to_user_id AND s.ch=ui.to_user_type
-     LEFT JOIN anc a1 ON a1.node_id=s.district_id
-     LEFT JOIN anc a2 ON a2.node_id=s.state_id
-     WHERE ui.from_user_type=? AND ui.sub_total>0 AND ui.date BETWEEN ? AND ?{$tc_ui_plain}
-       AND COALESCE(a1.anc_name, a2.anc_name) IS NOT NULL
+     SELECT COALESCE(a1.anc_name, a2.anc_name) state_name, COUNT(*) cnt, COALESCE(SUM(x.rev),0) revenue
+     FROM (" . $geo_shop_union('(ui.total-ui.courier_charges) rev, s.district_id, s.state_id',
+         " AND ui.from_user_type=? AND ui.sub_total>0 AND ui.date BETWEEN ? AND ?{$tc_ui_plain}") . ") x
+     LEFT JOIN anc a1 ON a1.node_id=x.district_id
+     LEFT JOIN anc a2 ON a2.node_id=x.state_id
+     WHERE COALESCE(a1.anc_name, a2.anc_name) IS NOT NULL
      GROUP BY COALESCE(a1.anc_id, a2.anc_id), state_name ORDER BY revenue DESC",
-    'sss', [$utype, $from, $to]);
+    str_repeat('sss', 5), $geo_shop_params([$utype, $from, $to]));
 $state_sales_tp = [];
 if ($tpinv_source_sql) {
     $state_sales_tp = call_rows($db_conn,
@@ -1930,21 +1948,17 @@ $dist_anc_cte = "WITH RECURSIVE danc AS (
 // five business-entity tables user_invoice.to_user_id can point at, keyed by
 // to_user_type, instead of joining only `shop` and silently dropping every
 // Super Stockist / Stockist / Distributor / Super Distributor row.
+// Same rewrite as state_sales_shop above (see its comment) — same
+// UNION-ALL-derived-table + BNL-join bug, this is the query that actually
+// measured 19s locally before the fix.
 $district_sales_shop = call_rows($db_conn,
     "{$dist_anc_cte}
-     SELECT danc.anc_name district_name, COUNT(*) cnt, COALESCE(SUM(ui.total-ui.courier_charges),0) revenue
-     FROM user_invoice ui
-     JOIN (
-         SELECT temp_id, district_id, 'shop' ch FROM shop
-         UNION ALL SELECT temp_id, district_id, 'super_stockiest' FROM super_stockiest
-         UNION ALL SELECT temp_id, district_id, 'stockiest' FROM stockiest
-         UNION ALL SELECT temp_id, district_id, 'distributor' FROM distributor
-         UNION ALL SELECT temp_id, district_id, 'super_distributor' FROM super_distributor
-     ) s ON s.temp_id=ui.to_user_id AND s.ch=ui.to_user_type
-     JOIN danc ON danc.node_id=s.district_id
-     WHERE ui.from_user_type=? AND ui.sub_total>0 AND ui.date BETWEEN ? AND ?{$tc_ui_plain}
+     SELECT danc.anc_name district_name, COUNT(*) cnt, COALESCE(SUM(x.rev),0) revenue
+     FROM (" . $geo_shop_union('(ui.total-ui.courier_charges) rev, s.district_id',
+         " AND ui.from_user_type=? AND ui.sub_total>0 AND ui.date BETWEEN ? AND ?{$tc_ui_plain}") . ") x
+     JOIN danc ON danc.node_id=x.district_id
      GROUP BY danc.anc_id, danc.anc_name",
-    'sss', [$utype, $from, $to]);
+    str_repeat('sss', 5), $geo_shop_params([$utype, $from, $to]));
 $district_sales_tp = [];
 if ($tpinv_source_sql) {
     $district_sales_tp = call_rows($db_conn,
@@ -1998,23 +2012,31 @@ $tp_perf = ($scope === 'tp') ? call_rows($db_conn,
     "SELECT tp.id tp_id, tp.name tp_name, tp.tp_id tp_code,
             COALESCE(si.cnt,0) + COALESCE(ci.cnt,0) inv_cnt,
             COALESCE(si.rev,0) + COALESCE(ci.rev,0) revenue,
-            COALESCE(si.units,0) + COALESCE(ci.units,0) units,
+            COALESCE(siu.units,0) + COALESCE(ciu.units,0) units,
             COALESCE(tgt.target,0) target,
             COALESCE(sic.napkin_total,0) + COALESCE(cic.napkin_total,0) napkin_item_total,
             COALESCE(sic.diaper_total,0) + COALESCE(cic.diaper_total,0) diaper_item_total
      FROM territory_partners tp
      LEFT JOIN (
-         SELECT from_user_id, COUNT(*) cnt, SUM(total-courier_charges) rev,
-                (SELECT COALESCE(SUM(qty),0) FROM user_invoice_items uii WHERE uii.from_user_id=ui.from_user_id AND uii.from_user_type='territory_partner' AND uii.date BETWEEN '{$from}' AND '{$to}') units
-         FROM user_invoice ui WHERE from_user_type='territory_partner' AND sub_total>0 AND `date` BETWEEN '{$from}' AND '{$to}'
+         SELECT from_user_id, COUNT(*) cnt, SUM(total-courier_charges) rev
+         FROM user_invoice WHERE from_user_type='territory_partner' AND sub_total>0 AND `date` BETWEEN '{$from}' AND '{$to}'
          GROUP BY from_user_id
      ) si ON si.from_user_id = tp.id
      LEFT JOIN (
-         SELECT user_id, COUNT(*) cnt, SUM(total-courier_charges) rev,
-                (SELECT COALESCE(SUM(qty),0) FROM invoice_items ii WHERE ii.user_id=i.user_id AND ii.user_type='territory_partner' AND ii.date BETWEEN '{$from}' AND '{$to}') units
-         FROM invoice i WHERE user_type='territory_partner' AND sub_total>0 AND `date` BETWEEN '{$from}' AND '{$to}'
+         SELECT user_id, COUNT(*) cnt, SUM(total-courier_charges) rev
+         FROM invoice WHERE user_type='territory_partner' AND sub_total>0 AND `date` BETWEEN '{$from}' AND '{$to}'
          GROUP BY user_id
      ) ci ON ci.user_id = tp.id
+     LEFT JOIN (
+         SELECT from_user_id, COALESCE(SUM(qty),0) units
+         FROM user_invoice_items WHERE from_user_type='territory_partner' AND `date` BETWEEN '{$from}' AND '{$to}'
+         GROUP BY from_user_id
+     ) siu ON siu.from_user_id = tp.id
+     LEFT JOIN (
+         SELECT user_id, COALESCE(SUM(qty),0) units
+         FROM invoice_items WHERE user_type='territory_partner' AND `date` BETWEEN '{$from}' AND '{$to}'
+         GROUP BY user_id
+     ) ciu ON ciu.user_id = tp.id
      LEFT JOIN (
          SELECT uii.from_user_id,
                 SUM(CASE WHEN COALESCE(p.category,'') != 'diaper' THEN uii.total ELSE 0 END) napkin_total,
@@ -2844,7 +2866,6 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
                             <button type="button" class="tf-toggle-btn" id="btnDashSalesBdm" data-view="salesbdm">Sales BDM</button>
                             <button type="button" class="tf-toggle-btn" id="btnDashMarketingStaff" data-view="marketingstaff">Marketing Staff</button>
                             <a class="tf-toggle-btn<?php echo $scope === 'super_stockiest' ? ' active' : ''; ?>" href="?scope=super_stockiest<?php echo $scopeTabQs; ?>">Super Stockist</a>
-                            <a class="tf-toggle-btn<?php echo $scope === 'stockiest' ? ' active' : ''; ?>" href="?scope=stockiest<?php echo $scopeTabQs; ?>">Stockist</a>
                         </div>
                         <?php if ($scope === 'company' && !$is_neksomo_view): ?>
                         <a href="mis-report-export-xlsx.php?scope=<?php echo urlencode($scope); ?>&from=<?php echo urlencode($from); ?>&to=<?php echo urlencode($to); ?><?php echo $filter_tp > 0 ? '&tp_id='.(int)$filter_tp : ''; ?>"

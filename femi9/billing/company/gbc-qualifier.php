@@ -76,13 +76,27 @@ $months = gbcMonthsCovered($from_date, $to_date);
 $rows = [];
 $categoryCounts = array_fill_keys($validCategories, 0);
 
+// Batch-fetch every TP's own Napkin/Diaper net purchase up front (6 GROUP
+// BY queries total, across ALL TPs) instead of calling gbcComputeTpProgress()
+// per TP in the loop below, which used to run those same 6 queries (3
+// napkin + 3 diaper) separately FOR EACH TP — ~1500 round-trips for ~250
+// TPs. See gbcComputeTpProgressFromPurchases()'s doc comment.
+$__allTpIds = array_keys($tps);
+$__napkinMap = gbcTpPurchaseByTypeBatchMap($db_conn, $__allTpIds, 'napkin', $from_date, $to_date);
+$__diaperMap = gbcTpPurchaseByTypeBatchMap($db_conn, $__allTpIds, 'diaper', $from_date, $to_date);
+
 foreach ($tps as $tpId => $t) {
-    $p = gbcComputeTpProgress($db_conn, $tpId, $t['monthly_target'], $from_date, $to_date);
+    $napkinPurchase = $__napkinMap[$tpId]['net'] ?? 0.0;
+    $diaperPurchase = $__diaperMap[$tpId]['net'] ?? 0.0;
+    $p = gbcComputeTpProgressFromPurchases($napkinPurchase, $diaperPurchase, $t['monthly_target'], $months);
     $categoryCounts[$p['category']]++;
 
     if ($selected_category !== '' && $p['category'] !== $selected_category) { continue; }
 
-    $gbcEligible = gbcPointsEligiblePurchase($db_conn, $tpId, $p['napkin_purchase'], $p['diaper_purchase'], $p['target'], $from_date, $to_date);
+    $gbcEligible = gbcPointsEligiblePurchaseFromValues(
+        $p['napkin_purchase'], $p['diaper_purchase'], $p['target'],
+        $__napkinMap[$tpId]['disabled'] ?? 0.0, $__diaperMap[$tpId]['disabled'] ?? 0.0
+    );
 
     $rows[] = array_merge($t, [
         'tp_id'           => $tpId,

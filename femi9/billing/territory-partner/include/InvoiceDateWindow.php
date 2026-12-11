@@ -1,11 +1,11 @@
 <?php
 /**
- * Which invoice dates a Territory Partner may use: today and up to 4 days
- * back, never in the previous month. The date pickers on shop-invoice-add.php
- * and customer-invoice-add.php apply the same window in the browser; these
- * functions are the server-side check on save and submit.
+ * Which invoice dates a Territory Partner may use: today and up to 2 days
+ * back (3 days total), never in the previous month. The date pickers on
+ * shop-invoice-add.php and customer-invoice-add.php apply the same window in
+ * the browser; these functions are the server-side check on save and submit.
  */
-const TP_INVOICE_BACKDATE_DAYS = 4;
+const TP_INVOICE_BACKDATE_DAYS = 2;
 
 /** [earliest, latest] allowed date today, as Y-m-d. */
 function tpInvoiceDateWindow(): array

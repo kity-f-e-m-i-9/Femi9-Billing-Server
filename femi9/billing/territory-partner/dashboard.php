@@ -419,9 +419,10 @@ try {
             $ptsRes = $pointsStmt->get_result();
             while ($row = $ptsRes->fetch_assoc()) {
                 $tid = (int)$row['tp_id'];
-                if (!isset($zonePts[$tid])) { $zonePts[$tid] = ['femi9' => 0.0, 'lumi9' => 0.0]; }
-                $pts = round((float)$row['amt'] / 100, 2);
-                if ($row['cat'] === 'napkin') { $zonePts[$tid]['femi9'] = $pts; }
+                if (!isset($zonePts[$tid])) { $zonePts[$tid] = ['femi9' => 0.0, 'lumi9' => 0.0, 'femi9_amt' => 0.0]; }
+                $amt = (float)$row['amt'];
+                $pts = round($amt / 100, 2);
+                if ($row['cat'] === 'napkin') { $zonePts[$tid]['femi9'] = $pts; $zonePts[$tid]['femi9_amt'] = $amt; }
                 if ($row['cat'] === 'diaper') { $zonePts[$tid]['lumi9'] = $pts; }
             }
             $pointsStmt->close();
@@ -432,14 +433,40 @@ try {
         $tpNames = [];
         while ($row = $namesRes->fetch_assoc()) { $tpNames[(int)$row['id']] = $row; }
 
+        // 2026-12-09 ask: Napkin ranking ("Top 5 Retails Napkin" + this
+        // zone leaderboard's Napkin side) is no longer by raw Sales Points —
+        // each TP's own target amount differs, so a bigger-territory TP
+        // always looked "ahead" regardless of effort. Ranked instead by
+        // % of each TP's OWN target achieved via Napkin shop invoices
+        // (same formula worked through with the user: target 10,000,
+        // Napkin shop invoice 5,000 -> 50%; target 30,000, invoice 13,500
+        // -> 45% — whoever's % is highest is #1, same span/invoice figure
+        // as the points query above, just divided by target instead of
+        // 100). Diaper/Lumi9 ranking is explicitly untouched ("ithu napkin
+        // ku mattum thaan") — stays raw Sales Points.
+        $targetMap = [];
+        if ($idList !== '') {
+            $targetRes = $db_conn->query("
+                SELECT tpl.territory_partner_id AS tp_id, COALESCE(SUM(leaf.target_amount), 0) AS monthly_target
+                FROM territory_partner_locations tpl
+                JOIN partner_location_nodes leaf ON leaf.id = tpl.location_id
+                WHERE tpl.territory_partner_id IN ($idList)
+                GROUP BY tpl.territory_partner_id
+            ");
+            while ($row = $targetRes->fetch_assoc()) { $targetMap[(int)$row['tp_id']] = (float)$row['monthly_target']; }
+        }
+
         $femi9Ranked = []; $lumi9Ranked = [];
         foreach ($myZoneTpIds as $tid) {
             $tid = (int)$tid;
-            $p = $zonePts[$tid] ?? ['femi9' => 0.0, 'lumi9' => 0.0];
-            if ($p['femi9'] > 0) { $femi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['femi9']]; }
+            $p = $zonePts[$tid] ?? ['femi9' => 0.0, 'lumi9' => 0.0, 'femi9_amt' => 0.0];
+            $tgt = $targetMap[$tid] ?? 0.0;
+            if ($p['femi9_amt'] > 0 && $tgt > 0) {
+                $femi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['femi9'], 'pct' => round($p['femi9_amt'] / $tgt * 100, 2)];
+            }
             if ($p['lumi9'] > 0) { $lumi9Ranked[] = ['tp_id' => $tid, 'pts' => $p['lumi9']]; }
         }
-        usort($femi9Ranked, fn($a, $b) => $b['pts'] <=> $a['pts']);
+        usort($femi9Ranked, fn($a, $b) => $b['pct'] <=> $a['pct']);
         usort($lumi9Ranked, fn($a, $b) => $b['pts'] <=> $a['pts']);
 
         $findRank = function (array $ranked, int $tpId) {
@@ -451,7 +478,7 @@ try {
             $top = $ranked[0];
             $tp  = $tpNames[$top['tp_id']] ?? null;
             if (!$tp) return null;
-            return ['name' => $tp['name'], 'code' => $tp['tp_id'], 'pts' => $top['pts'], 'tp_id' => $top['tp_id']];
+            return ['name' => $tp['name'], 'code' => $tp['tp_id'], 'pts' => $top['pts'], 'pct' => $top['pct'] ?? null, 'tp_id' => $top['tp_id']];
         };
 
         // Top 5 in MY OWN zone — per-category (Napkin/Femi9, Diaper/Lumi9),
@@ -469,6 +496,7 @@ try {
                     'name'   => $tp['name'],
                     'code'   => $tp['tp_id'],
                     'pts'    => $r['pts'],
+                    'pct'    => $r['pct'] ?? null,
                     'is_me'  => $r['tp_id'] === $myTpId,
                 ];
             }
@@ -477,17 +505,22 @@ try {
         $zoneTop5Femi9 = $buildTop5($femi9Ranked);
         $zoneTop5Lumi9 = $buildTop5($lumi9Ranked);
 
+        $myFemi9Row = null;
+        foreach ($femi9Ranked as $r) { if ($r['tp_id'] === $myTpId) { $myFemi9Row = $r; break; } }
+
         $gbcZoneInfo = [
             'zone_name'        => $myZoneName,
             'femi9_champion'   => $buildChampion($femi9Ranked),
             'lumi9_champion'   => $buildChampion($lumi9Ranked),
             'my_femi9_pts'     => $zonePts[$myTpId]['femi9'] ?? 0.0,
+            'my_femi9_pct'     => $myFemi9Row['pct'] ?? 0.0,
             'my_lumi9_pts'     => $zonePts[$myTpId]['lumi9'] ?? 0.0,
             'my_femi9_rank'    => $findRank($femi9Ranked, $myTpId),
             'my_lumi9_rank'    => $findRank($lumi9Ranked, $myTpId),
             'femi9_total'      => count($femi9Ranked),
             'lumi9_total'      => count($lumi9Ranked),
             'femi9_leader_pts' => $femi9Ranked[0]['pts'] ?? 0.0,
+            'femi9_leader_pct' => $femi9Ranked[0]['pct'] ?? 0.0,
             'lumi9_leader_pts' => $lumi9Ranked[0]['pts'] ?? 0.0,
             'top5_femi9'       => $zoneTop5Femi9,
             'top5_lumi9'       => $zoneTop5Lumi9,
@@ -754,6 +787,8 @@ try {
            it settles back to locked (it isn't ACTUALLY unlocked just by
            tapping; this is a preview/peek). 2026-12-04, user-requested. */
         .gbc-roadmap-locked { cursor:pointer; }
+        .gbc-roadmap-achieved { cursor:pointer; }
+        .gbc-roadmap-current { cursor:pointer; }
         .gbc-roadmap-circle { position:relative; }
         .gbc-icon-unlocked {
             position:absolute; top:0; left:0; right:0; bottom:0; z-index:3;
@@ -783,6 +818,12 @@ try {
         .gbc-reqs-card { background:#fff; border-radius:14px; box-shadow:0 2px 12px rgba(0,0,0,0.08); padding:22px 26px; margin-top:16px; }
         .gbc-reqs-title { font-size:18px; font-weight:700; color:#343a40; margin-bottom:18px; }
         .gbc-reqs-title small { font-weight:500; color:#868e96; font-size:14px; }
+        /* 2026-12-10 ask: Stage Requirements card now hidden by default,
+           only shown when the TP clicks the GBC Chapter 5 hero card above
+           it ("GBC Chapter 5 ahh click panna varattum") — was previously
+           always-visible. */
+        #gbcHeroCard { cursor:pointer; }
+        .gbc-hero-click-hint { font-size:11px; opacity:.85; margin:6px 0 0; position:relative; z-index:1; }
         .gbc-reqs-list { display:flex; flex-direction:column; gap:12px; }
         .gbc-reqs-row {
             display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;
@@ -1286,7 +1327,7 @@ try {
                                             $gbcCombinedAdjustedPoints = gbcCombinedPoints($gbcCombinedAdjustedEligible);
                                         ?>
                                         <div class="gbc-hero-row">
-                                        <div class="gbc-hero" style="background:linear-gradient(135deg, <?=$gbcTheme['from']?> 0%, <?=$gbcTheme['to']?> 100%);" id="gbcHeroCard">
+                                        <div class="gbc-hero" style="background:linear-gradient(135deg, <?=$gbcTheme['from']?> 0%, <?=$gbcTheme['to']?> 100%);" id="gbcHeroCard" role="button" tabindex="0" onclick="gbcToggleStageReqs()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();gbcToggleStageReqs();}">
                                             <div class="gbc-hero-top">
                                                 <div class="gbc-hero-title">
                                                     <div class="gbc-hero-icon" id="gbcHeroIcon"><?=gbcBadgeHtml($gbcTheme, $gbcAssetsBase, $gbcLabel, 38)?></div>
@@ -1296,11 +1337,12 @@ try {
                                                         <?php if ($gbcAchievedAt && $gbcCat !== 'not_qualified'): ?>
                                                         <p class="gbc-hero-achieved-date">Achieved on <?=date('d-m-Y h:i A', strtotime($gbcAchievedAt))?></p>
                                                         <?php endif; ?>
+                                                        <p class="gbc-hero-click-hint" id="gbcHeroClickHint">&#9660; Tap to view Stage Requirements</p>
                                                     </div>
                                                 </div>
                                             </div>
                                             <div class="gbc-hero-breakdown">
-                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Napkin Purchase<b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcNapkinPoints,2)?> pts)</small></b>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Napkin Purchase<b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcNapkinPoints,2)?> points)</small></b>
                                                     <div class="tp-stat-tooltip">
                                                         <div class="tp-stat-tooltip-row">Napkin Purchase: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
                                                         <div class="tp-stat-tooltip-row">Points: <b><?=number_format($gbcNapkinPoints,2)?></b></div>
@@ -1310,7 +1352,7 @@ try {
                                                         <?php endif; ?>
                                                     </div>
                                                 </div>
-                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Diaper Purchase<b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcDiaperExtraPoints,2)?> pts)</small></b>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Diaper Purchase<b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcDiaperExtraPoints,2)?> points)</small></b>
                                                     <div class="tp-stat-tooltip">
                                                         <div class="tp-stat-tooltip-row">Diaper Purchase: <b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></div>
                                                         <div class="tp-stat-tooltip-row">Mandatory (no points): <b>&#8377;<?=number_format($gbcProgress['diaper_requirement'],0)?></b></div>
@@ -1322,7 +1364,7 @@ try {
                                                         <?php endif; ?>
                                                     </div>
                                                 </div>
-                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Combined<b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcCombinedAdjustedPoints,2)?> pts)</small></b>
+                                                <div class="gbc-hero-stat tp-stat-hoverable" tabindex="0">Combined<b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?> <small style="font-weight:600;opacity:.85;">(<?=number_format($gbcCombinedAdjustedPoints,2)?> points)</small></b>
                                                     <div class="tp-stat-tooltip">
                                                         <div class="tp-stat-tooltip-row">Napkin Value: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></div>
                                                         <div class="tp-stat-tooltip-row">+ Diaper Value (above mandatory 50%): <b>&#8377;<?=number_format($gbcDiaperExtra,0)?></b></div>
@@ -1427,7 +1469,7 @@ try {
                                                         }
                                                     }
                                                 ?>
-                                                <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?>>
+                                                <div class="gbc-roadmap-node gbc-roadmap-<?=$__state?><?= ($__state === 'current' && $__lvl === 'royal_icon') ? ' gbc-roadmap-maxed' : '' ?>"<?= $__state === 'current' ? ' id="gbcRoadmapCurrentNode"' : '' ?><?= $__state === 'locked' ? ' onclick="gbcRevealNode(this)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcRevealNode(this);}" role="button" tabindex="0"' : '' ?><?= ($__state === 'achieved' || $__state === 'current') ? ' onclick="gbcReplayUnlockForNode(this,\''.$__lvl.'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();gbcReplayUnlockForNode(this,\''.$__lvl.'\');}" role="button" tabindex="0"' : '' ?>>
                                                     <div class="gbc-roadmap-circle">
                                                         <?php if ($__state === 'current' || $__state === 'achieved'): ?>
                                                         <?=gbcBadgeHtml($__lvlTheme, $gbcAssetsBase, GBC_CATEGORY_LABELS[$__lvl], 26)?>
@@ -1618,25 +1660,29 @@ try {
                                                     }
                                                 }
                                                 $__zlRows = [
-                                                    ['label' => 'Femi9 (Napkin)', 'pts' => $gbcZoneInfo['my_femi9_pts'], 'rank' => $gbcZoneInfo['my_femi9_rank'], 'leader_pts' => $gbcZoneInfo['femi9_leader_pts'], 'bg' => null, 'font' => $__gbcZoneFont],
-                                                    ['label' => 'Lumi9 (Diaper)',  'pts' => $gbcZoneInfo['my_lumi9_pts'], 'rank' => $gbcZoneInfo['my_lumi9_rank'], 'leader_pts' => $gbcZoneInfo['lumi9_leader_pts'], 'bg' => $__gbcZoneFont, 'font' => $__gbcZoneTheme[0]],
+                                                    ['label' => 'Femi9 (Napkin)', 'is_pct' => true,  'value' => $gbcZoneInfo['my_femi9_pct'], 'secondary' => $gbcZoneInfo['my_femi9_pts'], 'rank' => $gbcZoneInfo['my_femi9_rank'], 'leader_value' => $gbcZoneInfo['femi9_leader_pct'], 'bg' => null, 'font' => $__gbcZoneFont],
+                                                    ['label' => 'Lumi9 (Diaper)',  'is_pct' => false, 'value' => $gbcZoneInfo['my_lumi9_pts'], 'secondary' => null, 'rank' => $gbcZoneInfo['my_lumi9_rank'], 'leader_value' => $gbcZoneInfo['lumi9_leader_pts'], 'bg' => $__gbcZoneFont, 'font' => $__gbcZoneTheme[0]],
                                                 ];
                                             ?>
                                             <?php foreach ($__zlRows as $__zl):
                                                 $__zlStyle = 'border-left:4px solid ' . $__zl['font'] . ';';
                                                 if ($__zl['bg']) { $__zlStyle .= ' background:' . $__zl['bg'] . ';'; }
-                                                $__zlGap = max(0.0, $__zl['leader_pts'] - $__zl['pts']);
+                                                $__zlGap = max(0.0, $__zl['leader_value'] - $__zl['value']);
                                             ?>
                                             <div class="gbc-hero-zone-row" style="<?=$__zlStyle?>">
                                                 <div class="gbc-hero-zone-label" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>"><?=htmlspecialchars($__zl['label'])?></div>
                                                 <div class="gbc-hero-zone-detail" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
                                                     <?php if ($__zl['rank'] !== null): ?>
-                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['pts'],2)?></b> pts
+                                                        <?php if ($__zl['is_pct']): ?>
+                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['value'],2)?>%</b> of Target <small style="opacity:.8;">(<?=number_format($__zl['secondary'],2)?> pts)</small>
+                                                        <?php else: ?>
+                                                        <b style="font-size:18px;color:<?=$__zl['font']?>;"><?=number_format($__zl['value'],2)?></b> points
+                                                        <?php endif; ?>
                                                         <span style="font-size:13px;font-weight:700;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
-                                                            <?=$__zl['rank'] === 1 ? '&#127942; 1st' : gbcOrdinal((int)$__zl['rank'])?>
+                                                            <?=$__zl['rank'] === 1 ? '&#127942; 1st place' : gbcOrdinal((int)$__zl['rank']) . ' place'?>
                                                         </span>
                                                         <?php if ($__zl['rank'] !== 1): ?>
-                                                            <div style="font-size:11px;opacity:0.8;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">Need <b><?=number_format($__zlGap, 2)?></b> more pts for 1st</div>
+                                                            <div style="font-size:11px;opacity:0.8;<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">Need <b><?=number_format($__zlGap, 2)?><?=$__zl['is_pct'] ? '%' : ''?></b> more <?=$__zl['is_pct'] ? 'to reach' : 'points for'?> 1st</div>
                                                         <?php endif; ?>
                                                     <?php else: ?>
                                                         No qualifying sales in this zone yet.
@@ -1703,7 +1749,11 @@ try {
                                                 <?php foreach ($__slide['rows'] as $__ti => $__t): $__rowTxt = $__slide['rowFontCol'] ?? $__slide['fontCol']; ?>
                                                 <div class="gbc-hero-zone-row" style="border:2px solid #000000;<?=$__slide['rowBg'] ? ' background:'.$__slide['rowBg'].';' : ''?>">
                                                     <div class="gbc-hero-zone-label" style="color:<?=$__rowTxt?>;">#<?=$__ti + 1?> <?=htmlspecialchars($__t['name'])?> <small>(<?=htmlspecialchars($__t['code'])?>)</small><?=$__t['is_me'] ? ' <b>(You)</b>' : ''?></div>
-                                                    <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pts'],2)?></b> <span style="color:<?=$__rowTxt?>;">pts</span></div>
+                                                    <?php if (isset($__t['pct']) && $__t['pct'] !== null): ?>
+                                                    <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pct'],2)?>%</b> <span style="color:<?=$__rowTxt?>;">of Target</span> <small style="color:<?=$__rowTxt?>;opacity:.8;">(<?=number_format($__t['pts'],2)?> pts)</small></div>
+                                                    <?php else: ?>
+                                                    <div class="gbc-hero-zone-detail"><b style="font-size:16px;color:<?=$__rowTxt?>;"><?=number_format($__t['pts'],2)?></b> <span style="color:<?=$__rowTxt?>;">points</span></div>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <?php endforeach; ?>
                                                 <?php endif; ?>
@@ -1761,6 +1811,22 @@ try {
                                             gbcPlayUnlockOverlay(labelHtml);
                                         }
 
+                                        // Replays the lock-release + badge-fly celebration for a node the TP
+                                        // has already achieved (tick-marked), targeting THAT node (not
+                                        // necessarily their current level) — see gbcFlyBadgeToNode() above.
+                                        var gbcReplayInProgress = false;
+                                        function gbcReplayUnlockForNode(el, levelKey) {
+                                            if (gbcReplayInProgress) { return; }
+                                            gbcReplayInProgress = true;
+                                            var labelEl = el.querySelector('.gbc-roadmap-label');
+                                            var labelHtml = labelEl ? labelEl.textContent : '';
+                                            gbcPlayUnlockOverlay(labelHtml, function () {
+                                                gbcFlyBadgeToNode(el, levelKey, function () {
+                                                    gbcReplayInProgress = false;
+                                                });
+                                            });
+                                        }
+
                                         // Rolls the progress rail in from empty, leg by leg, left to right, up to
                                         // wherever the TP's current level actually sits — the "ball collecting its
                                         // way along the path" effect, 2026-12-04 ask ("ipo enga achieve panni
@@ -1783,7 +1849,18 @@ try {
                                         // quietly if that level has no real image yet (falls back to the plain
                                         // Material icon already shown on the node — nothing to animate there).
                                         function gbcFlyBadgeToCurrentNode(onDone) {
-                                            var targetNode = document.getElementById('gbcRoadmapCurrentNode');
+                                            gbcFlyBadgeToNode(document.getElementById('gbcRoadmapCurrentNode'), <?= json_encode($gbcCat) ?>, onDone);
+                                        }
+
+                                        // 2026-12-09 ask ("intha achieve pannatha click panna antha lock
+                                        // release agi animation varum la thu varanum" — clicking an
+                                        // already-achieved, tick-marked roadmap node should replay the same
+                                        // lock-release + badge-fly celebration it played when first reached,
+                                        // not just the plain info-reveal the still-locked nodes get) — same
+                                        // fly sequence as gbcFlyBadgeToCurrentNode(), generalized to target
+                                        // ANY node (achieved or current), with its own level key deciding
+                                        // whether the Royal-Icon-only entrance leg applies.
+                                        function gbcFlyBadgeToNode(targetNode, levelKey, onDone) {
                                             var srcImg = targetNode ? targetNode.querySelector('img') : null;
                                             if (!srcImg || !targetNode) { if (onDone) onDone(); return; }
 
@@ -1856,7 +1933,7 @@ try {
                                             // travelling up to centre-screen; only once that lands does the
                                             // shared sparkle->fly-back sequence every other level already
                                             // uses take over, completely unchanged for them.
-                                            var isRoyalIcon = <?= json_encode($gbcCat === 'royal_icon') ?>;
+                                            var isRoyalIcon = (levelKey === 'royal_icon');
                                             var entranceDelay = 0;
                                             if (isRoyalIcon) {
                                                 // Uses the independent `translate`/`rotate`/`scale` CSS
@@ -2002,6 +2079,21 @@ try {
                                                 }, 400);
                                             }
                                         })();
+
+                                        // 2026-12-10 ask: Stage Requirements card is hidden by default now —
+                                        // clicking the GBC Chapter 5 hero card above toggles it open/closed.
+                                        function gbcToggleStageReqs() {
+                                            var card = document.getElementById('gbcReqsCard');
+                                            var hint = document.getElementById('gbcHeroClickHint');
+                                            if (!card) return;
+                                            var isHidden = (card.style.display === 'none' || !card.style.display);
+                                            card.style.display = isHidden ? '' : 'none';
+                                            if (hint) hint.innerHTML = isHidden ? '&#9650; Tap to hide Stage Requirements' : '&#9660; Tap to view Stage Requirements';
+                                            if (isHidden) {
+                                                setTimeout(function () { card.scrollIntoView({behavior:'smooth', block:'start'}); }, 50);
+                                            }
+                                        }
+
                                         </script>
 
                                         <?php
@@ -2014,7 +2106,7 @@ try {
                                             // own theme colour, same convention as the roadmap above.
                                             $gbcStageReqs = gbcStageRequirements($gbcProgress['target']);
                                         ?>
-                                        <div class="gbc-reqs-card">
+                                        <div class="gbc-reqs-card" id="gbcReqsCard" style="display:none;">
                                             <div class="gbc-reqs-title">GBC Chapter 5 &mdash; Stage Requirements <small>(based on your own Target)</small></div>
                                             <div class="gbc-reqs-list">
                                                 <?php foreach ($gbcStageReqs as $__sr):
@@ -2052,9 +2144,11 @@ try {
                                                             <span>Diaper 50%: <b>&#8377;<?=number_format($__sr['diaper_required'],0)?></b></span>
                                                             <span>Diaper Achieved: <b>&#8377;<?=number_format($gbcProgress['diaper_purchase'],0)?></b></span>
                                                             <span>Diaper Balance: <b><?=$__srDiaperBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srDiaperBal,0)?></b></span>
-                                                        <?php else: ?>
+                                        <?php else: ?>
                                                             <span>Target (Napkin or Diaper): <b>&#8377;<?=number_format($__sr['combined_required'],0)?></b></span>
-                                                            <span>Achieved: <b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?></b></span>
+                                                            <span>Napkin Achieved: <b>&#8377;<?=number_format($gbcProgress['napkin_purchase'],0)?></b></span>
+                                                            <span>Diaper Achieved: <b>&#8377;<?=number_format($gbcDiaperExtra,0)?></b></span>
+                                                            <span>Achieved (Combined): <b>&#8377;<?=number_format($gbcCombinedAdjusted,0)?></b></span>
                                                             <span>Balance: <b><?=$__srCombinedBal <= 0 ? 'Achieved &#10003;' : '&#8377;'.number_format($__srCombinedBal,0)?></b></span>
                                                         <?php endif; ?>
                                                     </div>
