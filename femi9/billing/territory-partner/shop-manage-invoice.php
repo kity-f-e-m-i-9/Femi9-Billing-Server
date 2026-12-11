@@ -43,6 +43,11 @@ $tablename        = "shop";
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>Swal.fire({ icon:'error', title:'Warning', text:'<?php echo $errorMessage; ?>', confirmButtonText:'OK' });</script>
 <?php unset($_SESSION['errorMessage']); } ?>
+<?php
+// Release the session lock before building this large page, so the user's
+// other clicks don't queue behind it. Writes below this line are NOT saved.
+session_write_close();
+?>
 
 <div class="app align-content-stretch d-flex flex-wrap">
     <div class="app-sidebar">

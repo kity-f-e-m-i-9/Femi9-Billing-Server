@@ -7,6 +7,11 @@ require_once __DIR__ . '/../shared/InvoiceShareLink.php';
 error_reporting(0);
 
 if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+// Release the session lock before building this very large page. PHP holds it
+// until the whole response is sent, so on a slow connection every other click
+// by the same user queued behind it (Cloudflare 524). $_SESSION stays readable;
+// writes below this line are NOT saved.
+session_write_close();
 
 // Ensure courier_charges column exists (migration)
 $col = $db_conn->query("SHOW COLUMNS FROM tp_invoices LIKE 'courier_charges'");
