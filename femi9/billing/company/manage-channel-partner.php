@@ -230,7 +230,7 @@ $i = 0;
                                                 <tr>
                                                     <td><?php echo ++$i; ?></td>
                                                     <td>
-                                                        <?php if ($cp['photo']): ?>
+                                                        <?php if ($cp['photo'] && is_file(__DIR__ . '/cp_photo/' . $cp['photo'])): ?>
                                                             <img src="cp_photo/<?php echo htmlspecialchars($cp['photo']); ?>"
                                                                  style="width:34px;height:34px;border-radius:50%;object-fit:cover;border:1px solid #e0e0e0;">
                                                         <?php else: ?>

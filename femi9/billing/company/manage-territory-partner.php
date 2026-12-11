@@ -407,7 +407,7 @@ $i = 0;
                                             <td style="color:#9ca3af;font-size:13px;"><?php echo ++$i; ?></td>
                                             <td style="font-size:13.5px;"><?php echo htmlspecialchars((string)($tp['company_name'] ?: '—')); ?></td>
                                             <td>
-                                                <?php if ($tp['photo']): ?>
+                                                <?php if ($tp['photo'] && is_file(__DIR__ . '/tp_photo/' . $tp['photo'])): ?>
                                                     <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
                                                          style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:2px solid #e5e7eb;">
                                                 <?php else: ?>
