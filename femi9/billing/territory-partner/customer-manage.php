@@ -1,8 +1,5 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "customer_manage", "view");
-$_tpShowCustMobile = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'customer_manage', 'mobile');
-$_tpShowCustGst = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'customer_manage', 'gst');
 include("config.php");
 error_reporting(0);
 
@@ -66,9 +63,9 @@ $i = $start_from;
                                                 <tr>
                                                     <th>#</th>
                                                     <th>Name</th>
-                                                    <?php if ($_tpShowCustMobile): ?><th>Mobile</th><?php endif; ?>
+                                                    <th>Mobile</th>
                                                     <th>Email</th>
-                                                    <?php if ($_tpShowCustGst): ?><th>GSTIN</th><?php endif; ?>
+                                                    <th>GSTIN</th>
                                                     <th>Address</th>
                                                     <th>Date</th>
                                                     <th>Edit</th>
@@ -84,9 +81,9 @@ while ($result_cust = mysqli_fetch_array($fetch_customers)) {
                                                 <tr>
                                                     <td><?php echo ++$i; ?></td>
                                                     <td><?php echo htmlspecialchars($result_cust["name"]); ?></td>
-                                                    <?php if ($_tpShowCustMobile): ?><td><?php echo htmlspecialchars($result_cust["country_code"]); ?>&nbsp;<?php echo htmlspecialchars($result_cust["mobile"]); ?></td><?php endif; ?>
+                                                    <td><?php echo htmlspecialchars($result_cust["country_code"]); ?>&nbsp;<?php echo htmlspecialchars($result_cust["mobile"]); ?></td>
                                                     <td><?php echo htmlspecialchars($result_cust["email"]); ?></td>
-                                                    <?php if ($_tpShowCustGst): ?><td><?php echo htmlspecialchars($result_cust["gstin"]); ?></td><?php endif; ?>
+                                                    <td><?php echo htmlspecialchars($result_cust["gstin"]); ?></td>
                                                     <td><?php echo htmlspecialchars($result_cust["address"]); ?></td>
                                                     <td><?php echo date("d/M/Y", strtotime($result_cust["marketing_date"])); ?></td>
                                                     <td><a href="customer-edit.php?prid=<?php echo $product_id; ?>"><img src="../../assets/images/edit-32.png"/></a>&nbsp;<a href="customer-delete.php?prid=<?php echo $product_id; ?>" onclick="return confirm('Delete this customer?');"><img src="../../assets/images/delete-32.png"/></a></td>

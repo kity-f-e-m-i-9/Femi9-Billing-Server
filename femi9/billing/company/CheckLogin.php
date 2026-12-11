@@ -14,68 +14,6 @@ require_once __DIR__ . '/../shared/env-loader.php';
 require_once 'include/db-connect.php';
 require_once __DIR__ . '/../shared/EncryptionService.php';
 
-// Picks where to send a company login right after signing in. Admins (and
-// any sub-user who still has the 'dash' permission, which is everyone
-// created before Role-based Add User existed) go to the normal dashboard,
-// unchanged. A sub-user created from a Company Role that didn't tick
-// "Dashboard" goes to the first real page their own permissions DO unlock
-// instead — so they never land on a bare "Access Denied" screen with no
-// way forward right after logging in.
-function companyLoginLandingPage(array $user): string
-{
-    if (($user['usertype'] ?? '') === 'admin' || (int) ($user['dash'] ?? 0) === 1) {
-        return 'dashboard.php';
-    }
-    $fallbackPages = [
-        'report' => 'mis-report.php',
-        'company_profile' => 'godown.php',
-        'partner_location' => 'manage-partner-location.php',
-        'channel_partner' => 'manage-channel-partner.php',
-        'territory_partner' => 'manage-territory-partner.php',
-        'stock_transfers' => 'manage-pl-godown-transfers.php',
-        'ss' => 'manage_ss.php',
-        'st' => 'stockist-manage.php',
-        'sdt' => 'super_Distributor_manage.php',
-        'dt' => 'Distributor-manage.php',
-        'shop' => 'Shop-manage.php',
-        'cus' => 'manage-customer.php',
-        'ms' => 'ms_manage.php',
-        'salesbdm_manage' => 'salesbdm_manage.php',
-        'products' => 'manage-products.php',
-        'ot_channels' => 'ot-sale-view.php',
-        'location' => 'manage-country.php',
-        'users_demo' => 'users_demo.php',
-        'reward_points' => 'reward_points?pgeusr=2st&&femiusr=stockiest',
-        'demo_free' => 'demofree_manage.php',
-        'manage_return' => 'cnote_manage?invuser=super_stockiest',
-        'debit_note' => 'manage-return.php',
-        'stock_request' => 'stock_request_pending.php',
-        'add_input_stock' => 'add-input.php',
-        'manage_input_stock' => 'manage-input.php',
-        'add_input_stock_users' => 'add-input-users.php',
-        'manage_input_stock_users' => 'manage-input-users.php',
-        'payment_entry' => 'add-advance-payment.php',
-        'manage_payment_entry' => 'manage-advance-payments.php',
-        'consolidated_payment_entry' => 'consolidated-manage-advance-payments.php',
-        'bonus_calculator' => 'bonus-points-calculator.php',
-        'manage_bonus_points' => 'bonus-advance-payments.php',
-        'unassigned' => 'undistrict.php',
-        'remap' => 'remapping-sst.php',
-        'users_network' => 'users-network.php',
-        'internal_transfer' => 'internal_transfer_manage.php',
-        'portal_roles' => 'manage-portal-roles.php',
-        'company_roles' => 'manage-company-roles.php',
-    ];
-    foreach ($fallbackPages as $permKey => $page) {
-        if ((int) ($user[$permKey] ?? 0) === 1) {
-            return $page;
-        }
-    }
-    // Genuinely zero permissions set — same "Access Denied" the dashboard
-    // would already show, but at least reachable, not a dead end.
-    return 'dashboard.php';
-}
-
 // Function to log login attempts
 function logLoginAttempt($mobile, $success, $reason = '') {
     $logFile = __DIR__ . '/logs/login_attempts.log';
@@ -169,10 +107,10 @@ try {
     }
     
     // Query user from database
-    $stmt = mysqli_prepare($db_conn,
-        "SELECT *
-         FROM admin_log
-         WHERE username = ?
+    $stmt = mysqli_prepare($db_conn, 
+        "SELECT id, username, password 
+         FROM admin_log 
+         WHERE username = ? 
          LIMIT 1"
     );
     
@@ -233,11 +171,8 @@ try {
     // Regenerate session ID to prevent session fixation
     session_regenerate_id(true);
     
-    // Redirect to the dashboard, or — for a Role-created sub-user who was
-    // never given the 'dash' permission specifically — to the first real
-    // page their permissions actually unlock, so they never land straight
-    // on an "Access Denied" screen with nowhere to go right after login.
-    header('Location: ' . companyLoginLandingPage($user));
+    // Redirect to dashboard
+    header('Location: dashboard.php');
     exit;
     
 } catch (Exception $e) {

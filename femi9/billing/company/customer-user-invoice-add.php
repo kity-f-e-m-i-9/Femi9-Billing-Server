@@ -22,16 +22,6 @@ $select_Godowndetails="select * from company_godown where id='".db_esc($_REQUEST
 $fetch_Godowndetails=mysqli_query($db_conn,$select_Godowndetails);
 $result_Godown=mysqli_fetch_array($fetch_Godowndetails);
 
-// Draft support (same concept as OT Channel Sales) — self-migrating column,
-// so saving an invoice's items/amounts doesn't force Received Amount/Method/
-// Remarks to be filled in right away. Default 'confirmed' so every existing
-// invoice (all of which already went through the old always-pay Submit flow)
-// keeps meaning exactly what it always did.
-$_invStatusCol = $db_conn->query("SHOW COLUMNS FROM invoice LIKE 'status'");
-if ($_invStatusCol && $_invStatusCol->num_rows === 0) {
-    $db_conn->query("ALTER TABLE invoice ADD COLUMN status ENUM('confirmed','draft') NOT NULL DEFAULT 'confirmed' AFTER total");
-}
-
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -386,9 +376,6 @@ while($result_Customers_list=mysqli_fetch_array($fetch_Customers_list))
 				   <?php }else{?>
 				   <span><?php echo htmlspecialchars((string)($result_InvoieDetails['inv_number']), ENT_QUOTES, 'ISO-8859-1', false);?></span>
 				   <?php }?>
-				   <?php if(($result_InvoieDetails['status'] ?? 'confirmed') === 'draft'): ?>
-				   <span class="badge" style="background:#f59e0b;color:#fff;">DRAFT</span>
-				   <?php endif; ?>
 				   </p>
 
 				   <!--------INVOICE NUMBER EDIT MODAL-------->
@@ -447,12 +434,7 @@ function receiptamount(){
    document.getElementById('receivableamount').value = (totalbillamount*1)-(receivedamount*1); 
 }
 
-var isSavingDraft = false;
 function validateForm() {
-    // "Save as Draft" never touches payment/receipt, so the Received/
-    // Receivable amount math is irrelevant to it — skip straight to the
-    // plain confirm() for that button.
-    if (isSavingDraft) { return true; }
     const amount = parseFloat(document.getElementById('receivableamount').value);
     const errorSpan = document.getElementById('error');
     if (isNaN(amount) || amount < 0) {
@@ -560,9 +542,6 @@ flatpickr("#bookingDateu", {
 
 <?php if($amount_received_fully==0){ ?>
 <?php if($CountProducts>0){ ?>
-<button class="btn" type="submit" name="save-draft" formnovalidate onclick="isSavingDraft=true;" style="width:100%;margin-bottom:8px;background:#f59e0b;border:none;color:#fff;" title="Save amounts without recording payment or moving stock — come back and finish it later">
-    <i class="material-icons" style="vertical-align:middle;font-size:18px;">save</i> Save as Draft
-</button>
 <button class="btn btn-primary" type="submit" name="invoice-submit" style="width:100%;">
     <?=$get_action=="edit" ? "Update Invoice" : "Submit Invoice";?>
 </button>

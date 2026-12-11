@@ -1,7 +1,5 @@
 <?php
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "customer_add", "add");
-$_tpShowCustAddGst = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'customer_add', 'gst');
 include("config.php");
 date_default_timezone_set("Asia/Kolkata");
 error_reporting(0);
@@ -112,11 +110,9 @@ document.addEventListener('DOMContentLoaded', function () {
 <input type="email" name="email" class="form-control" placeholder="optional" onkeypress="restrictemail(event)">
 <br/>
 
-<?php if ($_tpShowCustAddGst): ?>
 <label class="form-label">GSTIN</label>
 <input type="text" name="gstin" onkeypress="restrictGSTIN(event)" class="form-control" placeholder="optional">
 <br/>
-<?php endif; ?>
 
 <label class="form-label">Address</label>
 <textarea name="address" onkeypress="restrictSpecialChars(event)" class="form-control" placeholder="optional"></textarea>

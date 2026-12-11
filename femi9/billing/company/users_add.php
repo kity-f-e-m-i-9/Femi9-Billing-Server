@@ -8,13 +8,9 @@ include("checksession.php");
 // Now load encryption service
 require_once __DIR__ . '/../shared/EncryptionService.php';
 $encryption = new EncryptionService();
+require_once __DIR__ . '/include/PermissionCheckboxWidget.php';
 require_once __DIR__ . '/include/PermissionCheck.php';
-require_once __DIR__ . '/../shared/CompanyRoleTemplates.php';
-require_once __DIR__ . '/../shared/CompanyRolePageVisibility.php';
-require_once __DIR__ . '/include/CompanyRolePermissionGrid.php';
 ensureGranularPermissionColumns($db_conn);
-ensureCompanyRoleTables($db_conn);
-ensureCompanyRolePageVisibilityTables($db_conn);
 
 error_reporting(1);
 ini_set('display_errors', 1);
@@ -22,13 +18,6 @@ ini_set('display_errors', 1);
 $title="Add User Permission";
 $manage_url="users_manage";
 $manage_title="Manage Users";
-
-// Every admin_log sub-user is now created FROM a Role: the admin picks a
-// Role here, and this screen copies that Role's current permission map
-// straight into the new admin_log row (no checkboxes on this page any
-// more — see "Company Roles" screen for where permissions are actually
-// chosen, one accordion per real sidebar section).
-$companyRoles = companyRoleListAll($db_conn);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -66,7 +55,6 @@ $companyRoles = companyRoleListAll($db_conn);
         <script src="https://oss.maxcdn.com/html5shiv/3.7.3/html5shiv.min.js"></script>
         <script src="https://oss.maxcdn.com/respond/1.4.2/respond.min.js"></script>
         <![endif]-->
-    <?php renderCompanyRolePermGridStyles(); ?>
 </head>
 
 <body>
@@ -108,39 +96,100 @@ $companyRoles = companyRoleListAll($db_conn);
 									<?php if(isset($_REQUEST['alreadyexists'])){?><div class="alert alert-danger">
 									This user already exists !</div>
 									<?php }?>
-									<?php if(isset($_REQUEST['norole'])){?><div class="alert alert-danger">
-									Please choose a Role — every new user's permissions come from a Role. If none exist yet, use "+ Create New Role" below.</div>
-									<?php }?>
     
 <?php
 if(isset($_REQUEST['add-users']))
 {
 	$username=$_REQUEST['username'];
 	$password=$_REQUEST['password'];
-
+	
 	// Stored as a bcrypt hash (hashed where the INSERT binds it below)
 	$encryptedPassword = $password;
-
+	
 	$usertype="users";
 	$state="0";
+	
+	if(isset($_REQUEST['dash']) && $_REQUEST['dash']==1){$dash="1";}else{$dash="0";}
+    if(isset($_REQUEST['report']) && $_REQUEST['report']==1){$report="1";}else{$report="0";}
+    if(isset($_REQUEST['company_profile']) && $_REQUEST['company_profile']==1){$company_profile="1";}else{$company_profile="0";}
+    if(isset($_REQUEST['users_demo']) && $_REQUEST['users_demo']==1){$users_demo="1";}else{$users_demo="0";}
+    if(isset($_REQUEST['reward_points']) && $_REQUEST['reward_points']==1){$reward_points="1";}else{$reward_points="0";}
+    
+    if(isset($_REQUEST['demo_free']) && $_REQUEST['demo_free']==1){$demo_free="1";}else{$demo_free="0";}
+    if(isset($_REQUEST['demo_free_edit']) && $_REQUEST['demo_free_edit']==1){$demo_free_edit="1";}else{$demo_free_edit="0";}
+    if(isset($_REQUEST['demo_free_delete']) && $_REQUEST['demo_free_delete']==1){$demo_free_delete="1";}else{$demo_free_delete="0";}
+    if(isset($_REQUEST['manage_return']) && $_REQUEST['manage_return']==1){$manage_return="1";}else{$manage_return="0";}
+    if(isset($_REQUEST['manage_return_edit']) && $_REQUEST['manage_return_edit']==1){$manage_return_edit="1";}else{$manage_return_edit="0";}
+    if(isset($_REQUEST['manage_return_delete']) && $_REQUEST['manage_return_delete']==1){$manage_return_delete="1";}else{$manage_return_delete="0";}
+    if(isset($_REQUEST['debit_note']) && $_REQUEST['debit_note']==1){$debit_note="1";}else{$debit_note="0";}
+    if(isset($_REQUEST['debit_note_edit']) && $_REQUEST['debit_note_edit']==1){$debit_note_edit="1";}else{$debit_note_edit="0";}
+    if(isset($_REQUEST['debit_note_delete']) && $_REQUEST['debit_note_delete']==1){$debit_note_delete="1";}else{$debit_note_delete="0";}
+    if(isset($_REQUEST['stock_request']) && $_REQUEST['stock_request']==1){$stock_request="1";}else{$stock_request="0";}
+    if(isset($_REQUEST['products']) && $_REQUEST['products']==1){$products="1";}else{$products="0";}
+    if(isset($_REQUEST['products_edit']) && $_REQUEST['products_edit']==1){$products_edit="1";}else{$products_edit="0";}
+    if(isset($_REQUEST['products_delete']) && $_REQUEST['products_delete']==1){$products_delete="1";}else{$products_delete="0";}
 
-	// No permission checkboxes on this screen any more — every new
-	// sub-user's full permission set is copied straight from the chosen
-	// Company Role's own saved permissions (set on the "Manage Company
-	// Roles" screen). A Role is required to create a user.
-	$companyRoleId = (int) ($_REQUEST['company_role_id'] ?? 0);
-	$roleIsValid = false;
-	if ($companyRoleId > 0) {
-		$roleCheckStmt = $db_conn->prepare("SELECT id FROM company_roles WHERE id=?");
-		$roleCheckStmt->bind_param('i', $companyRoleId);
-		$roleCheckStmt->execute();
-		$roleIsValid = $roleCheckStmt->get_result()->num_rows > 0;
-		$roleCheckStmt->close();
-	}
-	if (!$roleIsValid) {
-		echo "<script>window.location='users_add?norole';</script>";
-		exit;
-	}
+    if($_REQUEST['add_input_stock']==1){$add_input_stock=$_REQUEST['add_input_stock'];}else{$add_input_stock="0";}
+	if($_REQUEST['manage_input_stock']==1){$manage_input_stock=$_REQUEST['manage_input_stock'];}else{$manage_input_stock="0";}
+	if($_REQUEST['manage_input_stock_edit']==1){$manage_input_stock_edit=$_REQUEST['manage_input_stock_edit'];}else{$manage_input_stock_edit="0";}
+	if($_REQUEST['manage_input_stock_delete']==1){$manage_input_stock_delete=$_REQUEST['manage_input_stock_delete'];}else{$manage_input_stock_delete="0";}
+	if($_REQUEST['add_input_stock_users']==1){$add_input_stock_users=$_REQUEST['add_input_stock_users'];}else{$add_input_stock_users="0";}
+	if($_REQUEST['manage_input_stock_users']==1){$manage_input_stock_users=$_REQUEST['manage_input_stock_users'];}else{$manage_input_stock_users="0";}
+	if(isset($_REQUEST['manage_input_stock_users_edit']) && $_REQUEST['manage_input_stock_users_edit']==1){$manage_input_stock_users_edit="1";}else{$manage_input_stock_users_edit="0";}
+	if(isset($_REQUEST['manage_input_stock_users_delete']) && $_REQUEST['manage_input_stock_users_delete']==1){$manage_input_stock_users_delete="1";}else{$manage_input_stock_users_delete="0";}
+	
+    if(isset($_REQUEST['ot_channels']) && $_REQUEST['ot_channels']==1){$ot_channels="1";}else{$ot_channels="0";}
+    if(isset($_REQUEST['location']) && $_REQUEST['location']==1){$location="1";}else{$location="0";}
+    if(isset($_REQUEST['ss']) && $_REQUEST['ss']==1){$ss="1";}else{$ss="0";}
+    if(isset($_REQUEST['ss_edit']) && $_REQUEST['ss_edit']==1){$ss_edit="1";}else{$ss_edit="0";}
+    if(isset($_REQUEST['ss_delete']) && $_REQUEST['ss_delete']==1){$ss_delete="1";}else{$ss_delete="0";}
+    if(isset($_REQUEST['st']) && $_REQUEST['st']==1){$st="1";}else{$st="0";}
+    if(isset($_REQUEST['st_edit']) && $_REQUEST['st_edit']==1){$st_edit="1";}else{$st_edit="0";}
+    if(isset($_REQUEST['st_delete']) && $_REQUEST['st_delete']==1){$st_delete="1";}else{$st_delete="0";}
+
+    if(isset($_REQUEST['dt']) && $_REQUEST['dt']==1){$dt="1";}else{$dt="0";}
+    if(isset($_REQUEST['dt_edit']) && $_REQUEST['dt_edit']==1){$dt_edit="1";}else{$dt_edit="0";}
+    if(isset($_REQUEST['dt_delete']) && $_REQUEST['dt_delete']==1){$dt_delete="1";}else{$dt_delete="0";}
+    if(isset($_REQUEST['sdt']) && $_REQUEST['sdt']==1){$sdt="1";}else{$sdt="0";}
+    if(isset($_REQUEST['sdt_edit']) && $_REQUEST['sdt_edit']==1){$sdt_edit="1";}else{$sdt_edit="0";}
+    if(isset($_REQUEST['sdt_delete']) && $_REQUEST['sdt_delete']==1){$sdt_delete="1";}else{$sdt_delete="0";}
+    if(isset($_REQUEST['shop']) && $_REQUEST['shop']==1){$shop="1";}else{$shop="0";}
+    if(isset($_REQUEST['shop_edit']) && $_REQUEST['shop_edit']==1){$shop_edit="1";}else{$shop_edit="0";}
+    if(isset($_REQUEST['shop_delete']) && $_REQUEST['shop_delete']==1){$shop_delete="1";}else{$shop_delete="0";}
+    if(isset($_REQUEST['cus']) && $_REQUEST['cus']==1){$cus="1";}else{$cus="0";}
+    if(isset($_REQUEST['cus_edit']) && $_REQUEST['cus_edit']==1){$cus_edit="1";}else{$cus_edit="0";}
+    if(isset($_REQUEST['cus_delete']) && $_REQUEST['cus_delete']==1){$cus_delete="1";}else{$cus_delete="0";}
+    if(isset($_REQUEST['ms']) && $_REQUEST['ms']==1){$ms="1";}else{$ms="0";}
+    if(isset($_REQUEST['ms_edit']) && $_REQUEST['ms_edit']==1){$ms_edit="1";}else{$ms_edit="0";}
+    if(isset($_REQUEST['ms_delete']) && $_REQUEST['ms_delete']==1){$ms_delete="1";}else{$ms_delete="0";}
+    if(isset($_REQUEST['salesbdm_manage']) && $_REQUEST['salesbdm_manage']==1){$salesbdm_manage="1";}else{$salesbdm_manage="0";}
+    if(isset($_REQUEST['salesbdm_manage_edit']) && $_REQUEST['salesbdm_manage_edit']==1){$salesbdm_manage_edit="1";}else{$salesbdm_manage_edit="0";}
+    if(isset($_REQUEST['salesbdm_manage_delete']) && $_REQUEST['salesbdm_manage_delete']==1){$salesbdm_manage_delete="1";}else{$salesbdm_manage_delete="0";}
+    if(isset($_REQUEST['unassigned']) && $_REQUEST['unassigned']==1){$unassigned="1";}else{$unassigned="0";}
+
+    if(isset($_REQUEST['remap']) && $_REQUEST['remap']==1){$remap="1";}else{$remap="0";}
+    if(isset($_REQUEST['users_network']) && $_REQUEST['users_network']==1){$users_network="1";}else{$users_network="0";}
+    if(isset($_REQUEST['add_payment_entry']) && $_REQUEST['add_payment_entry']==1){$add_payment_entry="1";}else{$add_payment_entry="0";}
+    if(isset($_REQUEST['manage_payment_entry']) && $_REQUEST['manage_payment_entry']==1){$manage_payment_entry="1";}else{$manage_payment_entry="0";}
+    if(isset($_REQUEST['manage_payment_entry_edit']) && $_REQUEST['manage_payment_entry_edit']==1){$manage_payment_entry_edit="1";}else{$manage_payment_entry_edit="0";}
+    if(isset($_REQUEST['manage_payment_entry_delete']) && $_REQUEST['manage_payment_entry_delete']==1){$manage_payment_entry_delete="1";}else{$manage_payment_entry_delete="0";}
+    if(isset($_REQUEST['consolidated_payment_entry']) && $_REQUEST['consolidated_payment_entry']==1){$consolidated_payment_entry="1";}else{$consolidated_payment_entry="0";}
+    if(isset($_REQUEST['consolidated_payment_entry_edit']) && $_REQUEST['consolidated_payment_entry_edit']==1){$consolidated_payment_entry_edit="1";}else{$consolidated_payment_entry_edit="0";}
+    if(isset($_REQUEST['consolidated_payment_entry_delete']) && $_REQUEST['consolidated_payment_entry_delete']==1){$consolidated_payment_entry_delete="1";}else{$consolidated_payment_entry_delete="0";}
+    if(isset($_REQUEST['bonus_calculator']) && $_REQUEST['bonus_calculator']==1){$bonus_calculator="1";}else{$bonus_calculator="0";}
+    if(isset($_REQUEST['manage_bonus_points']) && $_REQUEST['manage_bonus_points']==1){$manage_bonus_points="1";}else{$manage_bonus_points="0";}
+    if(isset($_REQUEST['manage_bonus_points_edit']) && $_REQUEST['manage_bonus_points_edit']==1){$manage_bonus_points_edit="1";}else{$manage_bonus_points_edit="0";}
+    if(isset($_REQUEST['manage_bonus_points_delete']) && $_REQUEST['manage_bonus_points_delete']==1){$manage_bonus_points_delete="1";}else{$manage_bonus_points_delete="0";}
+    if(isset($_REQUEST['partner_location']) && $_REQUEST['partner_location']==1){$partner_location="1";}else{$partner_location="0";}
+    if(isset($_REQUEST['channel_partner']) && $_REQUEST['channel_partner']==1){$channel_partner="1";}else{$channel_partner="0";}
+    if(isset($_REQUEST['channel_partner_edit']) && $_REQUEST['channel_partner_edit']==1){$channel_partner_edit="1";}else{$channel_partner_edit="0";}
+    if(isset($_REQUEST['channel_partner_delete']) && $_REQUEST['channel_partner_delete']==1){$channel_partner_delete="1";}else{$channel_partner_delete="0";}
+    if(isset($_REQUEST['territory_partner']) && $_REQUEST['territory_partner']==1){$territory_partner="1";}else{$territory_partner="0";}
+    if(isset($_REQUEST['territory_partner_edit']) && $_REQUEST['territory_partner_edit']==1){$territory_partner_edit="1";}else{$territory_partner_edit="0";}
+    if(isset($_REQUEST['territory_partner_delete']) && $_REQUEST['territory_partner_delete']==1){$territory_partner_delete="1";}else{$territory_partner_delete="0";}
+    if(isset($_REQUEST['stock_transfers']) && $_REQUEST['stock_transfers']==1){$stock_transfers="1";}else{$stock_transfers="0";}
+    if(isset($_REQUEST['internal_transfer']) && $_REQUEST['internal_transfer']==1){$internal_transfer="1";}else{$internal_transfer="0";}
+
 
 	$select_count_users="select count(*) as numusers from admin_log where username=?";
 	$fetch_count_users=db_q($db_conn,$select_count_users,[$username]);
@@ -151,24 +200,16 @@ if(isset($_REQUEST['add-users']))
 	    exit;
 	}
 
-	$rolePermMap = companyRoleGetPermissionMap($db_conn, $companyRoleId);
-	$permCols = companyRoleAllPermColumns();
-
-	$colList = array_merge(['username', 'password', 'usertype', 'state'], $permCols);
-	$placeholders = implode(',', array_fill(0, count($colList), '?'));
-	$insert_users = "INSERT INTO admin_log (" . implode(',', $colList) . ") VALUES ({$placeholders})";
-	$bindValues = [$username, femi_password_hash((string)($encryptedPassword)), $usertype, $state];
-	foreach ($permCols as $col) {
-		$bindValues[] = (int) ($rolePermMap[$col] ?? 0);
-	}
-	db_q($db_conn, $insert_users, $bindValues);
-	companyUserCopyPageVisibilityFromRole($db_conn, $username, $companyRoleId);
-
+		$insert_users="INSERT INTO admin_log (username,password,usertype,state,dash,report,company_profile,users_demo,reward_points,demo_free,demo_free_edit,demo_free_delete,manage_return,manage_return_edit,manage_return_delete,debit_note,debit_note_edit,debit_note_delete,stock_request,products,products_edit,products_delete,ot_channels,location,ss,ss_edit,ss_delete,st,st_edit,st_delete,dt,dt_edit,dt_delete,sdt,sdt_edit,sdt_delete,shop,shop_edit,shop_delete,cus,cus_edit,cus_delete,ms,ms_edit,ms_delete,salesbdm_manage,salesbdm_manage_edit,salesbdm_manage_delete,unassigned,remap,users_network,payment_entry, manage_payment_entry, manage_payment_entry_edit, manage_payment_entry_delete, consolidated_payment_entry, consolidated_payment_entry_edit, consolidated_payment_entry_delete, bonus_calculator ,manage_bonus_points, manage_bonus_points_edit, manage_bonus_points_delete, add_input_stock,manage_input_stock,manage_input_stock_edit,manage_input_stock_delete ,add_input_stock_users, manage_input_stock_users, manage_input_stock_users_edit, manage_input_stock_users_delete, partner_location, channel_partner, channel_partner_edit, channel_partner_delete, territory_partner, territory_partner_edit, territory_partner_delete, stock_transfers, internal_transfer) values (?,?,?,?,?,?,?,?,
+		?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+		db_q($db_conn,$insert_users,[$username,femi_password_hash((string)($encryptedPassword)),$usertype,$state,$dash,$report,$company_profile,$users_demo,$reward_points,$demo_free,$demo_free_edit,$demo_free_delete,$manage_return,$manage_return_edit,$manage_return_delete,$debit_note,$debit_note_edit,$debit_note_delete,$stock_request,$products,$products_edit,$products_delete,$ot_channels,$location,$ss,$ss_edit,$ss_delete,$st,$st_edit,$st_delete,$dt,$dt_edit,$dt_delete,$sdt,$sdt_edit,$sdt_delete,$shop,$shop_edit,$shop_delete,$cus,$cus_edit,$cus_delete,$ms,$ms_edit,$ms_delete,$salesbdm_manage,$salesbdm_manage_edit,$salesbdm_manage_delete,$unassigned,$remap,$users_network,$add_payment_entry,$manage_payment_entry,$manage_payment_entry_edit,$manage_payment_entry_delete,$consolidated_payment_entry,$consolidated_payment_entry_edit,$consolidated_payment_entry_delete,$bonus_calculator,$manage_bonus_points,$manage_bonus_points_edit,$manage_bonus_points_delete,$add_input_stock,$manage_input_stock,$manage_input_stock_edit,$manage_input_stock_delete,$add_input_stock_users,$manage_input_stock_users,$manage_input_stock_users_edit,$manage_input_stock_users_delete,$partner_location,$channel_partner,$channel_partner_edit,$channel_partner_delete,$territory_partner,$territory_partner_edit,$territory_partner_delete,$stock_transfers,$internal_transfer]);
+		
+		
     if(isset($_REQUEST['ot_catID']) && is_array($_REQUEST['ot_catID']) && count($_REQUEST['ot_catID']) > 0) {
-        $catid = implode("#", $_REQUEST['ot_catID']);
+        $catid = implode("#", $_REQUEST['ot_catID']); 
         $ex_catid = explode("#", $catid);
-
-        foreach ($ex_catid as $key => $value) {
+        
+        foreach ($ex_catid as $key => $value) {   
             $select_count_users12 = "select * from admin_log_ot where username=? and ot_cat=?";
             $fetch_count_users12 = db_q($db_conn,$select_count_users12,[$username,$value]);
             if(mysqli_num_rows($fetch_count_users12) == 0) {
@@ -176,34 +217,36 @@ if(isset($_REQUEST['add-users']))
                 db_q($db_conn,$insert_ot,[$username,$value]);
             }
         }
-    }
-
+    }    
+ 
+  foreach ($ex_catid as $key => $value)
+   {   
+    
+    $select_count_users12="select * from admin_log_ot where username=? and ot_cat=?";
+	$fetch_count_users12=db_q($db_conn,$select_count_users12,[$username,$value]);
+	if(mysqli_num_rows($fetch_count_users12)==0)
+	{
+		$insert_ot="insert into admin_log_ot (username,ot_cat) values (?,?)";
+		db_q($db_conn,$insert_ot,[$username,$value]);
+	} /// End validate duplicate
+	
+   } /// End foreach
+   
+		
 		echo "<script>window.location='users_manage?addedsuccess';</script>";
 		exit;
-
+	
 }
 ?>
 	
 <?php include("validate-scripts.php");?>
 	
 <form method="post" enctype="multipart/form-data" onSubmit="return confirm('Please make a confirm!')">
-
+			
                                         <div class="example-container">
                                             <div class="example-content">
-
-<label class="form-label">Role* <span style="font-weight:400;color:#888;font-size:12px;">(every permission the new user gets comes from this Role — pick one, or create a new one now)</span></label>
-<div style="display:flex;gap:8px;align-items:center;max-width:460px;">
-    <select id="companyRoleSelect" name="company_role_id" class="form-control" required style="flex:1;">
-        <option value="">-- Choose a Role --</option>
-        <?php foreach ($companyRoles as $cr): ?>
-        <option value="<?= (int) $cr['id'] ?>"><?= htmlspecialchars($cr['role_name']) ?></option>
-        <?php endforeach; ?>
-    </select>
-    <button type="button" class="btn btn-sm btn-outline-primary" style="white-space:nowrap;" onclick="crlOpenCreateRoleModal()">+ Create New Role</button>
-</div>
-<p style="font-size:12px;"><a href="manage-company-roles">Manage Company Roles &rarr;</a></p>
-<br/>
-
+                                   
+												
 <label class="form-label">Username*</label>
 <input type="number" min="0" required="" name="username" class="form-control" onkeypress="restrictusername(event)">
 <br/>
@@ -211,6 +254,70 @@ if(isset($_REQUEST['add-users']))
 <label class="form-label">Password*</label>
 <input type="text" required="" name="password" class="form-control" onkeypress="restrictSpecialChars(event)">
 <br/>
+				
+				<div class="view-only-row">
+					<button type="button" id="viewOnlyBtn" class="btn btn-sm view-only-btn" title="Check/uncheck View for every module below">Select All (View Only)</button>
+				</div>
+				<table id="permGrid" cellpadding="0">
+				<tr>
+					<th>Module</th>
+					<th class="perm-check-head" id="permColView">View</th>
+					<th class="perm-check-head" id="permColEdit">Edit</th>
+					<th class="perm-check-head" id="permColDelete">Delete</th>
+					<th class="perm-check-head" id="permColAll">All</th>
+				</tr>
+
+				<?php renderPermSectionHeader('Core'); ?>
+				<?php renderPermViewOnlyRow('dash', 'Dashboard'); ?>
+				<?php renderPermViewOnlyRow('report', 'Report'); ?>
+				<?php renderPermViewOnlyRow('company_profile', 'Company Profile'); ?>
+				<?php renderPermViewOnlyRow('users_demo', 'Users Demo'); ?>
+				<?php renderPermViewOnlyRow('reward_points', 'Reward Points'); ?>
+				<?php renderPermViewOnlyRow('ot_channels', 'OT Channels'); ?>
+				<?php renderPermViewOnlyRow('location', 'Location'); ?>
+				<?php renderPermViewOnlyRow('unassigned', 'Un-assigned'); ?>
+				<?php renderPermViewOnlyRow('remap', 'Re-mapping'); ?>
+				<?php renderPermViewOnlyRow('users_network', 'Users network'); ?>
+				<?php renderPermViewOnlyRow('stock_request', 'Stock Request'); ?>
+				<?php renderPermViewOnlyRow('bonus_calculator', 'Bonus Calculator'); ?>
+
+				<?php renderPermSectionHeader('Stock'); ?>
+				<?php renderPermAddOnlyRow('add_input_stock', 'Add Input Stock'); ?>
+				<?php renderPermRow('manage_input_stock', 'Manage Input Stock'); ?>
+				<?php renderPermAddOnlyRow('add_input_stock_users', 'Add Input Stock Users'); ?>
+				<?php renderPermRow('manage_input_stock_users', 'Manage Input Stock Users'); ?>
+				<?php renderPermViewOnlyRow('partner_location', 'Partner Location'); ?>
+				<?php renderPermViewOnlyRow('stock_transfers', 'Stock Transfers'); ?>
+				<?php renderPermViewOnlyRow('internal_transfer', 'Internal Stock Transfer'); ?>
+
+				<?php renderPermSectionHeader('Products & Returns'); ?>
+				<?php renderPermRow('products', 'Products'); ?>
+				<?php renderPermRow('demo_free', 'Demo/Free/Damage'); ?>
+				<?php renderPermRow('manage_return', 'Manage Return'); ?>
+				<?php renderPermRow('debit_note', 'Debit Note'); ?>
+
+				<?php renderPermSectionHeader('Partners & Network'); ?>
+				<?php renderPermRow('ss', 'Super Stockist'); ?>
+				<?php renderPermRow('st', 'Stockist'); ?>
+				<?php renderPermRow('dt', 'Distributor'); ?>
+				<?php renderPermRow('sdt', 'Super Distributor'); ?>
+				<?php renderPermRow('shop', 'Shop'); ?>
+				<?php renderPermRow('cus', 'Customer'); ?>
+				<?php renderPermRow('ms', 'Marketing Staff'); ?>
+				<?php renderPermRow('salesbdm_manage', 'Sales BDM'); ?>
+				<?php renderPermRow('channel_partner', 'Channel Partner'); ?>
+				<?php renderPermRow('territory_partner', 'Territory Partner'); ?>
+
+				<?php renderPermSectionHeader('Payments & Bonus'); ?>
+				<?php renderPermAddOnlyRow('payment_entry', 'Add Payment Entry', null, 'add_payment_entry'); ?>
+				<?php renderPermRow('manage_payment_entry', 'Manage Payment Entry'); ?>
+				<?php renderPermRow('consolidated_payment_entry', 'Consolidated Payment Entry'); ?>
+				<?php renderPermRow('manage_bonus_points', 'Manage Bonus Points'); ?>
+
+				</table>
+
+				
+				<br/>
 				<label class="form-label"><u>OT SALES CATEGORY</u></label><br/>
 				<?php $ot_sls_category="select * from ot_cat order by id asc";
 				$fetch_sls_category=mysqli_query($db_conn,$ot_sls_category);
@@ -231,39 +338,10 @@ if(isset($_REQUEST['add-users']))
                                     </div>
                                 </div>
                             </div>
-
+								
                             </div>
                         </div>
                     </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Create New Role modal — same accordion grid as Manage Company Roles, saved via AJAX so the admin never leaves this page -->
-    <div class="modal fade" id="crlCreateRoleModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-xl">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Create New Role</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div id="crlCreateRoleError" class="alert alert-danger" style="display:none;"></div>
-                    <label class="form-label">Role Name*</label>
-                    <input type="text" id="crlNewRoleName" class="form-control" style="max-width:360px;" placeholder="e.g. 'Accounts Only'">
-                    <br/>
-                    <div style="margin-bottom:10px;display:flex;gap:8px;">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="crlSelectAllPages('view')">Select All (View Only)</button>
-                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="crlSelectAllPages('all')">Select All (Full Access)</button>
-                        <button type="button" class="btn btn-sm btn-outline-danger" onclick="crlSelectAllPages('none')">Clear All</button>
-                    </div>
-                    <p style="color:#666;font-size:12.5px;margin:-4px 0 10px;">Click a sidebar section below to open it — then tick exactly which pages, and which buttons on each page, this role includes.</p>
-                    <?php renderCompanyRolePermGrid([], true); ?>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="crlSaveNewRole()">Save Role</button>
                 </div>
             </div>
         </div>
@@ -278,48 +356,7 @@ if(isset($_REQUEST['add-users']))
     <script src="../../assets/plugins/highlight/highlight.pack.js"></script>
     <script src="../../assets/js/main.min.js"></script>
     <script src="../../assets/js/custom.js"></script>
-    <?php renderCompanyRolePermGridScript(); ?>
-    <script>
-    function crlOpenCreateRoleModal() {
-        document.getElementById('crlNewRoleName').value = '';
-        document.getElementById('crlCreateRoleError').style.display = 'none';
-        $('#crlCreateRoleModal').modal('show');
-    }
-    function crlSaveNewRole() {
-        var name = document.getElementById('crlNewRoleName').value.trim();
-        var errBox = document.getElementById('crlCreateRoleError');
-        if (!name) {
-            errBox.textContent = 'Role name is required.';
-            errBox.style.display = 'block';
-            return;
-        }
-        var fd = new FormData();
-        fd.append('role_name', name);
-        document.querySelectorAll('#crlCreateRoleModal #permGrid input[type=checkbox]').forEach(function (cb) {
-            if (cb.name && cb.checked) { fd.append(cb.name, '1'); }
-        });
-        fetch('create-company-role-ajax.php', { method: 'POST', body: fd, credentials: 'same-origin' })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (!data.success) {
-                    errBox.textContent = data.message || 'Could not create the role.';
-                    errBox.style.display = 'block';
-                    return;
-                }
-                var sel = document.getElementById('companyRoleSelect');
-                var opt = document.createElement('option');
-                opt.value = data.id;
-                opt.textContent = data.role_name;
-                sel.appendChild(opt);
-                sel.value = data.id;
-                $('#crlCreateRoleModal').modal('hide');
-            })
-            .catch(function () {
-                errBox.textContent = 'Network error — the role was not created.';
-                errBox.style.display = 'block';
-            });
-    }
-    </script>
+    <?php renderPermGroupScript(); ?>
 </body>
 
 </html>

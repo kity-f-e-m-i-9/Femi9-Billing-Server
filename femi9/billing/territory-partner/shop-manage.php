@@ -1,7 +1,5 @@
 <?php
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "shop_manage", "view");
-$_tpShowShopMobile = hasPortalFieldVisible($db_conn, 'tp', (int) $Login_user_IDvl, 'shop_manage', 'mobile');
 include("config.php");
 require_once __DIR__ . '/../shared/ShopPendingReview.php';
 ensureShopPendingReviewColumn($db_conn);
@@ -114,7 +112,7 @@ $i = $start_from;
                                                     <th>ID</th>
                                                     <th>Name</th>
                                                     <th>Pincode</th>
-                                                    <?php if ($_tpShowShopMobile): ?><th>Mobile Number</th><?php endif; ?>
+                                                    <th>Mobile Number</th>
                                                     <th>Landline</th>
                                                     <th>Edit</th>
                                                 </tr>
@@ -156,7 +154,7 @@ while ($result_shop = mysqli_fetch_array($fetch_shops)) {
                                                     <td><?php echo htmlspecialchars($result_shop["useridtext"]); ?></td>
                                                     <td><b><?php echo htmlspecialchars(ucwords($result_shop["name"])); ?></b></td>
                                                     <td><?php echo htmlspecialchars($result_shop["pincode_id"]); ?></td>
-                                                    <?php if ($_tpShowShopMobile): ?><td><?php echo htmlspecialchars($result_shop["country_code"]); ?>&nbsp;<?php echo htmlspecialchars($result_shop["mobile_number"]); ?></td><?php endif; ?>
+                                                    <td><?php echo htmlspecialchars($result_shop["country_code"]); ?>&nbsp;<?php echo htmlspecialchars($result_shop["mobile_number"]); ?></td>
                                                     <td><?php echo htmlspecialchars($result_shop["landline"]); ?></td>
                                                     <td><a href="shop-edit.php?prid=<?php echo $rowid; ?>&&actionupdate"><img src="../../assets/images/edit-32.png"/></a></td>
                                                 </tr>

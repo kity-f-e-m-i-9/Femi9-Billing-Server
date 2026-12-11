@@ -1,6 +1,5 @@
 <?php require_once __DIR__ . '/../shared/safe-upload.php';
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "district_note_add", "add");
 include("config.php");
 require_once("include/TpDistrictScope.php");
 require_once("include/DistrictNotes.php");

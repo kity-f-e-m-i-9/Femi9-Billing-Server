@@ -1,6 +1,5 @@
 <?php
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "account_manager", "view");
 include("config.php");
 error_reporting(0);
 

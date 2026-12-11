@@ -276,8 +276,6 @@ $ex_catid = array_filter(explode("#", $catid));
 					<th class="perm-check-head" id="permColView">View</th>
 					<th class="perm-check-head" id="permColEdit">Edit</th>
 					<th class="perm-check-head" id="permColDelete">Delete</th>
-					<th class="perm-check-head">Login As</th>
-					<th class="perm-check-head">Active/Inactive</th>
 					<th class="perm-check-head" id="permColAll">All</th>
 				</tr>
 

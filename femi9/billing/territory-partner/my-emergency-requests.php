@@ -7,7 +7,6 @@
 // order by itself, the TP still has to submit the actual Purchase Order
 // themselves once cleared.
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "emergency_requests", "view");
 include("config.php");
 require_once __DIR__ . '/../shared/TpEmergencyStockRequest.php';
 error_reporting(0);

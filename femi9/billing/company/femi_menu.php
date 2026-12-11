@@ -3,13 +3,6 @@ $selectusertypeGET="select * from admin_log where username='".$_SESSION['LOGIN_U
 $fetchusertypeGET=mysqli_query($db_conn,$selectusertypeGET);
 $resultusertypeGET=mysqli_fetch_array($fetchusertypeGET);
 $LoginusertypeGET=$resultusertypeGET['usertype'];
-require_once(__DIR__ . "/../shared/CompanyRolePageVisibility.php");
-$__companyPageVisMap = ($LoginusertypeGET === 'users') ? getCompanyUserPageVisibilityMap($db_conn, $_SESSION['LOGIN_USER']) : [];
-function cpv(string $slug): bool
-{
-    global $__companyPageVisMap;
-    return companyPageVisible($__companyPageVisMap, $slug);
-}
 ?>
 <?php if ($LoginusertypeGET === 'stockviewer'): ?>
 <div class="app-menu">
@@ -362,15 +355,15 @@ function cpv(string $slug): bool
                         <a href="#"><i class="material-icons-two-tone">handshake</i>Channel Partner<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
 							<li><a href="add-channel-partner">Add Channel Partner</a></li>
-							<?php if(cpv('channel_partner__manage_channel_partner')){?><li><a href="manage-channel-partner">Manage Channel Partner</a></li><?php }?>
-							<?php if(cpv('channel_partner__dm_shop_invoices')){?><li><a href="ms_prorders">DM Shop Invoices</a></li><?php }?>
-							<?php if(cpv('channel_partner__manage_agreements_cp')){?><li><a href="manage-agreements">Manage Agreements (CP)</a></li><?php }?>
-							<?php if(cpv('channel_partner__cp_stock')){?><li><a href="cp-stock">CP Stock</a></li><?php }?>
-							<?php if(cpv('channel_partner__cp_wallet_commission_calculator')){?><li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li><?php }?>
-							<?php if(cpv('channel_partner__manage_cp_wallet_commission')){?><li><a href="manage-cp-wallet-commission">Manage CP Wallet Commission</a></li><?php }?>
-							<?php if(cpv('channel_partner__district_sales_report')){?><li><a href="cp-district-sales-report">District Sales Report</a></li><?php }?>
-							<?php if(cpv('channel_partner__cp_purchase_orders')){?><li><a href="cp-today-orders.php">CP Purchase Orders</a></li><?php }?>
-							<?php if(cpv('channel_partner__manage_cp_invoices')){?><li><a href="manage-cp-invoices.php">Manage CP Invoices</a></li><?php }?>
+							<li><a href="manage-channel-partner">Manage Channel Partner</a></li>
+							<li><a href="ms_prorders">DM Shop Invoices</a></li>
+							<li><a href="manage-agreements">Manage Agreements (CP)</a></li>
+							<li><a href="cp-stock">CP Stock</a></li>
+							<li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li>
+							<li><a href="manage-cp-wallet-commission">Manage CP Wallet Commission</a></li>
+							<li><a href="cp-district-sales-report">District Sales Report</a></li>
+							<li><a href="cp-today-orders.php">CP Purchase Orders</a></li>
+							<li><a href="manage-cp-invoices.php">Manage CP Invoices</a></li>
                         </ul>
                     </li>
 					<li>
@@ -822,17 +815,7 @@ function cpv(string $slug): bool
 					 <li>
                         <a href="users-network"><i class="material-icons-two-tone">done</i>Users Network</a>
                     </li>
-
-					 <!----------------------Manage Portal Roles--------------------------->
-					 <li>
-                        <a href="manage-portal-roles.php"><i class="material-icons-two-tone">admin_panel_settings</i>Manage Portal Roles</a>
-                    </li>
-
-					 <!----------------------Manage Company Roles--------------------------->
-					 <li>
-                        <a href="manage-company-roles.php"><i class="material-icons-two-tone">badge</i>Manage Company Roles</a>
-                    </li>
-
+					
 					<!----------------------Offers--------------------------->
 					<li>
                         <a href="#"><i class="material-icons-two-tone">settings</i>Offers<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
@@ -913,15 +896,15 @@ function cpv(string $slug): bool
 							<?php if(($resultusertypeGET['channel_partner_edit']??0)==1){?>
 							<li><a href="add-channel-partner">Add Channel Partner</a></li>
 							<?php }?>
-							<?php if(cpv('channel_partner__manage_channel_partner')){?><li><a href="manage-channel-partner">Manage Channel Partner</a></li><?php }?>
-							<?php if(cpv('channel_partner__dm_shop_invoices')){?><li><a href="ms_prorders">DM Shop Invoices</a></li><?php }?>
-							<?php if(cpv('channel_partner__manage_agreements_cp')){?><li><a href="manage-agreements">Manage Agreements (CP)</a></li><?php }?>
-							<?php if(cpv('channel_partner__cp_stock')){?><li><a href="cp-stock">CP Stock</a></li><?php }?>
-							<?php if(cpv('channel_partner__cp_wallet_commission_calculator')){?><li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li><?php }?>
-							<?php if(cpv('channel_partner__manage_cp_wallet_commission')){?><li><a href="manage-cp-wallet-commission">Manage CP Wallet Commission</a></li><?php }?>
-							<?php if(cpv('channel_partner__district_sales_report')){?><li><a href="cp-district-sales-report">District Sales Report</a></li><?php }?>
-							<?php if(cpv('channel_partner__cp_purchase_orders')){?><li><a href="cp-today-orders.php">CP Purchase Orders</a></li><?php }?>
-							<?php if(cpv('channel_partner__manage_cp_invoices')){?><li><a href="manage-cp-invoices.php">Manage CP Invoices</a></li><?php }?>
+							<li><a href="manage-channel-partner">Manage Channel Partner</a></li>
+							<li><a href="ms_prorders">DM Shop Invoices</a></li>
+							<li><a href="manage-agreements">Manage Agreements (CP)</a></li>
+							<li><a href="cp-stock">CP Stock</a></li>
+							<li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li>
+							<li><a href="manage-cp-wallet-commission">Manage CP Wallet Commission</a></li>
+							<li><a href="cp-district-sales-report">District Sales Report</a></li>
+							<li><a href="cp-today-orders.php">CP Purchase Orders</a></li>
+							<li><a href="manage-cp-invoices.php">Manage CP Invoices</a></li>
                         </ul>
                     </li>
 					<?php }?>
@@ -1360,18 +1343,7 @@ function cpv(string $slug): bool
                         <a href="users-network"><i class="material-icons-two-tone">done</i>Users Network</a>
                     </li>
 					<?php }?>
-
-					<?php require_once(__DIR__ . "/include/PermissionCheck.php"); if (hasPermission('portal_roles')): ?>
-					 <li>
-                        <a href="manage-portal-roles.php"><i class="material-icons-two-tone">admin_panel_settings</i>Manage Portal Roles</a>
-                    </li>
-					<?php endif; ?>
-					<?php if (hasPermission('company_roles')): ?>
-					 <li>
-                        <a href="manage-company-roles.php"><i class="material-icons-two-tone">badge</i>Manage Company Roles</a>
-                    </li>
-					<?php endif; ?>
-
+					
 					<li>
                         <a href=""><i class="material-icons-two-tone">security</i>Security<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">

@@ -14,33 +14,8 @@
  * to that row instead of grabbing the first .mis-view on the page.
  */
 
-/**
- * The 2 trailing page-specific-button columns every row ends with, after
- * "All" — only Channel Partner / Territory Partner currently use them
- * ("Login As" / "Active-Inactive", each its own admin_log column, no longer
- * folded into *_edit); every other row shows "—" in both.
- *
- * $extra is an assoc of suffix => real admin_log sub-column to check, e.g.
- * ['login_as' => 'channel_partner_login_as', 'toggle_status' => 'channel_partner_toggle_status'].
- */
-function renderPermExtraCells(string $baseName, ?array $row, array $extra): void
-{
-    foreach (['login_as', 'toggle_status'] as $suffix) {
-        if (!isset($extra[$suffix])) { echo '<td class="perm-check perm-na">—</td>'; continue; }
-        $col = $extra[$suffix];
-        $checked = $row && (int) ($row[$col] ?? 0) === 1;
-        echo '<td class="perm-check"><input type="checkbox" value="1" name="' . $col . '" ' . ($checked ? 'checked' : '') . '></td>';
-    }
-}
-
-/**
- * Full View/Edit/Delete/All row for a module that has real edit & delete
- * actions. Pass $extra (e.g. ['login_as' => 'channel_partner_login_as',
- * 'toggle_status' => 'channel_partner_toggle_status']) for a module whose
- * real page also has its own Login-As / Active-Inactive buttons, each
- * gated by its own dedicated permission rather than folded into Edit.
- */
-function renderPermRow(string $baseName, string $label, ?array $row = null, array $extra = []): void
+/** Full View/Edit/Delete/All row for a module that has real edit & delete actions. */
+function renderPermRow(string $baseName, string $label, ?array $row = null): void
 {
     $viewChecked   = $row && (int) ($row[$baseName] ?? 0) === 1;
     $editChecked   = $row && (int) ($row["{$baseName}_edit"] ?? 0) === 1;
@@ -53,7 +28,6 @@ function renderPermRow(string $baseName, string $label, ?array $row = null, arra
         <td class="perm-check"><input type="checkbox" value="1" name="<?= $baseName ?>_edit" class="mis-perm mis-edit" <?= $editChecked ? 'checked' : '' ?>></td>
         <td class="perm-check"><input type="checkbox" value="1" name="<?= $baseName ?>_delete" class="mis-perm mis-delete" <?= $deleteChecked ? 'checked' : '' ?>></td>
         <td class="perm-check"><input type="checkbox" class="mis-perm mis-all"></td>
-        <?php renderPermExtraCells($baseName, $row, $extra); ?>
     </tr>
     <?php
 }
@@ -67,8 +41,6 @@ function renderPermViewOnlyRow(string $baseName, string $label, ?array $row = nu
     <tr class="perm-row">
         <td class="perm-label"><?= $labelSafe ?></td>
         <td class="perm-check"><input type="checkbox" value="1" name="<?= $baseName ?>" class="mis-perm mis-view" <?= $viewChecked ? 'checked' : '' ?>></td>
-        <td class="perm-check perm-na">—</td>
-        <td class="perm-check perm-na">—</td>
         <td class="perm-check perm-na">—</td>
         <td class="perm-check perm-na">—</td>
         <td class="perm-check perm-na">—</td>
@@ -99,8 +71,6 @@ function renderPermAddOnlyRow(string $baseName, string $label, ?array $row = nul
         <td class="perm-check perm-na">—</td>
         <td class="perm-check perm-na">—</td>
         <td class="perm-check perm-na">—</td>
-        <td class="perm-check perm-na">—</td>
-        <td class="perm-check perm-na">—</td>
     </tr>
     <?php
 }
@@ -109,7 +79,7 @@ function renderPermAddOnlyRow(string $baseName, string $label, ?array $row = nul
 function renderPermSectionHeader(string $title): void
 {
     ?>
-    <tr class="perm-section-row"><td colspan="7"><?= htmlspecialchars($title, ENT_QUOTES, 'UTF-8') ?></td></tr>
+    <tr class="perm-section-row"><td colspan="5"><?= htmlspecialchars($title, ENT_QUOTES, 'UTF-8') ?></td></tr>
     <?php
 }
 

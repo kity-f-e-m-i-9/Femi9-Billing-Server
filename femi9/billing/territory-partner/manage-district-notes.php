@@ -1,6 +1,5 @@
 <?php
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "district_note_manage", "view");
 include("config.php");
 require_once("include/TpDistrictScope.php");
 require_once("include/DistrictNotes.php");

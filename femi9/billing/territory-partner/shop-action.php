@@ -1,6 +1,5 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
-require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "shop_add", "add");
 include("config.php");
 require_once __DIR__ . '/include/ShopStateIdResolver.php';
 error_reporting(0);

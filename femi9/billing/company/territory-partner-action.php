@@ -170,12 +170,6 @@ if ($action === 'insert-territory-partner') {
             $stmt_loc->close();
         }
 
-        // New TP's role_id is left NULL on purpose — getPortalLoginRoleId()
-        // (shared/PortalRolePermissions.php) self-heals a NULL into that
-        // portal's "Full Access" role the first time it's resolved (first
-        // login or first time Edit is opened), so nothing extra is needed
-        // here for a brand-new TP to start with full access as before.
-
         $db_conn->commit();
         header("Location: manage-territory-partner?addesuccess=1");
         exit;
@@ -325,20 +319,6 @@ if ($action === 'update-territory-partner') {
                 $stmt_loc->execute();
             }
             $stmt_loc->close();
-        }
-
-        // Role (shared/PortalRolePermissions.php) — kept as its own tiny,
-        // separate UPDATE rather than folded into the big column list above,
-        // so this never risks a bind_param type-string miscount on that
-        // already-long statement.
-        if (isset($_POST['tp_role_id'])) {
-            require_once __DIR__ . '/../shared/PortalRolePermissions.php';
-            ensurePortalRoleIdColumn($db_conn, 'territory_partners');
-            $tp_role_id = (int) $_POST['tp_role_id'];
-            $stmt_role = $db_conn->prepare("UPDATE territory_partners SET role_id=? WHERE id=?");
-            $stmt_role->bind_param("ii", $tp_role_id, $tp_db_id);
-            $stmt_role->execute();
-            $stmt_role->close();
         }
 
         $db_conn->commit();

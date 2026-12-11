@@ -4,8 +4,6 @@ require_once("include/PermissionCheck.php"); requirePermission('channel_partner'
 error_reporting(0);
 $canEditCp   = hasPermission('channel_partner_edit');
 $canDeleteCp = hasPermission('channel_partner_delete');
-$canLoginAsCp = hasPermission('channel_partner_login_as');
-$canToggleCp  = hasPermission('channel_partner_toggle_status');
 require_once __DIR__ . '/../shared/EncryptionService.php';
 $_enc = new EncryptionService();
 function decryptPassword($enc, $hash) {
@@ -309,13 +307,11 @@ $i = 0;
                                                             <a href="edit-channel-partner?cpid=<?php echo $enc_id; ?>" class="action-link" title="Edit">
                                                                 <i class="material-icons-outlined" style="font-size:17px;color:#5c6bc0;">edit</i>
                                                             </a>
-                                                            <?php endif; ?>
-                                                            <?php if ($canLoginAsCp && $cp['is_active']): ?>
+                                                            <?php if ($cp['is_active']): ?>
                                                             <a href="login-as-cp?cpid=<?php echo $enc_id; ?>" class="action-link" title="Login as this Channel Partner" target="_blank" rel="noopener">
                                                                 <i class="material-icons-outlined" style="font-size:17px;color:#059669;">login</i>
                                                             </a>
                                                             <?php endif; ?>
-                                                            <?php if ($canToggleCp): ?>
                                                             <button type="button" class="action-link toggle-status-btn"
                                                                     title="<?php echo $cp['is_active'] ? 'Deactivate' : 'Activate'; ?>"
                                                                     data-id="<?php echo $enc_id; ?>"
