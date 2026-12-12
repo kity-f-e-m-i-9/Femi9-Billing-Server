@@ -30,6 +30,9 @@ if ($filter_zone_id > 0) {
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
+// Release the session lock before building this large page, so the user's
+// other clicks don't queue behind it. Writes below this line are NOT saved.
+session_write_close();
 
 // Self-migrating: ensure deleted_at column exists for TP advance payment soft-delete.
 $_tapDelCol = $db_conn->query("SHOW COLUMNS FROM tp_advance_payments LIKE 'deleted_at'");

@@ -162,6 +162,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['
     exit;
 }
 
+// Take the one-time messages, then release the session lock before building
+// this very large page, so the user's other clicks don't queue behind it.
+// Writes to $_SESSION below this line are NOT saved.
+$flashErrRaw = $_SESSION['errorMessage'] ?? null;
+$flashSucRaw = $_SESSION['sucMessage'] ?? null;
+unset($_SESSION['errorMessage'], $_SESSION['sucMessage']);
+session_write_close();
+
 $bundles = get_raw_material_bundles($db_conn);
 $buckets = get_raw_material_buckets($db_conn);
 $damageReasons = get_active_bundle_reasons($db_conn, 'damage');
@@ -325,11 +333,11 @@ ksort($bundlesByProduct, SORT_STRING | SORT_FLAG_CASE);
                         <a href="manage-cartons.php" class="ata-nav-tab"><i class="material-icons-outlined">inbox</i> Cartons</a>
                     </div>
 
-                    <?php if (isset($_SESSION['errorMessage'])): $flashErr = htmlspecialchars($_SESSION['errorMessage'], ENT_QUOTES, 'UTF-8'); unset($_SESSION['errorMessage']); ?>
+                    <?php if ($flashErrRaw !== null): $flashErr = htmlspecialchars($flashErrRaw, ENT_QUOTES, 'UTF-8'); ?>
                     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
                     <script>Swal.fire({icon:"error",title:"Error",text:"<?= $flashErr ?>",confirmButtonText:"OK"});</script>
                     <?php endif; ?>
-                    <?php if (isset($_SESSION['sucMessage'])): $flashMsg = htmlspecialchars($_SESSION['sucMessage'], ENT_QUOTES, 'UTF-8'); unset($_SESSION['sucMessage']); ?>
+                    <?php if ($flashSucRaw !== null): $flashMsg = htmlspecialchars($flashSucRaw, ENT_QUOTES, 'UTF-8'); ?>
                     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
                     <script>Swal.fire({icon:"success",title:"Success",text:"<?= $flashMsg ?>",confirmButtonText:"OK"});</script>
                     <?php endif; ?>

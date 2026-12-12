@@ -149,6 +149,9 @@ function requirePermission(string $perm): void
             'territory_partner', 'territory_partner_edit', 'territory_partner_delete',
             'channel_partner', 'channel_partner_edit', 'channel_partner_delete',
             'ms', 'ms_edit', 'ms_delete',
+            // Split out of the *_edit perms; a BDM already had these through them.
+            'territory_partner_login_as', 'territory_partner_toggle_status',
+            'channel_partner_login_as', 'channel_partner_toggle_status',
         ], true)) { return; }
         denyAccess();
     }
@@ -199,6 +202,9 @@ function hasPermission(string $perm): bool
             'territory_partner', 'territory_partner_edit', 'territory_partner_delete',
             'channel_partner', 'channel_partner_edit', 'channel_partner_delete',
             'ms', 'ms_edit', 'ms_delete',
+            // Split out of the *_edit perms; a BDM already had these through them.
+            'territory_partner_login_as', 'territory_partner_toggle_status',
+            'channel_partner_login_as', 'channel_partner_toggle_status',
         ], true);
     }
 
