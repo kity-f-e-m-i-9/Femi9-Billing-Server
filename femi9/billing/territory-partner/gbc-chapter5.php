@@ -1,7 +1,6 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
 include("config.php");
-require_once(__DIR__ . '/../shared/PortalRolePermissions.php');
 error_reporting(0);
 date_default_timezone_set("Asia/Kolkata");
 
@@ -30,11 +29,6 @@ try {
     require_once(__DIR__ . '/../shared/GbcQualifier.php');
     $gbcProgress = gbcComputeTpProgress($db_conn, (int)$Login_user_IDvl, $totalTarget, GBC_PROGRAM_FROM, GBC_PROGRAM_TO);
 } catch (\Throwable $e) {
-    $gbcProgress = null;
-}
-
-// Role-based visibility — same gate dashboard.php applies to the hero card.
-if (!empty($_SESSION['TP_ROLE_ID']) && !hasPortalPageAccess($db_conn, 'tp', (int)$Login_user_IDvl, 'gbc', 'view')) {
     $gbcProgress = null;
 }
 

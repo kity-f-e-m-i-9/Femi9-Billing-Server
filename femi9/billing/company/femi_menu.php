@@ -554,24 +554,24 @@ function cpv(string $slug): bool
 					<li>
                         <a href="#"><i class="material-icons-two-tone">done</i>Products<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-						<li><a href="Products">Add Product</a></li>
-                        <li><a href="manage-products">Manage Products</a></li>
+						<?php if(cpv('products__add_product')){?><li><a href="Products">Add Product</a></li><?php }?>
+                        <?php if(cpv('products__manage_products')){?><li><a href="manage-products">Manage Products</a></li><?php }?>
 						<li><a href="llp-purchase-rate.php">Purchase Rate (LLP) — Add Entry</a></li>
 						<li><a href="llp-purchase-rate-manage.php">Purchase Rate (LLP) — Manage Entries</a></li>
-						<li><a href="op-stock">Set Opening Stock</a></li>
-						<li>
+						<?php if(cpv('products__set_opening_stock')){?><li><a href="op-stock">Set Opening Stock</a></li><?php }?>
+						<?php if(cpv('products__overall_stock_company_users')){?><li>
 							<a href="#">Overall Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
 							<ul class="sub-menu">
 								<li><a href="overall-stock">Company Overall Stock</a></li>
 								<li><a href="overall-stock-users">Overall Stock - Users</a></li>
 							</ul>
-						</li>
+						</li><?php }?>
 						<li><a href="Stock-First-Page">User Stock</a></li>
-						<li><a href="Competitor-brand">Add Competitor Brand</a></li>
-                        <li><a href="Competitor-brand-manage">Manage Competitor Brand</a></li>
+						<?php if(cpv('products__add_manage_competitor_brand')){?><li><a href="Competitor-brand">Add Competitor Brand</a></li>
+                        <li><a href="Competitor-brand-manage">Manage Competitor Brand</a></li><?php }?>
                         </ul>
                     </li>
-					
+
 					<!----------------------Input Stock--------------------------->
 					<li>
                         <a href="#"><i class="material-icons-two-tone">done</i>Input Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
@@ -910,7 +910,7 @@ function cpv(string $slug): bool
 					<li>
                         <a href="#"><i class="material-icons-two-tone">handshake</i>Channel Partner<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-							<?php if(($resultusertypeGET['channel_partner_edit']??0)==1){?>
+							<?php if((($resultusertypeGET['channel_partner_edit']??0)==1) && cpv('channel_partner__add_channel_partner')){?>
 							<li><a href="add-channel-partner">Add Channel Partner</a></li>
 							<?php }?>
 							<?php if(cpv('channel_partner__manage_channel_partner')){?><li><a href="manage-channel-partner">Manage Channel Partner</a></li><?php }?>
@@ -1115,22 +1115,22 @@ function cpv(string $slug): bool
                     </li>
 					<?php }?>
 					
-					<?php if($resultusertypeGET['products']==1){?>					
+					<?php if($resultusertypeGET['products']==1){?>
 					<li>
                         <a href="#"><i class="material-icons-two-tone">done</i>Products<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-						<li><a href="Products">Add Product</a></li>
-                        <li><a href="manage-products">Manage Products</a></li>
-						<li><a href="op-stock">Set Opening Stock</a></li>
-						<li>
+						<?php if(cpv('products__add_product')){?><li><a href="Products">Add Product</a></li><?php }?>
+                        <?php if(cpv('products__manage_products')){?><li><a href="manage-products">Manage Products</a></li><?php }?>
+						<?php if(cpv('products__set_opening_stock')){?><li><a href="op-stock">Set Opening Stock</a></li><?php }?>
+						<?php if(cpv('products__overall_stock_company_users')){?><li>
 							<a href="#">Overall Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
 							<ul class="sub-menu">
 								<li><a href="overall-stock">Company Overall Stock</a></li>
 								<li><a href="overall-stock-users">Overall Stock - Users</a></li>
 							</ul>
-						</li>
-						<li><a href="Competitor-brand">Add Competitor Brand</a></li>
-                        <li><a href="Competitor-brand-manage">Manage Competitor Brand</a></li>
+						</li><?php }?>
+						<?php if(cpv('products__add_manage_competitor_brand')){?><li><a href="Competitor-brand">Add Competitor Brand</a></li>
+                        <li><a href="Competitor-brand-manage">Manage Competitor Brand</a></li><?php }?>
                         </ul>
                     </li>
 					<?php }?>

@@ -21,20 +21,68 @@ $errorMessage = '';
 
 $statusFilter = in_array($_GET['status'] ?? '', ['pending_review', 'accepted', 'rejected'], true) ? $_GET['status'] : 'pending_review';
 
+// Search/filter row — applies on top of whichever tab (status) is selected.
+// $q matches either the TP's name or its tp_id code (one box covers both
+// asks, "name vechu" and "tp id vechum", same way a reviewer would type
+// either into one search box). $amount matches required_amount OR
+// detected_amount (whichever the reviewer remembers seeing). Date range
+// matches the upload date (created_at), same column already shown per card.
+$q          = trim($_GET['q'] ?? '');
+$amountQ    = trim($_GET['amount'] ?? '');
+$fromDate   = trim($_GET['from_date'] ?? '');
+$toDate     = trim($_GET['to_date'] ?? '');
+
+$where  = "c.status = ?";
+$types  = 's';
+$params = [$statusFilter];
+
+if ($q !== '') {
+    $where   .= " AND (tp.name LIKE ? OR tp.tp_id LIKE ?)";
+    $types   .= 'ss';
+    $like     = '%' . $q . '%';
+    $params[] = $like;
+    $params[] = $like;
+}
+if ($amountQ !== '' && is_numeric($amountQ)) {
+    $where   .= " AND (ROUND(c.required_amount,2) = ? OR ROUND(c.detected_amount,2) = ?)";
+    $types   .= 'dd';
+    $amt      = round((float)$amountQ, 2);
+    $params[] = $amt;
+    $params[] = $amt;
+}
+if ($fromDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fromDate)) {
+    $where   .= " AND DATE(c.created_at) >= ?";
+    $types   .= 's';
+    $params[] = $fromDate;
+}
+if ($toDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $toDate)) {
+    $where   .= " AND DATE(c.created_at) <= ?";
+    $types   .= 's';
+    $params[] = $toDate;
+}
+
 $stmt = $db_conn->prepare("
     SELECT c.id, c.territory_partner_id, c.product_type, c.total_boxes, c.total_covers, c.required_amount,
            c.detected_amount, c.reference_number, c.file_path, c.status, c.rejection_reason, c.po_id, c.created_at,
            tp.name AS tp_name, tp.tp_id AS tp_code
     FROM tp_courier_payments c
     JOIN territory_partners tp ON tp.id = c.territory_partner_id
-    WHERE c.status = ?
+    WHERE {$where}
     ORDER BY c.created_at DESC
     LIMIT 200
 ");
-$stmt->bind_param('s', $statusFilter);
+$stmt->bind_param($types, ...$params);
 $stmt->execute();
 $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
+
+// Carry the active filters through to the 3 status tab links, so switching
+// tabs doesn't silently drop whatever the reviewer just searched for.
+$filterQs = '';
+if ($q !== '')        $filterQs .= '&q=' . urlencode($q);
+if ($amountQ !== '')  $filterQs .= '&amount=' . urlencode($amountQ);
+if ($fromDate !== '') $filterQs .= '&from_date=' . urlencode($fromDate);
+if ($toDate !== '')   $filterQs .= '&to_date=' . urlencode($toDate);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -67,6 +115,11 @@ $stmt->close();
         .mcp-actions button { border: none; font-weight: 700; font-size: 12.5px; padding: 6px 16px; border-radius: 8px; cursor: pointer; margin-left: 6px; }
         .mcp-approve { background: #d1fae5; color: #065f46; }
         .mcp-reject { background: #fee2e2; color: #991b1b; }
+        .mcp-search-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+        .mcp-search-row > div { display: flex; flex-direction: column; }
+        .mcp-search-row label { font-size: 11.5px; font-weight: 600; margin-bottom: 3px; color: #4b5563; }
+        .mcp-search-row input.form-control { font-size: 13px; }
+        .mcp-search-row .mcp-search-actions { flex-direction: row; gap: 6px; }
     </style>
 </head>
 <body>
@@ -86,10 +139,36 @@ $stmt->close();
                         <?php if ($errorMessage): ?><div class="alert alert-danger"><?=htmlspecialchars($errorMessage)?></div><?php endif; ?>
 
                         <div class="mcp-filter mb-3">
-                            <a href="?status=pending_review" class="<?=$statusFilter==='pending_review'?'active':''?>">Pending Review</a>
-                            <a href="?status=accepted" class="<?=$statusFilter==='accepted'?'active':''?>">Accepted</a>
-                            <a href="?status=rejected" class="<?=$statusFilter==='rejected'?'active':''?>">Rejected</a>
+                            <a href="?status=pending_review<?=$filterQs?>" class="<?=$statusFilter==='pending_review'?'active':''?>">Pending Review</a>
+                            <a href="?status=accepted<?=$filterQs?>" class="<?=$statusFilter==='accepted'?'active':''?>">Accepted</a>
+                            <a href="?status=rejected<?=$filterQs?>" class="<?=$statusFilter==='rejected'?'active':''?>">Rejected</a>
                         </div>
+
+                        <form method="get" class="mcp-search-row">
+                            <input type="hidden" name="status" value="<?=htmlspecialchars($statusFilter)?>">
+                            <div>
+                                <label>Name / TP ID</label>
+                                <input type="text" name="q" value="<?=htmlspecialchars($q)?>" class="form-control" placeholder="Search name or TP ID" style="width:200px;">
+                            </div>
+                            <div>
+                                <label>Amount (₹)</label>
+                                <input type="text" name="amount" value="<?=htmlspecialchars($amountQ)?>" class="form-control" placeholder="e.g. 160.00" style="width:130px;">
+                            </div>
+                            <div>
+                                <label>From</label>
+                                <input type="date" name="from_date" value="<?=htmlspecialchars($fromDate)?>" class="form-control" style="width:150px;">
+                            </div>
+                            <div>
+                                <label>To</label>
+                                <input type="date" name="to_date" value="<?=htmlspecialchars($toDate)?>" class="form-control" style="width:150px;">
+                            </div>
+                            <div class="mcp-search-actions">
+                                <button type="submit" class="btn btn-primary btn-sm">Search</button>
+                                <?php if ($q !== '' || $amountQ !== '' || $fromDate !== '' || $toDate !== ''): ?>
+                                <a href="?status=<?=urlencode($statusFilter)?>" class="btn btn-outline-secondary btn-sm">Clear</a>
+                                <?php endif; ?>
+                            </div>
+                        </form>
 
                         <?php if (empty($rows)): ?>
                         <div class="text-muted" style="font-size:13.5px;">No courier payments in this status.</div>

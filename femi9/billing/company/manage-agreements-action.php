@@ -179,6 +179,15 @@ if ($action === 'save_tp_schedule') {
     exit;
 }
 
+if ($action === 'bulk_recompute_tp_schedule') {
+    $updatedIds = tpAgreementBulkRecomputeFromPartnerLocation($db_conn, $updatedBy);
+    $_SESSION['sucMessage'] = $updatedIds
+        ? count($updatedIds) . ' Territory Partner agreement(s) re-synced from their current Partner Location (Firka) assignment.'
+        : 'Every Territory Partner agreement already matches its current Partner Location (Firka) assignment — nothing to re-sync.';
+    header('Location: manage-agreements.php?tab=tp');
+    exit;
+}
+
 if ($action === 'save_cp_body_template' || $action === 'save_tp_body_template') {
     $type = $action === 'save_cp_body_template' ? 'channel_partner' : 'territory_partner';
     $bodyHtml = $_POST['body_html'] ?? '';

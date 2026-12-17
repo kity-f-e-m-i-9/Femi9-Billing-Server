@@ -171,7 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pr_id = (int)$ln['pr_id']; $qty = (int)$ln['qty'];
                 if ($pr_id <= 0 || $qty <= 0) { continue; }
 
-                $stmtProd = $db_conn->prepare("SELECT productName, gst, gst_type, hsn, outlet_price FROM products WHERE id=?");
+                $stmtProd = $db_conn->prepare("SELECT productName, gst, gst_type, hsn, outlet_price, rwpoints FROM products WHERE id=?");
                 $stmtProd->bind_param('i', $pr_id);
                 $stmtProd->execute();
                 $prod = $stmtProd->get_result()->fetch_assoc();
@@ -253,19 +253,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $headerSubTotal += $subtotal;
                         $headerTotal    += $total;
+                        $rwpoints = floatval($prod['rwpoints'] ?? 0) * $qty;
 
                         $stmtItem = $db_conn->prepare(
                             "INSERT INTO user_invoice_items
                              (inv_id,pr_id,amount,qty,total,to_user_type,to_user_id,from_user_type,from_user_id,
                               gst_percentage,gstamount_singlepr,gstamount_total,subtotal,
-                              discount_percentage,discount_amount,gst_type,hsn,date,buyer_gsttype)
-                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                              discount_percentage,discount_amount,gst_type,hsn,date,rwpoints,buyer_gsttype)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                         );
-                        $stmtItem->bind_param('sididssssdsddddssss',
+                        $stmtItem->bind_param('sididssssdsddddsssds',
                             $inv_id, $pr_id, $amount, $qty, $total,
                             $invuser, $customer_id, $fromType, $fromId,
                             $gst_percentage, $zero, $gstamount_total, $subtotal,
-                            $discount_percentage, $discount_amount, $gst_type, $hsn, $inv_date, $buyer_gsttype
+                            $discount_percentage, $discount_amount, $gst_type, $hsn, $inv_date, $rwpoints, $buyer_gsttype
                         );
                         $stmtItem->execute();
                         $stmtItem->close();
@@ -372,7 +373,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pr_id = (int)$ln['pr_id']; $qty = (int)$ln['qty'];
                     if ($pr_id <= 0 || $qty <= 0) { continue; }
 
-                    $stmtProd = $db_conn->prepare("SELECT productName, gst, gst_type, hsn, outlet_price FROM products WHERE id=?");
+                    $stmtProd = $db_conn->prepare("SELECT productName, gst, gst_type, hsn, outlet_price, rwpoints FROM products WHERE id=?");
                     $stmtProd->bind_param('i', $pr_id);
                     $stmtProd->execute();
                     $prod = $stmtProd->get_result()->fetch_assoc();
@@ -443,19 +444,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $gstamount_total = $subtotal * $gst_percentage / 100;
                                 $total           = $subtotal + $gstamount_total;
                             }
+                            $rwpoints = floatval($prod['rwpoints'] ?? 0) * $qty;
 
                             $stmtItem = $db_conn->prepare(
                                 "INSERT INTO user_invoice_items
                                  (inv_id,pr_id,amount,qty,total,to_user_type,to_user_id,from_user_type,from_user_id,
                                   gst_percentage,gstamount_singlepr,gstamount_total,subtotal,
-                                  discount_percentage,discount_amount,gst_type,hsn,date,buyer_gsttype)
-                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                                  discount_percentage,discount_amount,gst_type,hsn,date,rwpoints,buyer_gsttype)
+                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                             );
-                            $stmtItem->bind_param('sididssssdsddddssss',
+                            $stmtItem->bind_param('sididssssdsddddsssds',
                                 $inv_id, $pr_id, $amount, $qty, $total,
                                 $invuser, $customer_id, $fromType, $godownid_str,
                                 $gst_percentage, $zero, $gstamount_total, $subtotal,
-                                $discount_percentage, $discount_amount, $gst_type, $hsn, $inv_date, $buyer_gsttype
+                                $discount_percentage, $discount_amount, $gst_type, $hsn, $inv_date, $rwpoints, $buyer_gsttype
                             );
                             $stmtItem->execute();
                             $stmtItem->close();

@@ -1,6 +1,8 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
 require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "wallet_history", "view");
+$_tpShowWalletMobile = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'wallet_history', 'mobile');
+$_tpShowWalletBank    = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'wallet_history', 'bank');
 include("config.php");
 error_reporting(0);
 date_default_timezone_set("Asia/Kolkata");
@@ -81,7 +83,7 @@ $tempID = GeraHash_tp(20) . date("dmyHis");
                                         <div class="todo-menu wh-menu" style="padding:0;text-align:left;">
                                             <div class="wh-balance-box"><div class="wh-bal"><span class="wh-bal-label">Wallet - Available Amount</span><span class="wh-bal-amt">&#8377;<?php echo inr_format($walletBalance, 2); ?></span></div><div class="wh-bal-action">
 
-                                            <?php if ($walletBalance > 0): ?>
+                                            <?php if ($walletBalance > 0 && $_tpShowWalletBank): ?>
                                             <a href="#" data-bs-toggle="modal" data-bs-target="#withdrawModal">
                                                 <button type="button" class="btn btn-primary">Send Withdraw Request</button>
                                             </a>
@@ -239,7 +241,7 @@ while ($credit = mysqli_fetch_array($creditRes)):
                                                         <?php if ($commType === 'Refferral' && $whomName): ?>
                                                         <span><b><?php echo htmlspecialchars(ucwords($whomName)); ?></b>
                                                             <span style="font-size:12px;">(<?php echo ucwords($whomType); ?>)</span><br/>
-                                                            <?php echo htmlspecialchars($whomMobile); ?>
+                                                            <?php if ($_tpShowWalletMobile): ?><?php echo htmlspecialchars($whomMobile); ?><?php endif; ?>
                                                         </span>
                                                         <?php endif; ?>
                                                         <?php if ($commType === 'Cashback'): ?>

@@ -101,7 +101,7 @@ $from_date = date ("Y-m-d", strtotime("-2 days", strtotime($to_date)));
 									<table class="headertble">
 									<tr>
 									<td>Manage Input Stock : Users</td>
-									<td><a href="add-input-users" title="Add Input Stocks Users">&#10011;</a></td>
+									<?php if ($canEditInputStockUsers): ?><td><a href="add-input-users" title="Add Input Stocks Users">&#10011;</a></td><?php endif; ?>
 									</tr>
 									</table>
 									</h1>

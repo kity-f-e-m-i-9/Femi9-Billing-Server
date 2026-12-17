@@ -35,6 +35,9 @@ class ClaudeVisionService {
      *        name clearly (e.g. "To: Uma Karthick") even when the VPA itself is
      *        partially masked, so requiring an exact VPA match alone under-accepts
      *        genuinely correct payments.
+     * @param ?string $expectedPayeeNameAlt An optional second acceptable payee name
+     *        (same account, different bank-displayed name) — a match against EITHER
+     *        this or $expectedPayeeName counts as a match.
      * @return array{
      *   success: bool,
      *   amount: ?float,
@@ -47,7 +50,7 @@ class ClaudeVisionService {
      *   message: string
      * }
      */
-    public function analyzeScreenshot($imagePath, array $priorCorrections = [], ?string $expectedRecipient = null, ?string $expectedPayeeName = null) {
+    public function analyzeScreenshot($imagePath, array $priorCorrections = [], ?string $expectedRecipient = null, ?string $expectedPayeeName = null, ?string $expectedPayeeNameAlt = null) {
         try {
             $imageData = @file_get_contents($imagePath);
             if ($imageData === false) {
@@ -59,7 +62,7 @@ class ClaudeVisionService {
                 return $this->failure('Unsupported image type');
             }
 
-            $prompt = $this->buildPrompt($priorCorrections, $expectedRecipient, $expectedPayeeName);
+            $prompt = $this->buildPrompt($priorCorrections, $expectedRecipient, $expectedPayeeName, $expectedPayeeNameAlt);
 
             $payload = [
                 'model' => $this->model,
@@ -114,13 +117,15 @@ class ClaudeVisionService {
         }
     }
 
-    private function buildPrompt(array $priorCorrections, ?string $expectedRecipient = null, ?string $expectedPayeeName = null) {
+    private function buildPrompt(array $priorCorrections, ?string $expectedRecipient = null, ?string $expectedPayeeName = null, ?string $expectedPayeeNameAlt = null) {
         if ($expectedRecipient !== null) {
-            $nameClause = $expectedPayeeName !== null
+            $acceptableNames = array_filter([$expectedPayeeName, $expectedPayeeNameAlt], fn($n) => $n !== null && $n !== '');
+            $nameClause = !empty($acceptableNames)
                 ? " OR the bank-verified payee NAME shown on screen (not the payer's own "
                   . "saved contact nickname, but the actual account-holder name the UPI app "
-                  . "displays after a successful payment, e.g. \"To: {$expectedPayeeName}\") "
-                  . "clearly matches \"{$expectedPayeeName}\" (a close match is fine — e.g. "
+                  . "displays after a successful payment, e.g. \"To: " . implode('\" or \"To: ', $acceptableNames) . "\") "
+                  . "clearly matches ANY ONE of these names: \"" . implode('", "', $acceptableNames) . "\" "
+                  . "(a close match to any one of them is fine — e.g. "
                   . "\"Uma\", \"UMA KARTHICK\", minor spacing/case differences)"
                 : "";
             $recipientInstruction = "Whether the payment recipient shown in the screenshot "

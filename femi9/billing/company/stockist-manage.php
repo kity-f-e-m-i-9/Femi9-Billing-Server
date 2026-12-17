@@ -220,7 +220,7 @@ $canDeleteSt = hasPermission('st_delete');
                                     <table class="headertble">
                                     <tr>
                                     <td>Manage Stockist</td>
-                                    <td><a href="stockist-add" title="Add Stockist">&#10011;</a></td>
+                                    <?php if ($canEditSt): ?><td><a href="stockist-add" title="Add Stockist">&#10011;</a></td><?php endif; ?>
                                     <td><a href="export_stockist" title="Export"><img src="../../assets/images/excel-3-32.png"></a></td>
                                     </tr>
                                     </table>

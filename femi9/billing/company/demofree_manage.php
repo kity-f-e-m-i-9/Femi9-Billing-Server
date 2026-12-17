@@ -130,7 +130,7 @@ $from_date = date ("Y-m-d", strtotime("-2 days", strtotime($to_date)));
 									<table class="headertble">
 									<tr>
 									<td>Manage Demo/Free/Damage</td>
-									<td><a href="demofree_new" title="Add Demo/Free/Damage">&#10011;</a></td>
+									<?php if ($canEditDemoFree): ?><td><a href="demofree_new" title="Add Demo/Free/Damage">&#10011;</a></td><?php endif; ?>
 									</tr>
 									</table>
 									</h1>

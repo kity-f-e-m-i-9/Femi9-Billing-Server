@@ -1,6 +1,8 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
 require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "shop_invoice_add", "add");
+$_tpShowInvMobile = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'shop_invoice_add', 'mobile');
+$_tpShowInvBank   = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'shop_invoice_add', 'bank');
 date_default_timezone_set("Asia/Kolkata");
 error_reporting(0);
 include("config.php");
@@ -492,9 +494,10 @@ $totalcountitems = mysqli_fetch_array(mysqli_query($db_conn, "SELECT COUNT(*) AS
 <div class="col-md-3">
 <label class="form-label"><?php echo $lablenamedisplay; ?>*</label>
 <select name="customer_id" id="customerSelectEdit" class="form-control">
-<option value="<?php echo htmlspecialchars((string)$CustomerID, ENT_QUOTES, 'UTF-8'); ?>" selected><?php echo htmlspecialchars((string)($result_CUSTDetails['name']), ENT_QUOTES, 'ISO-8859-1', false); ?>, <?php echo htmlspecialchars((string)($result_CUSTDetails['mobile_number']), ENT_QUOTES, 'ISO-8859-1', false); ?></option>
+<option value="<?php echo htmlspecialchars((string)$CustomerID, ENT_QUOTES, 'UTF-8'); ?>" selected><?php echo htmlspecialchars((string)($result_CUSTDetails['name']), ENT_QUOTES, 'ISO-8859-1', false); ?><?php if ($_tpShowInvMobile): ?>, <?php echo htmlspecialchars((string)($result_CUSTDetails['mobile_number']), ENT_QUOTES, 'ISO-8859-1', false); ?><?php endif; ?></option>
 </select>
 <script>
+var TP_SHOW_INV_MOBILE = <?php echo $_tpShowInvMobile ? 'true' : 'false'; ?>;
 function loadShopsByDistrictEdit(districtId) {
     var sel = document.getElementById('customerSelectEdit');
     var current = sel.value;
@@ -511,7 +514,7 @@ function loadShopsByDistrictEdit(districtId) {
                 shops.forEach(function(s) {
                     var opt = document.createElement('option');
                     opt.value = s.temp_id;
-                    opt.textContent = s.name + ', ' + s.mobile;
+                    opt.textContent = TP_SHOW_INV_MOBILE ? (s.name + ', ' + s.mobile) : s.name;
                     if (s.temp_id === current) { opt.selected = true; }
                     grp.appendChild(opt);
                 });
@@ -999,7 +1002,7 @@ function receiptamount() {
 <option>--None--</option>
 <option>Cash</option>
 <option>UPI</option>
-<option>Bank Transfer</option>
+<?php if ($_tpShowInvBank): ?><option>Bank Transfer</option><?php endif; ?>
 <option>Deposit</option>
 </select>
 </span></div>
@@ -1114,7 +1117,7 @@ function loadShopsByDistrict(districtId) {
                 shops.forEach(function(s) {
                     var opt = document.createElement('option');
                     opt.value = s.temp_id;
-                    opt.textContent = s.name + ', ' + s.mobile + ', ' + s.address;
+                    opt.textContent = TP_SHOW_INV_MOBILE ? (s.name + ', ' + s.mobile + ', ' + s.address) : (s.name + ', ' + s.address);
                     grp.appendChild(opt);
                 });
                 sel.appendChild(grp);

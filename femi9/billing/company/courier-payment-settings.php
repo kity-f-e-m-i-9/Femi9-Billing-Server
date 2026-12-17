@@ -59,8 +59,10 @@ if (isset($_POST['upload_qr'])) {
         // screen — the deep link opens the UPI app chooser directly instead).
         $upiId = trim($_POST['upi_id'] ?? '');
         $payeeName = trim($_POST['upi_payee_name'] ?? '');
+        $payeeNameAlt = trim($_POST['upi_payee_name_alt'] ?? '');
         $upiIdOrNull = $upiId !== '' ? $upiId : null;
         $payeeNameOrNull = $payeeName !== '' ? $payeeName : null;
+        $payeeNameAltOrNull = $payeeNameAlt !== '' ? $payeeNameAlt : null;
 
         // Rates — company-editable instead of hardcoded, so a rate change
         // never requires a code deploy. Falls back to the existing saved
@@ -75,11 +77,11 @@ if (isset($_POST['upload_qr'])) {
 
         $upd2 = $db_conn->prepare(
             "UPDATE courier_payment_settings
-             SET upi_id = ?, upi_payee_name = ?,
+             SET upi_id = ?, upi_payee_name = ?, upi_payee_name_alt = ?,
                  napkin_box_rate = ?, napkin_box_rate_tier2 = ?, napkin_tier2_threshold = ?, diaper_box_rate = ?, cover_rate = ?
              WHERE id = 1"
         );
-        $upd2->bind_param('ssddidd', $upiIdOrNull, $payeeNameOrNull, $napkinRate, $napkinTier2Rate, $napkinTier2Threshold, $diaperRate, $coverRate);
+        $upd2->bind_param('sssddidd', $upiIdOrNull, $payeeNameOrNull, $payeeNameAltOrNull, $napkinRate, $napkinTier2Rate, $napkinTier2Threshold, $diaperRate, $coverRate);
         $upd2->execute();
         $upd2->close();
 
@@ -148,7 +150,12 @@ $courierRates = tpCourierGetRateSettings($db_conn);
                                 <small class="text-muted d-block mb-3">Needed for the "Pay via UPI app" button shown to a TP paying from their own phone — a QR code alone can't be scanned from the same screen it's shown on.</small>
 
                                 <label class="form-label" style="font-size:12.5px;font-weight:600;color:#6b7280;">Payee Name (shown in the UPI app)</label>
-                                <input type="text" name="upi_payee_name" value="<?=htmlspecialchars($upiDetails['payee_name'] ?? '')?>" placeholder="Femi9" class="form-control mb-3">
+                                <input type="text" name="upi_payee_name" value="<?=htmlspecialchars($upiDetails['payee_name'] ?? '')?>" placeholder="Femi9" class="form-control mb-1">
+                                <small class="text-muted d-block mb-3">If a TP's screenshot shows a different bank-verified name for this same account, add it below instead of changing this one.</small>
+
+                                <label class="form-label" style="font-size:12.5px;font-weight:600;color:#6b7280;">Alternate Payee Name (optional)</label>
+                                <input type="text" name="upi_payee_name_alt" value="<?=htmlspecialchars($upiDetails['payee_name_alt'] ?? '')?>" placeholder="e.g. actual bank account holder name" class="form-control mb-1">
+                                <small class="text-muted d-block mb-3">A screenshot matching EITHER this name or the Payee Name above is accepted.</small>
 
                                 <hr>
                                 <label class="form-label" style="font-size:13px;font-weight:700;color:#374151;">Courier Rates</label>

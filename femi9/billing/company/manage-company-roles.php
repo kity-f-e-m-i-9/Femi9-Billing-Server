@@ -11,6 +11,15 @@ error_reporting(0);
 ensureCompanyRoleTables($db_conn);
 ensureCompanyRolePageVisibilityTables($db_conn);
 
+// Self-migrating column, same convention as users_add.php/users_edit.php
+// (the only 2 places that previously created it) — this page also reads it
+// (the "N existing user(s) on this Role" count below), so it must ensure
+// the column exists too instead of relying on one of those pages having
+// been visited first on a given DB.
+if ($db_conn->query("SHOW COLUMNS FROM admin_log LIKE 'applied_company_role_id'")->num_rows === 0) {
+    $db_conn->query("ALTER TABLE admin_log ADD COLUMN applied_company_role_id INT NULL DEFAULT NULL");
+}
+
 $canEdit = hasPermission('company_roles');
 $message = '';
 $error = '';
@@ -75,7 +84,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canEdit) {
         }
         $insPg->close();
 
-        $message = 'Role permissions saved.';
+        $resynced = companyRoleResyncAllUsers($db_conn, $roleId);
+        $message = 'Role permissions saved.' . ($resynced > 0 ? " Re-applied to {$resynced} existing user(s) already on this Role." : '');
+    }
+
+    if ($formAction === 'resync_role_users') {
+        $roleId = (int) ($_POST['role_id'] ?? 0);
+        $resynced = companyRoleResyncAllUsers($db_conn, $roleId);
+        $message = $resynced > 0
+            ? "Re-applied this Role's current permissions to {$resynced} existing user(s)."
+            : 'No existing users currently have this Role applied.';
     }
 }
 
@@ -87,9 +105,15 @@ $editPageVisMap = [];
 if (isset($_GET['edit_role'])) {
     $editRoleId = (int) $_GET['edit_role'];
     foreach ($roles as $r) { if ((int) $r['id'] === $editRoleId) { $editRole = $r; break; } }
+    $editRoleUserCount = 0;
     if ($editRole) {
         $editPermMap = companyRoleGetPermissionMap($db_conn, $editRoleId);
         $editPageVisMap = companyRoleGetPageVisibilityMap($db_conn, $editRoleId);
+        $cntStmt = $db_conn->prepare("SELECT COUNT(*) c FROM admin_log WHERE applied_company_role_id=?");
+        $cntStmt->bind_param('i', $editRoleId);
+        $cntStmt->execute();
+        $editRoleUserCount = (int) ($cntStmt->get_result()->fetch_assoc()['c'] ?? 0);
+        $cntStmt->close();
     }
 }
 
@@ -168,6 +192,21 @@ $title = "Manage Company Roles";
             <?php if ($editRole): ?>
             <div class="crl-card">
                 <h4>Edit: <?=htmlspecialchars($editRole['role_name'])?></h4>
+                <p style="color:#6b7280;font-size:13px;margin-bottom:12px;">
+                    <?php if ($editRoleUserCount > 0): ?>
+                        <?=$editRoleUserCount?> existing user(s) currently have this Role applied (via "Apply Role" on their Edit User screen).
+                        Saving permissions below automatically re-applies them to all <?=$editRoleUserCount?> — no need to edit each user one by one.
+                        <?php if ($canEdit): ?>
+                        <form method="POST" style="display:inline;" onsubmit="return confirm('Re-apply this Role\'s CURRENT permissions to all <?=$editRoleUserCount?> user(s) on it right now?');">
+                            <input type="hidden" name="form_action" value="resync_role_users">
+                            <input type="hidden" name="role_id" value="<?=$editRole['id']?>">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" style="margin-left:6px;">&#8635; Re-sync all <?=$editRoleUserCount?> user(s) now</button>
+                        </form>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        No existing users currently have this Role applied yet.
+                    <?php endif; ?>
+                </p>
                 <form method="POST" id="crlForm">
                     <input type="hidden" name="form_action" value="save_permissions">
                     <input type="hidden" name="role_id" value="<?=$editRole['id']?>">

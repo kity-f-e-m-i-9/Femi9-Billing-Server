@@ -9,6 +9,21 @@ date_default_timezone_set("Asia/Kolkata");
 // ── MIS Type (only Sales is implemented) ────────────────────────────────────
 $mis_type = 'sales';
 
+// ── Product Type (All Products / Napkin / Diaper) ───────────────────────────
+// Category only exists at the product/item level (products.category), while
+// the Sales/Returns/Total Turnover cards below normally total at the
+// invoice level — so a Napkin/Diaper filter switches those cards to a
+// SUM(item.subtotal) over the matching item lines instead. subtotal (not the
+// invoice's own gst/courier-adjusted `total`) is the base throughout, per
+// explicit request, specifically so it doesn't need courier-charge
+// allocation per item; the Napkin+Diaper split is NOT guaranteed to add up
+// exactly to the "All Products" figure above it (which still uses the
+// original invoice-level total) for that reason.
+$product_type = $_GET['product_type'] ?? 'all';
+if (!in_array($product_type, ['all', 'napkin', 'diaper'], true)) $product_type = 'all';
+$pt_filter = $product_type !== 'all';
+$pt_lit = $product_type; // whitelisted above — safe to inline as a SQL literal
+
 // ── Date range & TP filter ─────────────────────────────────────────────────
 $preset   = $_GET['preset'] ?? 'month';
 $today    = date('Y-m-d');
@@ -198,42 +213,60 @@ $all_tps = call_rows($db_conn,
 // ═══════════════════════════════════════════════════════════════════════════
 // 1. KPI — current & previous period
 // ═══════════════════════════════════════════════════════════════════════════
-$cust_row = crow($db_conn,
-    "SELECT COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM invoice
-     WHERE user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_inv}",
-    'sss', [$utype, $from, $to]);
-$shop_row = crow($db_conn,
-    "SELECT COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM user_invoice
-     WHERE from_user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_ui}",
-    'sss', [$utype, $from, $to]);
+if ($pt_filter) {
+    $cust_row = crow($db_conn,
+        "SELECT COUNT(DISTINCT i.inv_id) cnt, COALESCE(SUM(ii.subtotal),0) rev
+         FROM invoice_items ii JOIN invoice i ON i.inv_id = ii.inv_id JOIN products p ON p.id = ii.pr_id
+         WHERE i.user_type=? AND i.sub_total>0 AND i.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'" . tp_cond_inv($filter_tp),
+        'sss', [$utype, $from, $to]);
+    $shop_row = crow($db_conn,
+        "SELECT COUNT(DISTINCT ui.inv_id) cnt, COALESCE(SUM(uii.subtotal),0) rev
+         FROM user_invoice_items uii JOIN user_invoice ui ON ui.inv_id = uii.inv_id JOIN products p ON p.id = uii.pr_id
+         WHERE ui.from_user_type=? AND ui.sub_total>0 AND ui.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'" . tp_cond_ui($filter_tp),
+        'sss', [$utype, $from, $to]);
+} else {
+    $cust_row = crow($db_conn,
+        "SELECT COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM invoice
+         WHERE user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_inv}",
+        'sss', [$utype, $from, $to]);
+    $shop_row = crow($db_conn,
+        "SELECT COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM user_invoice
+         WHERE from_user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_ui}",
+        'sss', [$utype, $from, $to]);
+}
 
 $tpi_row = ['cnt' => 0, 'rev' => 0];
 if ($tpinv_source_sql) {
+    $pt_tpi_cond = $pt_filter ? " AND product_type='{$pt_lit}'" : "";
     $tpi_row = crow($db_conn,
         "SELECT COUNT(*) cnt, COALESCE(SUM(total_amount-courier_charges),0) rev FROM tp_invoices
-         WHERE {$tpinv_source_sql} AND invoice_date BETWEEN ? AND ?{$tc_tpi}",
+         WHERE {$tpinv_source_sql} AND invoice_date BETWEEN ? AND ?{$tc_tpi}{$pt_tpi_cond}",
         'ss', [$from, $to]);
 }
 
 $total_invoices = (int)$cust_row['cnt'] + (int)$shop_row['cnt'] + (int)$tpi_row['cnt'];
 $total_revenue  = (float)$cust_row['rev'] + (float)$shop_row['rev'] + (float)$tpi_row['rev'];
 
+$pt_join_products = $pt_filter ? " JOIN products p ON p.id = ii.pr_id" : "";
+$pt_cond_items    = $pt_filter ? " AND p.category='{$pt_lit}'" : "";
 $cust_units = (int)cval($db_conn,
     "SELECT COALESCE(SUM(ii.qty),0) FROM invoice_items ii
-     JOIN invoice i ON i.inv_id = ii.inv_id
-     WHERE i.user_type=? AND i.date BETWEEN ? AND ?".tp_cond_inv($filter_tp),
+     JOIN invoice i ON i.inv_id = ii.inv_id{$pt_join_products}
+     WHERE i.user_type=? AND i.date BETWEEN ? AND ?{$pt_cond_items}".tp_cond_inv($filter_tp),
     'sss', [$utype, $from, $to]);
+$pt_join_products_ui = $pt_filter ? " JOIN products p ON p.id = uii.pr_id" : "";
 $shop_units = (int)cval($db_conn,
     "SELECT COALESCE(SUM(uii.qty),0) FROM user_invoice_items uii
-     JOIN user_invoice ui ON ui.inv_id = uii.inv_id
-     WHERE ui.from_user_type=? AND ui.date BETWEEN ? AND ?".tp_cond_ui($filter_tp),
+     JOIN user_invoice ui ON ui.inv_id = uii.inv_id{$pt_join_products_ui}
+     WHERE ui.from_user_type=? AND ui.date BETWEEN ? AND ?{$pt_cond_items}".tp_cond_ui($filter_tp),
     'sss', [$utype, $from, $to]);
 $tpi_units = 0;
 if ($tpinv_source_sql) {
+    $pt_tpi_cond2 = $pt_filter ? " AND ti.product_type='{$pt_lit}'" : "";
     $tpi_units = (int)cval($db_conn,
         "SELECT COALESCE(SUM(tii.quantity),0) FROM tp_invoice_items tii
          JOIN tp_invoices ti ON ti.id=tii.tp_invoice_id
-         WHERE {$tpinv_source_sql} AND ti.invoice_date BETWEEN ? AND ?{$tc_tpi}",
+         WHERE {$tpinv_source_sql} AND ti.invoice_date BETWEEN ? AND ?{$tc_tpi}{$pt_tpi_cond2}",
         'ss', [$from, $to]);
 }
 $total_units = $cust_units + $shop_units + $tpi_units;
@@ -247,16 +280,32 @@ $ot_prev_rev = 0.0;
 if ($scope === 'company') {
     // 'ID CONCEPT' rows (internal concept/sample orders) are counted as real
     // OT sales throughout this report, per request.
-    $ot_row = crow($db_conn,
-        "SELECT COUNT(DISTINCT tempid) cnt, COALESCE(SUM(total),0) rev FROM ot_sales
-         WHERE date BETWEEN ? AND ?",
-        'ss', [$from, $to]);
-    $ot_units = (int)cval($db_conn,
-        "SELECT COALESCE(SUM(qty),0) FROM ot_sales WHERE date BETWEEN ? AND ?",
-        'ss', [$from, $to]);
-    $ot_prev_rev = (float)cval($db_conn,
-        "SELECT COALESCE(SUM(total),0) FROM ot_sales WHERE date BETWEEN ? AND ?",
-        'ss', [$prev_from, $prev_to]);
+    if ($pt_filter) {
+        $ot_row = crow($db_conn,
+            "SELECT COUNT(DISTINCT os.tempid) cnt, COALESCE(SUM(os.sub_total),0) rev
+             FROM ot_sales os JOIN products p ON p.id = os.prid
+             WHERE os.date BETWEEN ? AND ? AND p.category='{$pt_lit}'",
+            'ss', [$from, $to]);
+        $ot_units = (int)cval($db_conn,
+            "SELECT COALESCE(SUM(os.qty),0) FROM ot_sales os JOIN products p ON p.id = os.prid
+             WHERE os.date BETWEEN ? AND ? AND p.category='{$pt_lit}'",
+            'ss', [$from, $to]);
+        $ot_prev_rev = (float)cval($db_conn,
+            "SELECT COALESCE(SUM(os.sub_total),0) FROM ot_sales os JOIN products p ON p.id = os.prid
+             WHERE os.date BETWEEN ? AND ? AND p.category='{$pt_lit}'",
+            'ss', [$prev_from, $prev_to]);
+    } else {
+        $ot_row = crow($db_conn,
+            "SELECT COUNT(DISTINCT tempid) cnt, COALESCE(SUM(total),0) rev FROM ot_sales
+             WHERE date BETWEEN ? AND ?",
+            'ss', [$from, $to]);
+        $ot_units = (int)cval($db_conn,
+            "SELECT COALESCE(SUM(qty),0) FROM ot_sales WHERE date BETWEEN ? AND ?",
+            'ss', [$from, $to]);
+        $ot_prev_rev = (float)cval($db_conn,
+            "SELECT COALESCE(SUM(total),0) FROM ot_sales WHERE date BETWEEN ? AND ?",
+            'ss', [$prev_from, $prev_to]);
+    }
 }
 $total_invoices += (int)($ot_row['cnt'] ?? 0);
 $total_revenue  += (float)($ot_row['rev'] ?? 0);
@@ -300,23 +349,44 @@ if ($scope === 'company') {
 // user_return_stock has one row per line-item but repeats the whole return's
 // total on every row, so it must be deduped by returnid before summing —
 // otherwise a naive SUM(total) multiplies each return by its item count.
-$returns_row = crow($db_conn,
-    "SELECT COUNT(*) cnt, COALESCE(SUM(total),0) amount FROM (
-        SELECT returnid, MAX(total) total FROM user_return_stock
-        WHERE deleted_at IS NULL AND to_usertype=?".($filter_tp > 0 ? " AND to_userid={$filter_tp}" : "")." AND `date` BETWEEN ? AND ?
-        GROUP BY returnid
-     ) x",
-    'sss', [$utype, $from, $to]);
+if ($pt_filter) {
+    // Category only exists on the return's item lines, so switch to
+    // user_return_stock_items (one row per product line, not repeated per
+    // return like the parent table's own `total`) joined to products.
+    $returns_row = crow($db_conn,
+        "SELECT COUNT(DISTINCT ursi.returnid) cnt, COALESCE(SUM(ursi.subtotal),0) amount
+         FROM user_return_stock_items ursi
+         JOIN user_return_stock urs ON urs.returnid = ursi.returnid
+         JOIN products p ON p.id = ursi.prid
+         WHERE urs.deleted_at IS NULL AND urs.to_usertype=?".($filter_tp > 0 ? " AND urs.to_userid={$filter_tp}" : "")." AND urs.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'",
+        'sss', [$utype, $from, $to]);
+} else {
+    $returns_row = crow($db_conn,
+        "SELECT COUNT(*) cnt, COALESCE(SUM(total),0) amount FROM (
+            SELECT returnid, MAX(total) total FROM user_return_stock
+            WHERE deleted_at IS NULL AND to_usertype=?".($filter_tp > 0 ? " AND to_userid={$filter_tp}" : "")." AND `date` BETWEEN ? AND ?
+            GROUP BY returnid
+         ) x",
+        'sss', [$utype, $from, $to]);
+}
 // OT channel returns (ot_sales_return) — company scope only, same gating as
 // OT sales above. Unlike user_return_stock, ot_sales_return's `total` is
 // already a per-line amount (not repeated per return), so no dedup needed —
 // same convention the per-product returns query below already uses.
 $ot_returns_row = ['cnt' => 0, 'amount' => 0];
 if ($scope === 'company') {
-    $ot_returns_row = crow($db_conn,
-        "SELECT COUNT(DISTINCT tempid) cnt, COALESCE(SUM(total),0) amount FROM ot_sales_return
-         WHERE return_date BETWEEN ? AND ?",
-        'ss', [$from, $to]);
+    if ($pt_filter) {
+        $ot_returns_row = crow($db_conn,
+            "SELECT COUNT(DISTINCT x.tempid) cnt, COALESCE(SUM(x.total),0) amount FROM ot_sales_return x
+             JOIN products p ON p.id = x.prid
+             WHERE x.return_date BETWEEN ? AND ? AND p.category='{$pt_lit}'",
+            'ss', [$from, $to]);
+    } else {
+        $ot_returns_row = crow($db_conn,
+            "SELECT COUNT(DISTINCT tempid) cnt, COALESCE(SUM(total),0) amount FROM ot_sales_return
+             WHERE return_date BETWEEN ? AND ?",
+            'ss', [$from, $to]);
+    }
 }
 $total_returns    = (int)$returns_row['cnt'] + (int)($ot_returns_row['cnt'] ?? 0);
 $total_return_amt = (float)$returns_row['amount'] + (float)($ot_returns_row['amount'] ?? 0);
@@ -326,36 +396,70 @@ $gross_revenue = $total_revenue;
 $total_revenue -= $total_return_amt;
 
 // Previous period (also net of that period's own returns, for a fair growth %)
-$prev_return_amt = (float)cval($db_conn,
-    "SELECT COALESCE(SUM(total),0) FROM (
-        SELECT returnid, MAX(total) total FROM user_return_stock
-        WHERE deleted_at IS NULL AND to_usertype=?".($filter_tp > 0 ? " AND to_userid={$filter_tp}" : "")." AND `date` BETWEEN ? AND ?
-        GROUP BY returnid
-     ) x",
-    'sss', [$utype, $prev_from, $prev_to]);
+if ($pt_filter) {
+    $prev_return_amt = (float)cval($db_conn,
+        "SELECT COALESCE(SUM(ursi.subtotal),0)
+         FROM user_return_stock_items ursi
+         JOIN user_return_stock urs ON urs.returnid = ursi.returnid
+         JOIN products p ON p.id = ursi.prid
+         WHERE urs.deleted_at IS NULL AND urs.to_usertype=?".($filter_tp > 0 ? " AND urs.to_userid={$filter_tp}" : "")." AND urs.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'",
+        'sss', [$utype, $prev_from, $prev_to]);
+} else {
+    $prev_return_amt = (float)cval($db_conn,
+        "SELECT COALESCE(SUM(total),0) FROM (
+            SELECT returnid, MAX(total) total FROM user_return_stock
+            WHERE deleted_at IS NULL AND to_usertype=?".($filter_tp > 0 ? " AND to_userid={$filter_tp}" : "")." AND `date` BETWEEN ? AND ?
+            GROUP BY returnid
+         ) x",
+        'sss', [$utype, $prev_from, $prev_to]);
+}
 if ($scope === 'company') {
-    $prev_return_amt += (float)cval($db_conn,
-        "SELECT COALESCE(SUM(total),0) FROM ot_sales_return WHERE return_date BETWEEN ? AND ?",
-        'ss', [$prev_from, $prev_to]);
+    if ($pt_filter) {
+        $prev_return_amt += (float)cval($db_conn,
+            "SELECT COALESCE(SUM(x.total),0) FROM ot_sales_return x JOIN products p ON p.id = x.prid
+             WHERE x.return_date BETWEEN ? AND ? AND p.category='{$pt_lit}'",
+            'ss', [$prev_from, $prev_to]);
+    } else {
+        $prev_return_amt += (float)cval($db_conn,
+            "SELECT COALESCE(SUM(total),0) FROM ot_sales_return WHERE return_date BETWEEN ? AND ?",
+            'ss', [$prev_from, $prev_to]);
+    }
 }
 $tpi_prev_rev = 0.0;
 if ($tpinv_source_sql) {
+    $pt_tpi_cond3 = $pt_filter ? " AND product_type='{$pt_lit}'" : "";
     $tpi_prev_rev = (float)cval($db_conn,
         "SELECT COALESCE(SUM(total_amount-courier_charges),0) FROM tp_invoices
-         WHERE {$tpinv_source_sql} AND invoice_date BETWEEN ? AND ?{$tc_tpi}",
+         WHERE {$tpinv_source_sql} AND invoice_date BETWEEN ? AND ?{$tc_tpi}{$pt_tpi_cond3}",
         'ss', [$prev_from, $prev_to]);
 }
-$prev_rev = (float)cval($db_conn,
-    "SELECT COALESCE(SUM(total-courier_charges),0) FROM invoice
-     WHERE user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_inv}",
-    'sss', [$utype, $prev_from, $prev_to])
-  + (float)cval($db_conn,
-    "SELECT COALESCE(SUM(total-courier_charges),0) FROM user_invoice
-     WHERE from_user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_ui}",
-    'sss', [$utype, $prev_from, $prev_to])
-  + $ot_prev_rev
-  + $tpi_prev_rev
-  - $prev_return_amt;
+if ($pt_filter) {
+    $prev_rev = (float)cval($db_conn,
+        "SELECT COALESCE(SUM(ii.subtotal),0) FROM invoice_items ii
+         JOIN invoice i ON i.inv_id = ii.inv_id JOIN products p ON p.id = ii.pr_id
+         WHERE i.user_type=? AND i.sub_total>0 AND i.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'" . tp_cond_inv($filter_tp),
+        'sss', [$utype, $prev_from, $prev_to])
+      + (float)cval($db_conn,
+        "SELECT COALESCE(SUM(uii.subtotal),0) FROM user_invoice_items uii
+         JOIN user_invoice ui ON ui.inv_id = uii.inv_id JOIN products p ON p.id = uii.pr_id
+         WHERE ui.from_user_type=? AND ui.sub_total>0 AND ui.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'" . tp_cond_ui($filter_tp),
+        'sss', [$utype, $prev_from, $prev_to])
+      + $ot_prev_rev
+      + $tpi_prev_rev
+      - $prev_return_amt;
+} else {
+    $prev_rev = (float)cval($db_conn,
+        "SELECT COALESCE(SUM(total-courier_charges),0) FROM invoice
+         WHERE user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_inv}",
+        'sss', [$utype, $prev_from, $prev_to])
+      + (float)cval($db_conn,
+        "SELECT COALESCE(SUM(total-courier_charges),0) FROM user_invoice
+         WHERE from_user_type=? AND sub_total>0 AND `date` BETWEEN ? AND ?{$tc_ui}",
+        'sss', [$utype, $prev_from, $prev_to])
+      + $ot_prev_rev
+      + $tpi_prev_rev
+      - $prev_return_amt;
+}
 $revenue_growth = $prev_rev > 0
     ? round((($total_revenue - $prev_rev) / $prev_rev) * 100, 1) : 0;
 
@@ -2830,7 +2934,7 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
                     // tab's button id/JS-toggle target so switching back from Total Flow/Sales
                     // BDM/Marketing Staff while already on scope=company stays instant (no
                     // reload) exactly as before; the other three scopes always navigate.
-                    $scopeTabQs = '&mis_type=' . urlencode($mis_type) . '&from=' . urlencode($from) . '&to=' . urlencode($to);
+                    $scopeTabQs = '&mis_type=' . urlencode($mis_type) . '&from=' . urlencode($from) . '&to=' . urlencode($to) . '&product_type=' . urlencode($product_type);
                     ?>
                     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
                         <div class="tf-toggle" id="dashViewToggle" style="margin-bottom:0;">
@@ -2865,6 +2969,14 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
                                     <option value="sales" selected>Sales</option>
                                 </select>
                             </div>
+                            <div>
+                                <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Product Type</label>
+                                <select name="product_type" class="form-control form-control-sm" style="width:140px;" onchange="this.form.submit()">
+                                    <option value="all" <?php echo $product_type==='all'?'selected':''; ?>>All Products</option>
+                                    <option value="napkin" <?php echo $product_type==='napkin'?'selected':''; ?>>Napkin</option>
+                                    <option value="diaper" <?php echo $product_type==='diaper'?'selected':''; ?>>Diaper</option>
+                                </select>
+                            </div>
                             <!-- Scope is now picked via the tab row above (Income to Company /
                                  Territory Partner / Super Stockist / Stockist), not this form --
                                  carry the current one through as a hidden field so changing
@@ -2895,7 +3007,7 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
                                 <button type="submit" class="btn btn-primary btn-sm">Apply</button>
                             </div>
                             <div style="margin-left:auto;display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;">
-                                <?php $tp_qs = "&scope={$scope}" . ($filter_tp > 0 ? "&tp_id={$filter_tp}" : ""); ?>
+                                <?php $tp_qs = "&scope={$scope}" . ($filter_tp > 0 ? "&tp_id={$filter_tp}" : "") . "&product_type={$product_type}"; ?>
                                 <a href="?preset=today<?php echo $tp_qs; ?>"  class="preset-btn <?php echo $preset=='today' ?'active':''; ?>">Today</a>
                                 <a href="?preset=week<?php echo $tp_qs; ?>"   class="preset-btn <?php echo $preset=='week'  ?'active':''; ?>">This Week</a>
                                 <a href="?preset=month<?php echo $tp_qs; ?>"  class="preset-btn <?php echo $preset=='month' ?'active':''; ?>">This Month</a>

@@ -24,11 +24,19 @@ $manage_url="users_manage";
 $manage_title="Manage Users";
 
 // Every admin_log sub-user is now created FROM a Role: the admin picks a
-// Role here, and this screen copies that Role's current permission map
-// straight into the new admin_log row (no checkboxes on this page any
-// more — see "Company Roles" screen for where permissions are actually
-// chosen, one accordion per real sidebar section).
+// Role here, which fills a "Permissions for this new user" grid below as a
+// starting point — the admin can still tick/untick individual boxes for
+// just this one new user (e.g. "same as HR but without X") before
+// creating them, see the INSERT handler above and crlApplyRoleToNewUserGrid()
+// below. Picking a Role never touches the Role itself, and adjusting this
+// one new user never affects any other user already on that Role.
 $companyRoles = companyRoleListAll($db_conn);
+$__companyRolePermMapsForNewUser = [];
+$__companyRolePageVisMapsForNewUser = [];
+foreach ($companyRoles as $__cr) {
+	$__companyRolePermMapsForNewUser[(int) $__cr['id']] = companyRoleGetPermissionMap($db_conn, (int) $__cr['id']);
+	$__companyRolePageVisMapsForNewUser[(int) $__cr['id']] = companyRoleGetPageVisibilityMap($db_conn, (int) $__cr['id']);
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -151,18 +159,39 @@ if(isset($_REQUEST['add-users']))
 	    exit;
 	}
 
-	$rolePermMap = companyRoleGetPermissionMap($db_conn, $companyRoleId);
+	// The Role fills this screen's grid as a STARTING POINT (see
+	// crlApplyRoleToNewUserGrid() below) — the admin can still tick/untick
+	// individual boxes for just this one new user before creating them, so
+	// the actual INSERT reads what was really submitted (perm_<col> /
+	// page_<slug>), not the Role's own map blindly. Same one-way-preset
+	// rule as everywhere else in Company Roles: this never writes back to
+	// the Role itself, and no other user already on this Role is touched.
 	$permCols = companyRoleAllPermColumns();
 
-	$colList = array_merge(['username', 'password', 'usertype', 'state'], $permCols);
+	if ($db_conn->query("SHOW COLUMNS FROM admin_log LIKE 'applied_company_role_id'")->num_rows === 0) {
+		$db_conn->query("ALTER TABLE admin_log ADD COLUMN applied_company_role_id INT NULL DEFAULT NULL");
+	}
+
+	$colList = array_merge(['username', 'password', 'usertype', 'state', 'applied_company_role_id'], $permCols);
 	$placeholders = implode(',', array_fill(0, count($colList), '?'));
 	$insert_users = "INSERT INTO admin_log (" . implode(',', $colList) . ") VALUES ({$placeholders})";
-	$bindValues = [$username, femi_password_hash((string)($encryptedPassword)), $usertype, $state];
+	$bindValues = [$username, femi_password_hash((string)($encryptedPassword)), $usertype, $state, $companyRoleId];
 	foreach ($permCols as $col) {
-		$bindValues[] = (int) ($rolePermMap[$col] ?? 0);
+		$bindValues[] = isset($_REQUEST['perm_' . $col]) ? 1 : 0;
 	}
 	db_q($db_conn, $insert_users, $bindValues);
-	companyUserCopyPageVisibilityFromRole($db_conn, $username, $companyRoleId);
+
+	// Page-visibility: same "what was actually submitted" rule as the
+	// permission columns above, not a blind copy of the Role's own saved
+	// page-visibility map.
+	ensureCompanyRolePageVisibilityTables($db_conn);
+	$pageVisIns = $db_conn->prepare("INSERT INTO admin_log_page_visibility (username, page_slug, visible) VALUES (?,?,?)");
+	foreach (companyRoleAllPages() as $pg) {
+		$visible = isset($_REQUEST['page_' . $pg['slug']]) ? 1 : 0;
+		$pageVisIns->bind_param('ssi', $username, $pg['slug'], $visible);
+		$pageVisIns->execute();
+	}
+	$pageVisIns->close();
 
     if(isset($_REQUEST['ot_catID']) && is_array($_REQUEST['ot_catID']) && count($_REQUEST['ot_catID']) > 0) {
         $catid = implode("#", $_REQUEST['ot_catID']);
@@ -193,7 +222,7 @@ if(isset($_REQUEST['add-users']))
 
 <label class="form-label">Role* <span style="font-weight:400;color:#888;font-size:12px;">(every permission the new user gets comes from this Role — pick one, or create a new one now)</span></label>
 <div style="display:flex;gap:8px;align-items:center;max-width:460px;">
-    <select id="companyRoleSelect" name="company_role_id" class="form-control" required style="flex:1;">
+    <select id="companyRoleSelect" name="company_role_id" class="form-control" required style="flex:1;" onchange="crlApplyRoleToNewUserGrid(this.value)">
         <option value="">-- Choose a Role --</option>
         <?php foreach ($companyRoles as $cr): ?>
         <option value="<?= (int) $cr['id'] ?>"><?= htmlspecialchars($cr['role_name']) ?></option>
@@ -202,6 +231,19 @@ if(isset($_REQUEST['add-users']))
     <button type="button" class="btn btn-sm btn-outline-primary" style="white-space:nowrap;" onclick="crlOpenCreateRoleModal()">+ Create New Role</button>
 </div>
 <p style="font-size:12px;"><a href="manage-company-roles">Manage Company Roles &rarr;</a></p>
+
+<div style="margin:10px 0 4px;display:flex;gap:8px;align-items:center;">
+    <strong style="font-size:13px;">Permissions for this new user</strong>
+    <span style="font-size:11.5px;color:#888;">(filled from the Role above — adjust freely for just this one user; this never changes the Role itself)</span>
+</div>
+<div style="margin-bottom:10px;display:flex;gap:8px;">
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="crlSelectAllPages('view', 'permGrid_new')">Select All (View Only)</button>
+    <button type="button" class="btn btn-sm btn-outline-primary" onclick="crlSelectAllPages('all', 'permGrid_new')">Select All (Full Access)</button>
+    <button type="button" class="btn btn-sm btn-outline-danger" onclick="crlSelectAllPages('none', 'permGrid_new')">Clear All</button>
+</div>
+<div style="max-height:420px;overflow-y:auto;border:1px solid #eee;border-radius:4px;padding:4px 8px;">
+<?php renderCompanyRolePermGrid([], true, [], '_new'); ?>
+</div>
 <br/>
 
 <label class="form-label">Username*</label>
@@ -280,6 +322,34 @@ if(isset($_REQUEST['add-users']))
     <script src="../../assets/js/custom.js"></script>
     <?php renderCompanyRolePermGridScript(); ?>
     <script>
+    var crNewUserRolePermMaps = <?= json_encode($__companyRolePermMapsForNewUser) ?>;
+    var crNewUserRolePageVisMaps = <?= json_encode($__companyRolePageVisMapsForNewUser) ?>;
+    // Fills the "Permissions for this new user" grid from the picked
+    // Role's CURRENT saved state — a starting point only, the admin can
+    // still tick/untick anything here afterwards before clicking Add; see
+    // the INSERT handler at the top of this file, which reads whatever
+    // these checkboxes actually end up as, not the Role's map directly.
+    function crlApplyRoleToNewUserGrid(roleId) {
+        var grid = document.getElementById('permGrid_new');
+        if (!grid || !roleId) { return; }
+        var permMap = crNewUserRolePermMaps[roleId] || {};
+        var pageVisMap = crNewUserRolePageVisMaps[roleId] || {};
+        grid.querySelectorAll('input[type=checkbox][name]').forEach(function (cb) {
+            if (cb.name.indexOf('page_') === 0) {
+                var slug = cb.name.substring('page_'.length);
+                var visible = !(slug in pageVisMap) || !!parseInt(pageVisMap[slug], 10);
+                if (cb.checked !== visible) { cb.checked = visible; cb.dispatchEvent(new Event('change', { bubbles: true })); }
+                return;
+            }
+            if (cb.name.indexOf('perm_') === 0) {
+                var key = cb.name.substring('perm_'.length);
+                if (!(key in permMap)) { return; }
+                var shouldCheck = !!parseInt(permMap[key], 10);
+                if (cb.checked !== shouldCheck) { cb.checked = shouldCheck; cb.dispatchEvent(new Event('change', { bubbles: true })); }
+            }
+        });
+        crlAutoExpandGroupsWithAccess('_new');
+    }
     function crlOpenCreateRoleModal() {
         document.getElementById('crlNewRoleName').value = '';
         document.getElementById('crlCreateRoleError').style.display = 'none';

@@ -1,6 +1,18 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php'; include("checksession.php"); error_reporting(0);
 require_once("include/PermissionCheck.php"); requirePermission('ms');
 
+// Self-migrating index: the "In Progress"/"Completed" status filter below
+// runs a correlated EXISTS(SELECT 1 FROM receipt WHERE receiptid = ...) per
+// candidate row — receipt.receiptid had no index at all (only inv_id did),
+// forcing a full scan of the whole receipt table on every single check and
+// causing Cloudflare 524 timeouts on those two filter values specifically
+// ("Pending" has no such nested receipt lookup, so it stayed fast). 2026-12-17,
+// user-reported.
+$_chkReceiptIdIdx = $db_conn->query("SHOW INDEX FROM receipt WHERE Key_name='idx_receipt_receiptid'");
+if ($_chkReceiptIdIdx && $_chkReceiptIdIdx->num_rows === 0) {
+    $db_conn->query("ALTER TABLE receipt ADD INDEX idx_receipt_receiptid (receiptid)");
+}
+
 // Single source of truth for the 3-state Pending / In Progress / Completed
 // rule used by the summary cards, the row badge, and (as a SQL mirror —
 // can't share PHP code with a WHERE clause) the status filter further down.
@@ -770,20 +782,62 @@ if (!empty($se_msids))  { $whereExtra .= " and ms_id IN ($msIdListSql)"; }
 // 2026-11-17, user request — filter dropdown needed a 3rd "In Progress"
 // bucket matching what the badge already shows, instead of lumping both
 // "In Progress" and "Completed" rows under one "Completed" filter.
-if ($filterStatus === 'pending') {
-    $whereExtra .= " and NOT EXISTS (SELECT 1 FROM user_invoice ui_stat WHERE ui_stat.source_ms_order_id = ms_orders.order_id)";
-} elseif ($filterStatus === 'in_progress') {
-    $whereExtra .= " and EXISTS (
-        SELECT 1 FROM user_invoice ui_stat WHERE ui_stat.source_ms_order_id = ms_orders.order_id
-        AND ui_stat.fulfilled_by_cp_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM receipt r_stat WHERE r_stat.receiptid = ui_stat.inv_id)
-    )";
-} elseif ($filterStatus === 'completed') {
-    $whereExtra .= " and EXISTS (
-        SELECT 1 FROM user_invoice ui_stat WHERE ui_stat.source_ms_order_id = ms_orders.order_id
-        AND (ui_stat.fulfilled_by_cp_id IS NOT NULL
-             OR EXISTS (SELECT 1 FROM receipt r_stat WHERE r_stat.receiptid = ui_stat.inv_id))
-    )";
+// Rewritten away from a correlated EXISTS(...EXISTS...) evaluated once per
+// candidate ms_orders row (was timing out as a Cloudflare 524 for
+// in_progress/completed specifically, since those two also nested a
+// per-row receipt lookup) to one batched pass: pull the status-relevant
+// invoice+receipt rows for just this base candidate set in 2 queries total,
+// compute each order's status in PHP via the same msProrderStatus() the
+// cards/badge already use, then filter down to a plain order_id IN (...)
+// list. 2026-12-17, user-reported slow load + explicit "query-ஐ proper-ஆ
+// போடு" ask (don't just index around a bad query shape).
+if ($filterStatus !== 'all') {
+    $resCandidates = mysqli_query($db_conn, "SELECT order_id FROM ms_orders WHERE new_order='yes'$whereExtra");
+    $candidateOrderIds = [];
+    while ($cr = mysqli_fetch_assoc($resCandidates)) { $candidateOrderIds[] = $cr['order_id']; }
+
+    $matchedOrderIds = [];
+    if (!empty($candidateOrderIds)) {
+        $candList = "'" . implode("','", array_map(fn($v) => mysqli_real_escape_string($db_conn, $v), $candidateOrderIds)) . "'";
+        $ordersWithInvoice = [];
+        $invIdsByOrder = [];
+        $resStatInv = mysqli_query($db_conn, "
+            SELECT source_ms_order_id, fulfilled_by_cp_id, inv_id FROM user_invoice
+            WHERE source_ms_order_id IN ($candList)
+        ");
+        while ($sir = mysqli_fetch_assoc($resStatInv)) {
+            $oid = $sir['source_ms_order_id'];
+            $ordersWithInvoice[$oid][] = ['cp' => !empty($sir['fulfilled_by_cp_id']), 'inv_id' => $sir['inv_id']];
+            $invIdsByOrder[$oid][] = $sir['inv_id'];
+        }
+
+        $receiptedInvIds = [];
+        if (!empty($ordersWithInvoice)) {
+            $allInvIds = array_merge(...array_values($invIdsByOrder));
+            $invList = "'" . implode("','", array_map(fn($v) => mysqli_real_escape_string($db_conn, $v), array_unique($allInvIds))) . "'";
+            $resStatRec = mysqli_query($db_conn, "SELECT DISTINCT receiptid FROM receipt WHERE receiptid IN ($invList)");
+            while ($srr = mysqli_fetch_assoc($resStatRec)) { $receiptedInvIds[$srr['receiptid']] = true; }
+        }
+
+        foreach ($candidateOrderIds as $oid) {
+            $invoicesForOrder = $ordersWithInvoice[$oid] ?? [];
+            if (empty($invoicesForOrder)) {
+                if ($filterStatus === 'pending') { $matchedOrderIds[] = $oid; }
+                continue;
+            }
+            foreach ($invoicesForOrder as $inv) {
+                $hasReceipt = isset($receiptedInvIds[$inv['inv_id']]);
+                $status = msProrderStatus(true, $inv['cp'], $hasReceipt);
+                if ($status === $filterStatus) { $matchedOrderIds[] = $oid; break; }
+            }
+        }
+    }
+
+    // Empty IN() is invalid SQL -- "and 1=0" correctly yields zero rows
+    // instead (no candidates matched this status at all).
+    $whereExtra .= !empty($matchedOrderIds)
+        ? " and order_id IN ('" . implode("','", array_map(fn($v) => mysqli_real_escape_string($db_conn, $v), $matchedOrderIds)) . "')"
+        : " and 1=0";
 }
 
 $allProducts = [];

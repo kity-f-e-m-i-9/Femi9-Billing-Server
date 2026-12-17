@@ -7,17 +7,22 @@ require_once __DIR__ . '/../../shared/CompanyRoleTemplates.php';
  * showing the real submenu pages that section covers plus the actual real
  * togglable switches (View/Edit/Delete/Login As/Active-Inactive/All) that
  * admin_log actually supports for it. Used by manage-company-roles.php's
- * own Edit Role screen AND by the "+ Create New Role" modal on
- * users_add.php, so both stay visually/behaviourally identical.
+ * own Edit Role screen, the "+ Create New Role" modal, AND (with a
+ * non-empty $idSuffix) the "Permissions for this new user" inline grid on
+ * users_add.php — the last two both live on the same page, so $idSuffix
+ * keeps every id/class/data-group this grid generates unique per instance
+ * (default '' reproduces the exact ids the first two callers already rely
+ * on — e.g. table id stays plain "permGrid" — so neither is touched by
+ * this).
  */
-function renderCompanyRolePermGrid(array $editPermMap, bool $canEdit, array $pageVisMap = []): void
+function renderCompanyRolePermGrid(array $editPermMap, bool $canEdit, array $pageVisMap = [], string $idSuffix = ''): void
 {
     $groupIdx = 0;
     ?>
-    <table class="crl-perm-table" id="permGrid">
+    <table class="crl-perm-table" id="permGrid<?=htmlspecialchars($idSuffix)?>">
         <thead><tr><th>Sidebar Section / Page</th><th>View</th><th>Add</th><th>Edit</th><th>Delete</th><th>Login As</th><th>Active/Inactive</th><th>All</th></tr></thead>
         <tbody>
-        <?php foreach (companyRolePermissionGroups() as $group => $rows): $groupIdx++;
+        <?php foreach (companyRolePermissionGroups() as $group => $rows): $groupIdx++; $gid = $groupIdx . $idSuffix;
             $groupHasAny = false;
             foreach ($rows as $r) {
                 foreach (companyRoleColsForRow($r) as $c) { if (!empty($editPermMap[$c])) { $groupHasAny = true; break 2; } }
@@ -29,43 +34,43 @@ function renderCompanyRolePermGrid(array $editPermMap, bool $canEdit, array $pag
                 }
             }
         ?>
-            <tr class="crl-group-row" onclick="crlToggleGroup(<?=$groupIdx?>)">
+            <tr class="crl-group-row" onclick="crlToggleGroup('<?=$gid?>')">
                 <td colspan="8">
-                    <span class="crl-chevron" id="crl-chev-<?=$groupIdx?>" data-state="<?=$groupHasAny?'open':'closed'?>"><?=$groupHasAny?'&#9660;':'&#9654;'?></span>
+                    <span class="crl-chevron" id="crl-chev-<?=$gid?>" data-state="<?=$groupHasAny?'open':'closed'?>"><?=$groupHasAny?'&#9660;':'&#9654;'?></span>
                     <?=htmlspecialchars($group)?>
                     <span class="crl-group-status <?=$groupHasAny?'customized':'default'?>"><?=$groupHasAny?'Some access granted':'Nothing granted yet'?></span>
                 </td>
             </tr>
             <?php if ($groupPages): ?>
-            <tr class="crl-grp-<?=$groupIdx?>" style="<?=$groupHasAny?'':'display:none;'?>">
+            <tr class="crl-grp-<?=$gid?>" style="<?=$groupHasAny?'':'display:none;'?>">
                 <td colspan="8" style="text-align:left;background:#fcfbf7;padding:8px 10px 10px 26px;border-bottom:1px solid #f0f0f0;">
                     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
                         <span style="color:#888;font-size:11px;">Choose exactly which real pages under this section show in the sidebar (removed = hidden, even though the section itself is granted):</span>
                         <span style="white-space:nowrap;">
-                            <a href="javascript:void(0)" onclick="crlToggleGroupPages(<?=$groupIdx?>, true)" style="font-size:11px;margin-left:10px;">Select All</a>
-                            <a href="javascript:void(0)" onclick="crlToggleGroupPages(<?=$groupIdx?>, false)" style="font-size:11px;margin-left:10px;">Clear All</a>
+                            <a href="javascript:void(0)" onclick="crlToggleGroupPages('<?=$gid?>', true)" style="font-size:11px;margin-left:10px;">Select All</a>
+                            <a href="javascript:void(0)" onclick="crlToggleGroupPages('<?=$gid?>', false)" style="font-size:11px;margin-left:10px;">Clear All</a>
                         </span>
                     </div>
-                    <div class="lp-wrapper crl-page-picker" id="crlPagePicker<?=$groupIdx?>" data-group="<?=$groupIdx?>" style="max-width:640px;">
-                        <div class="lp-control" id="crlPagePickerControl<?=$groupIdx?>" onclick="crlTogglePagePicker(<?=$groupIdx?>, event)">
-                            <div class="lp-value" id="crlPagePickerValue<?=$groupIdx?>"></div>
+                    <div class="lp-wrapper crl-page-picker" id="crlPagePicker<?=$gid?>" data-group="<?=$gid?>" style="max-width:640px;">
+                        <div class="lp-control" id="crlPagePickerControl<?=$gid?>" onclick="crlTogglePagePicker('<?=$gid?>', event)">
+                            <div class="lp-value" id="crlPagePickerValue<?=$gid?>"></div>
                             <div class="lp-arrow"><i class="material-icons" style="font-size:18px;color:#999;">arrow_drop_down</i></div>
                         </div>
-                        <div class="lp-panel" id="crlPagePickerPanel<?=$groupIdx?>" style="display:none;">
-                            <div class="lp-search-box"><input type="text" placeholder="Search pages&hellip;" oninput="crlRenderPagePicker(<?=$groupIdx?>, this.value)" onclick="event.stopPropagation()"></div>
-                            <div class="lp-body" id="crlPagePickerBody<?=$groupIdx?>"></div>
+                        <div class="lp-panel" id="crlPagePickerPanel<?=$gid?>" style="display:none;">
+                            <div class="lp-search-box"><input type="text" placeholder="Search pages&hellip;" oninput="crlRenderPagePicker('<?=$gid?>', this.value)" onclick="event.stopPropagation()"></div>
+                            <div class="lp-body" id="crlPagePickerBody<?=$gid?>"></div>
                         </div>
                     </div>
                     <div style="display:none;">
                     <?php foreach ($groupPages as $p): $pSlug = $p['slug']; $pVisible = !isset($pageVisMap[$pSlug]) || (int) $pageVisMap[$pSlug] === 1; ?>
-                        <input type="checkbox" class="crl-page-real-chk" data-group="<?=$groupIdx?>" data-label="<?=htmlspecialchars($p['label'], ENT_QUOTES)?>" name="page_<?=htmlspecialchars($pSlug)?>" value="1" <?=$pVisible?'checked':''?> <?=$canEdit?'':'disabled'?>>
+                        <input type="checkbox" class="crl-page-real-chk" data-group="<?=$gid?>" data-label="<?=htmlspecialchars($p['label'], ENT_QUOTES)?>" name="page_<?=htmlspecialchars($pSlug)?>" value="1" <?=$pVisible?'checked':''?> <?=$canEdit?'':'disabled'?>>
                     <?php endforeach; ?>
                     </div>
                 </td>
             </tr>
             <?php endif; ?>
             <?php foreach ($rows as $r): $key = $r['key']; $type = $r['type']; ?>
-            <tr class="crl-grp-<?=$groupIdx?> mis-perm-group" style="<?=$groupHasAny?'':'display:none;'?>">
+            <tr class="crl-grp-<?=$gid?> mis-perm-group" style="<?=$groupHasAny?'':'display:none;'?>">
                 <td style="text-align:left;">&nbsp;&nbsp;<?=htmlspecialchars($r['label'])?></td>
                 <td><?php if ($type === 'view' || $type === 'ved'): ?>
                         <input type="checkbox" class="mis-view" name="perm_<?=$key?>" value="1" <?=!empty($editPermMap[$key])?'checked':''?> <?=$canEdit?'':'disabled'?>>
@@ -146,8 +151,9 @@ function renderCompanyRolePermGridScript(): void
 {
     ?>
     <script>
-    function crlSelectAllPages(mode) {
-        document.querySelectorAll('#permGrid input[type=checkbox]').forEach(function (cb) {
+    function crlSelectAllPages(mode, gridId) {
+        gridId = gridId || 'permGrid';
+        document.querySelectorAll('#' + gridId + ' input[type=checkbox]').forEach(function (cb) {
             if (cb.classList.contains('mis-all')) { return; }
             if (cb.name && cb.name.indexOf('page_') === 0) {
                 // Page-visibility checkboxes: "View Only"/"Full Access" both mean "show every page"; only Clear All hides them.
@@ -253,6 +259,26 @@ function renderCompanyRolePermGridScript(): void
         document.querySelectorAll('.crl-grp-' + idx).forEach(function (row) { row.style.display = opening ? '' : 'none'; });
         chev.innerHTML = opening ? '&#9660;' : '&#9654;';
         chev.setAttribute('data-state', opening ? 'open' : 'closed');
+    }
+
+    // After a role's permissions are JS-filled into a grid (e.g.
+    // crlApplyRoleToNewUserGrid() on users_add.php), the section rows whose
+    // initial server-render collapsed them (no access at render time) stay
+    // collapsed even though they're now checked — this walks every chevron
+    // ending in `idSuffix` (so it only ever touches ONE grid instance, even
+    // when two copies of this component are on the same page) and opens/
+    // closes each section to match whether it actually has anything
+    // checked right now.
+    function crlAutoExpandGroupsWithAccess(idSuffix) {
+        document.querySelectorAll('.crl-chevron[id$="' + idSuffix + '"]').forEach(function (chev) {
+            var gid = chev.id.substring('crl-chev-'.length);
+            var anyChecked = false;
+            document.querySelectorAll('.crl-grp-' + gid + ' input[type=checkbox]').forEach(function (cb) {
+                if (cb.checked) { anyChecked = true; }
+            });
+            var isOpen = chev.getAttribute('data-state') === 'open';
+            if (anyChecked !== isOpen) { crlToggleGroup(gid); }
+        });
     }
     </script>
     <?php

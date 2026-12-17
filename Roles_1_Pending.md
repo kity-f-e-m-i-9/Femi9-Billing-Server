@@ -1,0 +1,31 @@
+# `roles-wip-local` — Pending / Not Yet Decided (as of 2026-12-17)
+
+This branch is 100% local-only (no remote). Nothing here is committed or pushed; standing rule: never commit/push this branch without a fresh explicit instruction.
+
+## 1. Design decision never made: should Company Roles become a LIVE/dynamic link?
+Today's model is a **one-way preset**: picking a Role at Add-User time *copies* that Role's permission columns onto the new user's own `admin_log` row. Changing a Role afterwards does **not** retroactively change anyone already created from it.
+- Flagged repeatedly (2026-12-11 and 2026-12-12 sessions) as a possible future upgrade: make `admin_log.company_role_id` a live link, read fresh on every request by `requirePermission()`/`hasPermission()`, the same way the separate Portal Roles engine already works for TP/Marketing/SalesBDM logins.
+- **Not decided.** Doing this would mean reworking how every one of ~80 `admin_log` permission columns is read everywhere in the codebase — a large, separate undertaking. User has not said whether they want it.
+
+## 2. Company Roles page-visibility picker — only Channel Partner section is wired into the real sidebar
+The engine (`shared/CompanyRolePageVisibility.php`, the slug derivation, the chip+checklist picker, the save handlers, the Add-User copy-on-create, and `femi_menu.php`'s `cpv()` helper) is generic and works for any section, but **only Channel Partner's submenu links in `femi_menu.php` were actually wrapped with `cpv()` checks** when this was first built (2026-12-11). The current working tree (per `git diff`) shows the Products section has since also been wired (`cpv('products__add_product')`, `'products__manage_products'`, `'products__set_opening_stock'`, `'products__overall_stock_company_users'`, `'products__add_manage_competitor_brand')` — both the admin-block and permission-gated copies). Channel Partner's `add-channel-partner` link was also tightened to require both the existing `channel_partner_edit` flag AND its own `cpv()` page slug.
+- **Still not extended** to the other ~27 sidebar groups (Territory Partner, Reports, Stock Transfers, Company Profile, Reward Points, Demo/Free/Damage, Debit Note, Stock Request, Input Stock, OT Channel Sales, Location, Super Stockist, Stockist, Super Distributor, Distributor, Shop, Customer, Marketing Staff, Sales BDM, Unassigned, Re-mapping, Users Network, Portal & Admin Roles, etc.) — a Role that unchecks one of those sections' individual pages currently has no effect on the sidebar for that section; only the base section-level `admin_log` column (View/Edit/Delete) is still enforced there.
+- No user decision recorded on whether/when to finish this section-by-section rollout.
+
+## 3. `company/users_edit.php` — Login-As / Toggle-Status columns still not writable
+`users_edit.php` was rebuilt (2026-12-12) to use the same page-visibility picker grid as Add User, but its `UPDATE admin_log SET ...` still does not write the 4 Login-As/Active-Inactive columns (`channel_partner_login_as`, `channel_partner_toggle_status`, `territory_partner_login_as`, `territory_partner_toggle_status`) — an admin can set these at Add-User time but not later change them for an existing user via Edit. Flagged as a known gap in two separate sessions (2026-12-11, 2026-12-12), never asked to be fixed.
+
+## 4. Portal Roles — page-key inventory not auto-synced with the sidebar (by design, not yet revisited)
+Unlike Company Roles (whose page slugs are derived live from `companyRolePermissionGroups()`, so a new sidebar page is automatically available to pick), Portal Roles' `portalRolePageGroups('tp')` hardcodes its own key strings by hand, kept in sync with `territory-partner/femi_menu.php`'s `tpMenuCan('...')` calls purely by convention. A new TP sidebar page will not automatically appear in the Portal Role picker until someone manually adds a matching entry. Also, `'marketing'`/`'salesbdm'` portals still have **zero page_key wiring** — a Role for those two portals today only controls the Bridge-Allow switch, no per-page control at all. Not revisited or asked about since first flagged (2026-12-12).
+
+## 5. Portal Roles field-visibility — rolled out to the Customer Invoice Add screen only, not audited elsewhere
+`territory-partner/customer-invoice-add.php` (current working tree) now checks `hasPortalFieldVisible($db_conn, 'tp', ..., 'customer_invoice_add', 'mobile'/'bank'/'gst')` to optionally hide the customer's mobile number, the "Bank Transfer" payment option, and the GSTIN field. No record in the archive of this being extended to any other TP screen (e.g. `shop-invoice-add.php` has no equivalent field-visibility checks), and no note of which Role(s) actually have these 3 fields turned off today — needs the user to confirm whether this was a one-page pilot or meant to be checked against other invoice-entry screens too.
+
+## 6. Live HTTP 500 risk already proven once — re-verify before ever merging this branch forward
+`territory-partner/gbc-chapter5.php` previously caused a live HTTP 500 on `jd` because a stray `require_once(.../PortalRolePermissions.php')` + role-gating block leaked onto `jd` without the rest of the Portal Roles system being present there. That specific leak was fixed on `jd` directly (removing the require/gate). The current `roles-wip-local` diff still shows `gbc-chapter5.php` with `-6` lines relative to its own last commit — **not independently re-verified in this pass** whether this is the same cleanup re-applied here, a different change, or something that needs checking again before any future merge of this branch into `jd`/`main`. Flag this explicitly to the user before any merge attempt.
+
+## 7. Untracked diagnostic file not yet removed
+`femi9/billing/company/diag-kanchipuram-check.php` — a read-only diagnostic script from the 2026-12-12 Kanchipuram-district investigation, still sitting untracked in the working tree. Not meant to stay; not yet deleted.
+
+## 8. No live-browser click-through testing done on any Roles UI
+Every verification across all Roles sessions (Create Role accordion, page-visibility chip picker, Add-User "+ Create New Role" modal, Edit User's grid) was done via CLI session-simulation + direct DB checks, never an actual browser click-through. Flagged repeatedly, never done.

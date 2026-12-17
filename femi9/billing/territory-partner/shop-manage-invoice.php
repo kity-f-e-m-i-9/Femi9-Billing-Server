@@ -6,6 +6,8 @@ require_once __DIR__ . '/../shared/TpShopInvoiceActionRequest.php';
 require_once("include/ShopInvoiceHistory.php");
 error_reporting(0);
 
+$_tpShowInvMobile = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'shop_invoice_manage', 'mobile');
+
 $getinvuser       = "shop";
 $displaytitle     = "Manage Invoice - Shop";
 $lablenamedisplay = "Shop Name";
@@ -25,7 +27,6 @@ $tablename        = "shop";
     <link href="../../assets/plugins/perfectscroll/perfect-scrollbar.css" rel="stylesheet">
     <link href="../../assets/plugins/pace/pace.css" rel="stylesheet">
     <link href="../../assets/plugins/highlight/styles/github-gist.css" rel="stylesheet">
-    <link href="../../assets/plugins/datatables/datatables.min.css" rel="stylesheet">
     <link href="../../assets/css/main.min.css" rel="stylesheet">
     <link href="../../assets/css/custom.css" rel="stylesheet">
     <link rel="icon" type="image/png" href="../../assets/images/neptune.png">
@@ -44,6 +45,11 @@ $tablename        = "shop";
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>Swal.fire({ icon:'error', title:'Warning', text:'<?php echo $errorMessage; ?>', confirmButtonText:'OK' });</script>
 <?php unset($_SESSION['errorMessage']); } ?>
+<?php
+// Release the session lock before building this large page, so the user's
+// other clicks don't queue behind it. Writes below this line are NOT saved.
+session_write_close();
+?>
 
 <div class="app align-content-stretch d-flex flex-wrap">
     <div class="app-sidebar">
@@ -71,17 +77,46 @@ $tablename        = "shop";
 
 <?php
 $num_rec_per_page = 30;
-$page       = isset($_GET["page"]) ? (int)$_GET["page"] : 1;
+$search = trim((string)($_GET['q'] ?? ''));
+
+$invWhere = "from_user_id='".db_esc($Login_user_IDvl)."' AND from_user_type='".db_esc($Login_user_TYPEvl)."' AND to_user_type='".db_esc($getinvuser)."'";
+
+// Search covers every invoice, not only the page on screen: invoice number,
+// shop name or shop mobile. Shops are looked up only among this user's buyers.
+if ($search !== '') {
+    $like = db_esc(addcslashes($search, '%_\\'));
+    $shopIds = [];
+    $buyerRes = mysqli_query($db_conn, "SELECT DISTINCT to_user_id FROM user_invoice WHERE $invWhere");
+    $buyerIds = $buyerRes ? array_column(mysqli_fetch_all($buyerRes, MYSQLI_ASSOC), 'to_user_id') : [];
+    if ($buyerIds) {
+        $buyerList = "'" . implode("','", array_map('db_esc', $buyerIds)) . "'";
+        $shopRes = mysqli_query($db_conn, "SELECT temp_id FROM $tablename WHERE temp_id IN ($buyerList) AND (name LIKE '%$like%' OR mobile_number LIKE '%$like%')");
+        if ($shopRes) { $shopIds = array_column(mysqli_fetch_all($shopRes, MYSQLI_ASSOC), 'temp_id'); }
+    }
+    $shopMatch = $shopIds ? " OR to_user_id IN ('" . implode("','", array_map('db_esc', $shopIds)) . "')" : '';
+    $invWhere .= " AND (inv_number LIKE '%$like%'$shopMatch)";
+}
+
+$countRes   = mysqli_query($db_conn, "SELECT COUNT(*) FROM user_invoice WHERE $invWhere");
+$totalRows  = $countRes ? (int)mysqli_fetch_row($countRes)[0] : 0;
+$totalPages = max(1, (int)ceil($totalRows / $num_rec_per_page));
+$page       = min($totalPages, max(1, (int)($_GET['page'] ?? 1)));
 $start_from = ($page - 1) * $num_rec_per_page;
 $i          = $start_from;
+$pageUrl    = fn(int $p) => '?' . http_build_query(array_filter(['q' => $search, 'page' => $p], fn($v) => $v !== ''));
 ?>
                     <div class="row">
                         <div class="col">
                             <div class="card">
                                 <div class="card-body">
                                 <style>#overflowon{width:100%;overflow-x:scroll !important;height:100%;overflow-y:hidden;}</style>
+                                <form method="get" class="d-flex justify-content-end mb-3" style="gap:8px;">
+                                    <input type="search" name="q" class="form-control" style="max-width:320px;" placeholder="Invoice no., shop name or mobile" value="<?php echo htmlspecialchars($search); ?>">
+                                    <button type="submit" class="btn btn-primary">Search</button>
+                                    <?php if ($search !== '') { ?><a href="shop-manage-invoice.php" class="btn btn-light">Clear</a><?php } ?>
+                                </form>
                                 <div id="overflowon">
-                                    <table id="datatable1" class="display" style="width:100%;">
+                                    <table class="table table-striped align-middle" style="width:100%;">
                                         <thead>
                                             <tr>
                                                 <th>S.No</th>
@@ -104,7 +139,7 @@ $i          = $start_from;
                                         <tbody>
 <?php
 $fetch_invoices = mysqli_query($db_conn,
-    "SELECT * FROM user_invoice WHERE from_user_id='".db_esc($Login_user_IDvl)."' AND from_user_type='".db_esc($Login_user_TYPEvl)."' AND to_user_type='".db_esc($getinvuser)."' ORDER BY id DESC");
+    "SELECT * FROM user_invoice WHERE $invWhere ORDER BY id DESC LIMIT $start_from, $num_rec_per_page");
 $invoiceRowsAll = mysqli_fetch_all($fetch_invoices, MYSQLI_ASSOC);
 
 // Return Amount / Removed Amount — batched (not per-row) across every
@@ -215,7 +250,7 @@ foreach ($invoiceRowsAll as $result_product_list) {
                                                 <?php $dlModalsHtml .= ob_get_clean(); ?>
 
                                                 <!-- Customer name + Update badge -->
-                                                <td><?php echo htmlspecialchars($Cust_Name); ?><br/>M:&nbsp;<?php echo htmlspecialchars($Cust_Mbile); ?>
+                                                <td><?php echo htmlspecialchars($Cust_Name); ?><?php if ($_tpShowInvMobile): ?><br/>M:&nbsp;<?php echo htmlspecialchars($Cust_Mbile); ?><?php endif; ?>
                                                 <?php
                                                 $cnt_ret = mysqli_num_rows(mysqli_query($db_conn,
                                                     "SELECT * FROM user_return_stock_items WHERE invnumber='" . $result_product_list["inv_id"] . "'"));
@@ -317,8 +352,29 @@ foreach ($invoiceRowsAll as $result_product_list) {
 
                                             </tr>
 <?php } ?>
+<?php if (!$invoiceRowsAll) { ?>
+                                            <tr><td colspan="15" class="text-center">No invoices found.</td></tr>
+<?php } ?>
                                         </tbody>
                                     </table>
+                                </div>
+                                <div class="d-flex flex-wrap justify-content-between align-items-center mt-3" style="gap:8px;">
+                                    <span>Showing <?php echo $totalRows ? $start_from + 1 : 0; ?>&ndash;<?php echo $i; ?> of <?php echo $totalRows; ?> invoices</span>
+                                    <?php if ($totalPages > 1) { ?>
+                                    <ul class="pagination flex-wrap mb-0">
+                                        <li class="page-item <?php echo $page <= 1 ? 'disabled' : ''; ?>"><a class="page-link" href="<?php echo htmlspecialchars($pageUrl(max(1, $page - 1))); ?>">Previous</a></li>
+                                        <?php
+                                        $shown = array_unique(array_filter(array_merge([1, $totalPages], range($page - 2, $page + 2)), fn($p) => $p >= 1 && $p <= $totalPages));
+                                        sort($shown);
+                                        $prev = 0;
+                                        foreach ($shown as $p) {
+                                            if ($p - $prev > 1) { echo '<li class="page-item disabled"><span class="page-link">&hellip;</span></li>'; }
+                                            $prev = $p; ?>
+                                        <li class="page-item <?php echo $p === $page ? 'active' : ''; ?>"><a class="page-link" href="<?php echo htmlspecialchars($pageUrl($p)); ?>"><?php echo $p; ?></a></li>
+                                        <?php } ?>
+                                        <li class="page-item <?php echo $page >= $totalPages ? 'disabled' : ''; ?>"><a class="page-link" href="<?php echo htmlspecialchars($pageUrl(min($totalPages, $page + 1))); ?>">Next</a></li>
+                                    </ul>
+                                    <?php } ?>
                                 </div>
                                 <?php echo $dlModalsHtml; ?>
                                 </div>
@@ -337,10 +393,8 @@ foreach ($invoiceRowsAll as $result_product_list) {
 <script src="../../assets/plugins/perfectscroll/perfect-scrollbar.min.js"></script>
 <script src="../../assets/plugins/pace/pace.min.js"></script>
 <script src="../../assets/plugins/highlight/highlight.pack.js"></script>
-<script src="../../assets/plugins/datatables/datatables.min.js"></script>
 <script src="../../assets/js/main.min.js"></script>
 <script src="../../assets/js/custom.js"></script>
-<script src="../../assets/js/pages/datatables.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"></script>
 <script src="../../assets/js/whatsapp-invoice-share.js?v=11"></script>
 <script>

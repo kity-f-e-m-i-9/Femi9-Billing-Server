@@ -1638,6 +1638,7 @@ try {
                                              "Top 5 in your own zone" card — the actual people, by name and
                                              combined Femi9+Lumi9 points, in the TP's own zone
                                              ("avanga zone la top 5 yaru avanga points ennathu athu venum"). -->
+                                        <?php if (tpMenuCan('zone_leaderboard')): ?>
                                         <div class="gbc-zone-col">
                                         <?php
                                             // 2026-12-08 ask ("intha card mela vechuru mela iruka card ahh kila
@@ -1739,7 +1740,7 @@ try {
                                             ];
                                         ?>
                                         <?php if (!empty($__top5Slides[0]['rows']) || !empty($__top5Slides[1]['rows'])): ?>
-                                        <div class="gbc-hero-zone-card gbc-top5-carousel" data-autorotate="2000"
+                                        <div class="gbc-hero-zone-card gbc-top5-carousel" data-autorotate="5000"
                                              style="background:linear-gradient(135deg, <?=$__top5Slides[0]['bgFrom']?> 0%, <?=$__top5Slides[0]['bgTo']?> 100%);">
                                             <div class="gbc-top5-carousel-head">
                                                 <button type="button" class="gbc-top5-nav-btn" data-top5-prev aria-label="Previous">&#10094;</button>
@@ -1770,6 +1771,7 @@ try {
                                         </div>
                                         <?php endif; ?>
                                         </div>
+                                        <?php endif; ?>
                                         <?php endif; ?>
                                         </div>
 
@@ -2394,6 +2396,145 @@ try {
                         </div>
                         <!-- End Product Table -->
 
+                        <!-- 2026-12-15 ask: every option in the TP's own sidebar, as its
+                             own card here on the Dashboard too, below the existing
+                             features — same tpMenuCan() role-gating as femi_menu.php,
+                             so a restricted Role sees the same cards it would see links
+                             for in the sidebar, nothing more. -->
+                        <style>
+                            .tp-qa-card { margin-top: 0; }
+                            .tp-qa-group-title {
+                                font-size: 13px; font-weight: 700; text-transform: uppercase;
+                                letter-spacing: .04em; color: #6c757d; margin: 18px 0 8px;
+                            }
+                            .tp-qa-group-title:first-child { margin-top: 0; }
+                            .tp-qa-grid {
+                                display: grid;
+                                grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+                                gap: 12px;
+                            }
+                            .tp-qa-tile {
+                                display: flex; flex-direction: column; align-items: center;
+                                justify-content: center; text-align: center;
+                                padding: 16px 8px; border-radius: 10px;
+                                background: #f8f9fc; border: 1px solid #eef0f5;
+                                text-decoration: none; color: #333; min-height: 96px;
+                                transition: transform .12s ease, box-shadow .12s ease, background .12s ease;
+                            }
+                            .tp-qa-tile:hover {
+                                transform: translateY(-2px);
+                                box-shadow: 0 4px 14px rgba(0,0,0,.08);
+                                background: #ffffff; color: #333; text-decoration: none;
+                            }
+                            .tp-qa-tile i { font-size: 26px; margin-bottom: 6px; color: #7b61ff; }
+                            .tp-qa-tile span { font-size: 12.5px; font-weight: 600; line-height: 1.3; }
+                        </style>
+                        <div class="row">
+                            <div class="col-xl-12">
+                                <div class="card tp-qa-card">
+                                    <div class="card-header">
+                                        <h5 class="card-title">
+                                            <i class="material-icons-outlined" style="vertical-align:middle;margin-right:6px;">apps</i>
+                                            All Features
+                                            <span class="badge badge-info badge-style-light">Same as your sidebar</span>
+                                        </h5>
+                                    </div>
+                                    <div class="card-body">
+                                        <?php if (tpMenuCan('gbc') || tpMenuCan('mis_report') || tpMenuCan('invoice_report')): ?>
+                                        <div class="tp-qa-group-title">Reports</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (tpMenuCan('gbc')): ?><a class="tp-qa-tile" href="gbc-chapter5.php"><i class="material-icons-two-tone">military_tech</i><span>GBC Chapter 5</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('mis_report')): ?><a class="tp-qa-tile" href="mis-report.php"><i class="material-icons-two-tone">assessment</i><span>MIS Report</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('invoice_report')): ?><a class="tp-qa-tile" href="invoice-report.php"><i class="material-icons-two-tone">receipt_long</i><span>Invoice Report</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('gstr1')): ?><a class="tp-qa-tile" href="gstr1.php"><i class="material-icons-two-tone">analytics</i><span>GSTR1</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('gstr3b')): ?><a class="tp-qa-tile" href="gstr3b.php"><i class="material-icons-two-tone">analytics</i><span>GSTR3B</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('manage_orders')): ?>
+                                        <div class="tp-qa-group-title">DM Orders</div>
+                                        <div class="tp-qa-grid">
+                                            <a class="tp-qa-tile" href="manage-orders.php"><i class="material-icons-two-tone">assignment_turned_in</i><span>Manage Orders</span></a>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('purchase_order_add') || tpMenuCan('purchase_order_manage') || tpMenuCan('emergency_requests') || tpMenuCan('advance_payment_add') || tpMenuCan('advance_payment_manage')): ?>
+                                        <?php require_once __DIR__ . '/include/PurchaseOrderBlock.php'; ?>
+                                        <div class="tp-qa-group-title">Product Order</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (!tpPurchaseOrderBlocked() && tpMenuCan('purchase_order_add')): ?><a class="tp-qa-tile" href="add-purchase-order.php"><i class="material-icons-two-tone">shopping_cart</i><span>Purchase Order</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('purchase_order_manage')): ?><a class="tp-qa-tile" href="manage-purchase-orders.php"><i class="material-icons-two-tone">shopping_cart</i><span>My Purchase Orders</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('emergency_requests')): ?><a class="tp-qa-tile" href="my-emergency-requests.php"><i class="material-icons-two-tone">shopping_cart</i><span>My Emergency Requests</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('advance_payment_add')): ?><a class="tp-qa-tile" href="add-advance-payment.php"><i class="material-icons-two-tone">shopping_cart</i><span>Advance Payment</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('advance_payment_manage')): ?><a class="tp-qa-tile" href="manage-advance-payments.php"><i class="material-icons-two-tone">shopping_cart</i><span>My Advance Payments</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('reward_points_pur') || tpMenuCan('reward_points_sls') || tpMenuCan('zone_leaderboard') || tpMenuCan('wallet_history') || tpMenuCan('referrals')): ?>
+                                        <div class="tp-qa-group-title">Points &amp; Wallet</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (tpMenuCan('reward_points_pur')): ?><a class="tp-qa-tile" href="reward-points.php"><i class="material-icons-two-tone">analytics</i><span>Reward Points: Pur</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('reward_points_sls')): ?><a class="tp-qa-tile" href="reward-points-sls.php"><i class="material-icons-two-tone">analytics</i><span>Reward Points: Sls</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('zone_leaderboard')): ?><a class="tp-qa-tile" href="my-zone-leaderboard.php"><i class="material-icons-two-tone">military_tech</i><span>Zone: Competitor Points</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('wallet_history')): ?><a class="tp-qa-tile" href="wallet-history.php"><i class="material-icons-outlined">wallet</i><span>Wallet History</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('referrals')): ?><a class="tp-qa-tile" href="my-referrals.php"><i class="material-icons-outlined">groups</i><span>My Referrals</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('shop_add') || tpMenuCan('shop_manage') || ($_tp_can_invoice && tpMenuCan('shop_invoice_add')) || tpMenuCan('shop_invoice_manage') || tpMenuCan('shop_report')): ?>
+                                        <div class="tp-qa-group-title">Shop (Retailers)</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (tpMenuCan('shop_add')): ?><a class="tp-qa-tile" href="shop-add.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Add Shop</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('shop_manage')): ?><a class="tp-qa-tile" href="shop-manage.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Manage Shop</span></a><?php endif; ?>
+                                            <?php if ($_tp_can_invoice && tpMenuCan('shop_invoice_add')): ?><a class="tp-qa-tile" href="shop-invoice-add.php?invuser=shop"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Add Shop Invoice</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('shop_invoice_manage')): ?><a class="tp-qa-tile" href="shop-manage-invoice.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Manage Shop Invoice</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('shop_report')): ?><a class="tp-qa-tile" href="shop-report.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Shop Report</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('customer_add') || tpMenuCan('customer_manage') || ($_tp_can_invoice && tpMenuCan('customer_invoice_add')) || tpMenuCan('customer_invoice_manage')): ?>
+                                        <div class="tp-qa-group-title">Customer</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (tpMenuCan('customer_add')): ?><a class="tp-qa-tile" href="customer-add.php"><i class="material-icons-two-tone">star</i><span>Add Customer</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('customer_manage')): ?><a class="tp-qa-tile" href="customer-manage.php"><i class="material-icons-two-tone">star</i><span>Manage Customer</span></a><?php endif; ?>
+                                            <?php if ($_tp_can_invoice && tpMenuCan('customer_invoice_add')): ?><a class="tp-qa-tile" href="customer-invoice-add.php?invuser=customer"><i class="material-icons-two-tone">star</i><span>Add Customer Invoice</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('customer_invoice_manage')): ?><a class="tp-qa-tile" href="customer-manage-invoice.php"><i class="material-icons-two-tone">star</i><span>Manage Customer Invoice</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('overall_stock') || tpMenuCan('demofree_add') || tpMenuCan('demofree_manage') || tpMenuCan('manage_return') || tpMenuCan('debit_note')): ?>
+                                        <div class="tp-qa-group-title">Stock &amp; Returns</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (tpMenuCan('overall_stock')): ?><a class="tp-qa-tile" href="overall-stock.php"><i class="material-icons-two-tone">done</i><span>Overall Stock</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('demofree_add')): ?><a class="tp-qa-tile" href="demofree-new.php"><i class="material-icons-two-tone">done</i><span>Add Demo/Free/Damage</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('demofree_manage')): ?><a class="tp-qa-tile" href="demofree-manage.php"><i class="material-icons-two-tone">done</i><span>Manage Demo/Free/Damage</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('manage_return')): ?><a class="tp-qa-tile" href="manage-return.php"><i class="material-icons-two-tone">done</i><span>Manage Return</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('debit_note')): ?><a class="tp-qa-tile" href="debit-note.php"><i class="material-icons-two-tone">done</i><span>Debit Note</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('district_note_add') || tpMenuCan('district_note_manage')): ?>
+                                        <div class="tp-qa-group-title">District Notes</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (tpMenuCan('district_note_add')): ?><a class="tp-qa-tile" href="add-district-note.php"><i class="material-icons-two-tone">sticky_note_2</i><span>Add Note</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('district_note_manage')): ?><a class="tp-qa-tile" href="manage-district-notes.php"><i class="material-icons-two-tone">sticky_note_2</i><span>Manage Notes</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+
+                                        <?php if (tpMenuCan('agreement') || tpMenuCan('account_manager') || tpMenuCan('my_profile')): ?>
+                                        <div class="tp-qa-group-title">Account</div>
+                                        <div class="tp-qa-grid">
+                                            <?php if (tpMenuCan('agreement')): ?><a class="tp-qa-tile" href="agreement.php"><i class="material-icons-two-tone">description</i><span>Agreement</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('account_manager')): ?><a class="tp-qa-tile" href="account-manager.php"><i class="material-icons-two-tone">info</i><span>Account Manager</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('my_profile')): ?><a class="tp-qa-tile" href="my-profile.php"><i class="material-icons-two-tone">person</i><span>My Profile</span></a><?php endif; ?>
+                                        </div>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- End All Features -->
+
                     </div>
                 </div>
             </div>
@@ -2553,7 +2694,7 @@ try {
             });
 
             /* Top 5 Napkin/Diaper carousel (2026-12-08) — auto-rotates every
-               1 second (data-autorotate, ms) between the Napkin (zone theme)
+               5 seconds (data-autorotate, ms) between the Napkin (zone theme)
                and Diaper (inverted colour) slides, each slide swapping the
                whole card's background/font colour to match; manual
                prev/next also jumps straight there and restarts the timer. */

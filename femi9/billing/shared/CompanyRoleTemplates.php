@@ -211,6 +211,63 @@ function companyRolePermissionGroups(): array
     ];
 }
 
+/**
+ * Re-applies a Role's CURRENT saved permissions + page-visibility onto every
+ * admin_log user who has this Role applied (admin_log.applied_company_role_id
+ * = $roleId) — same effect as opening each of those users' Edit screen,
+ * clicking "Re-apply this Role's current permissions", and Saving, just done
+ * for all of them in one go. Still a one-way copy at the moment this runs —
+ * NOT a live/dynamic link; a user's permissions can be hand-adjusted again
+ * afterwards, same as always. Returns how many users were resynced.
+ */
+function companyRoleResyncAllUsers(mysqli $db, int $roleId): int
+{
+    require_once __DIR__ . '/CompanyRolePageVisibility.php';
+    ensureCompanyRoleTables($db);
+    ensureCompanyRolePageVisibilityTables($db);
+    if ($db->query("SHOW COLUMNS FROM admin_log LIKE 'applied_company_role_id'")->num_rows === 0) {
+        $db->query("ALTER TABLE admin_log ADD COLUMN applied_company_role_id INT NULL DEFAULT NULL");
+    }
+
+    $usernames = [];
+    $stmt = $db->prepare("SELECT username FROM admin_log WHERE applied_company_role_id=?");
+    $stmt->bind_param('i', $roleId);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) { $usernames[] = $row['username']; }
+    $stmt->close();
+    if (!$usernames) { return 0; }
+
+    $permMap = companyRoleGetPermissionMap($db, $roleId);
+    $cols = companyRoleAllPermColumns();
+    $setSql = implode(',', array_map(fn($c) => "`{$c}`=?", $cols));
+    $updateStmt = $db->prepare("UPDATE admin_log SET {$setSql} WHERE username=?");
+
+    $resynced = 0;
+    foreach ($usernames as $username) {
+        $values = array_map(fn($c) => (int) ($permMap[$c] ?? 0), $cols);
+        $types = str_repeat('i', count($values)) . 's';
+        $bindArgs = array_merge([$types], $values, [$username]);
+        $refs = [];
+        foreach ($bindArgs as $k => $v) { $refs[$k] = &$bindArgs[$k]; }
+        call_user_func_array([$updateStmt, 'bind_param'], $refs);
+        $updateStmt->execute();
+
+        try {
+            $del = $db->prepare("DELETE FROM admin_log_page_visibility WHERE username=?");
+            $del->bind_param('s', $username);
+            $del->execute();
+            $del->close();
+            companyUserCopyPageVisibilityFromRole($db, $username, $roleId);
+        } catch (\Throwable $e) {
+            error_log('companyRoleResyncAllUsers: page-visibility resync failed for ' . $username . ': ' . $e->getMessage());
+        }
+        $resynced++;
+    }
+    $updateStmt->close();
+    return $resynced;
+}
+
 /** Every real admin_log column name one row (from companyRolePermissionGroups()) can govern. */
 function companyRoleColsForRow(array $r): array
 {

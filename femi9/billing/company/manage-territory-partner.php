@@ -267,7 +267,9 @@ $i = 0;
                                 <h1>
                                     <table class="headertble"><tr>
                                         <td>Territory Partners</td>
+                                        <?php if ($canEditTp): ?>
                                         <td><a href="add-territory-partner" title="Add Territory Partner">&#10011;</a></td>
+                                        <?php endif; ?>
                                     </tr></table>
                                 </h1>
                             </div>

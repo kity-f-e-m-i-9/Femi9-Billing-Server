@@ -138,6 +138,12 @@ function portalMemberColumns(string $portal): array
 
 $portal = $_GET['portal'] ?? 'tp';
 if (!in_array($portal, ['tp', 'marketing', 'salesbdm'], true)) { $portal = 'tp'; }
+// self-migrating: role_id only got added to territory_partners so far via the
+// set_member_role handler below being hit at least once for 'tp' — marketing_staff
+// / sales_bdm_staff never had it added at all, so just viewing those tabs 500'd
+// on the login-count query further down. Guarantee it exists for whichever
+// portal tab is actually being viewed.
+ensurePortalRoleIdColumn($db_conn, portalLoginTable($portal));
 $canEdit = hasPermission('portal_roles'); // base perm doubles as edit here, same as several single-flag modules
 
 $message = '';
