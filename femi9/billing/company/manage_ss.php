@@ -237,7 +237,7 @@ $canDeleteSs = hasPermission('ss_delete');
                                     <table class="headertble">
                                     <tr>
                                     <td>Manage Super Stockist</td>
-                                    <td><a href="add_ss" title="Add Super Stockist">&#10011;</a></td>
+                                    <?php if ($canEditSs): ?><td><a href="add_ss" title="Add Super Stockist">&#10011;</a></td><?php endif; ?>
                                     <td><a href="export_ss" title="Export"><img src="../../assets/images/excel-3-32.png"></a></td>
                                     </tr>
                                     </table>

@@ -505,6 +505,98 @@ function get_or_create_tp_agreement(mysqli $db_conn, int $tpId): array
 }
 
 /**
+ * Bulk version of manage-agreements.php's single-TP "Recompute Target /
+ * Taluk / Firka from Partner Location" button — re-derives Approved
+ * Monthly Purchase Commitment / Taluk-Block / Allotted Firka fresh from
+ * each TP's CURRENT "Partner Location" (Firka) assignment (same
+ * SUM(pln.target_amount) + taluk-name query manage-agreements.php itself
+ * uses) and writes it back, for every TP that already has an agreement
+ * row AND whose stored value no longer matches that fresh computation --
+ * so a company admin doesn't have to open each TP's own agreement page
+ * and click Recompute by hand after a Firka reassignment.
+ *
+ * Only touches a TP whose Commitment/Taluk/Firka actually differs from
+ * the fresh computation -- an exact-match TP is left completely alone
+ * (schedule_set_at/is_locked untouched), since the per-TP save handler
+ * always unlocks (is_locked=0) on every save, and unconditionally
+ * resyncing every TP site-wide would otherwise force a "please re-sign"
+ * state onto every already-correct, already-signed agreement for
+ * nothing. A TP with no Firka assigned at all computes to a blank/NULL
+ * commitment and empty Taluk/Firka, same as the single-TP button already
+ * does -- this can blank out a previously-set value if every Firka was
+ * removed, matching that existing behavior exactly, not a new risk.
+ *
+ * Returns the list of territory_partner_id values that were actually
+ * updated (empty array = nothing was stale).
+ */
+function tpAgreementBulkRecomputeFromPartnerLocation(mysqli $db_conn, ?string $updatedBy = null): array
+{
+    ensure_agreement_tables($db_conn);
+    $updatedBy = $updatedBy ?: 'bulk-recompute';
+
+    $rows = $db_conn->query("
+        SELECT tpa.territory_partner_id, tpa.monthly_purchase_commitment, tpa.taluk_block, tpa.territory_firka
+        FROM territory_partner_agreements tpa
+        JOIN territory_partners tp ON tp.id = tpa.territory_partner_id
+        WHERE tp.deleted_at IS NULL
+    ")->fetch_all(MYSQLI_ASSOC);
+    if (!$rows) return [];
+
+    $stmtTgt = $db_conn->prepare("
+        SELECT pln.target_amount, pln.name AS firka_name, taluk.name AS taluk_name
+        FROM territory_partner_locations tpl
+        JOIN partner_location_nodes pln ON pln.id = tpl.location_id
+        LEFT JOIN partner_location_nodes taluk ON taluk.id = pln.parent_id
+        WHERE tpl.territory_partner_id = ?
+        ORDER BY pln.name ASC
+    ");
+    $stmtUpdate = $db_conn->prepare("
+        UPDATE territory_partner_agreements
+        SET monthly_purchase_commitment = ?, taluk_block = ?, territory_firka = ?,
+            schedule_set_by = ?, schedule_set_at = NOW(), is_locked = 0
+        WHERE territory_partner_id = ?
+    ");
+
+    $updatedIds = [];
+    foreach ($rows as $row) {
+        $tpId = (int) $row['territory_partner_id'];
+        $stmtTgt->bind_param('i', $tpId);
+        $stmtTgt->execute();
+        $locRows = $stmtTgt->get_result()->fetch_all(MYSQLI_ASSOC);
+
+        $sum = 0.0;
+        $hasAny = false;
+        $firkaNames = [];
+        $talukNames = [];
+        foreach ($locRows as $lr) {
+            if ($lr['target_amount'] !== null) { $sum += (float) $lr['target_amount']; $hasAny = true; }
+            $firkaNames[] = $lr['firka_name'];
+            if (!empty($lr['taluk_name'])) $talukNames[$lr['taluk_name']] = true;
+        }
+        $computedTarget = $hasAny ? $sum : null;
+        $computedFirka = implode(', ', $firkaNames);
+        $computedTaluk = implode(', ', array_keys($talukNames));
+
+        $existingTarget = $row['monthly_purchase_commitment'] !== null ? (float) $row['monthly_purchase_commitment'] : null;
+        $sameTarget = ($existingTarget === null && $computedTarget === null)
+            || ($existingTarget !== null && $computedTarget !== null && abs($existingTarget - $computedTarget) < 0.005);
+        $sameTaluk = trim((string) ($row['taluk_block'] ?? '')) === $computedTaluk;
+        $sameFirka = trim((string) ($row['territory_firka'] ?? '')) === $computedFirka;
+
+        if ($sameTarget && $sameTaluk && $sameFirka) {
+            continue;
+        }
+
+        $stmtUpdate->bind_param('dsssi', $computedTarget, $computedTaluk, $computedFirka, $updatedBy, $tpId);
+        $stmtUpdate->execute();
+        $updatedIds[] = $tpId;
+    }
+    $stmtTgt->close();
+    $stmtUpdate->close();
+    return $updatedIds;
+}
+
+/**
  * Which of a partner's own profile fields (name/business name/address/
  * mobile/email) differ from the snapshot taken at their last signature.
  * Returns a ['name'=>bool, 'company_name'=>bool, 'address'=>bool,

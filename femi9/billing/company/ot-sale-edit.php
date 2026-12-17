@@ -1,5 +1,6 @@
-<?php require_once __DIR__ . '/../shared/db-helpers.php'; include("checksession.php"); 
-include("config.php"); 
+<?php require_once __DIR__ . '/../shared/db-helpers.php'; include("checksession.php");
+require_once("include/PermissionCheck.php"); requirePermission('ot_channels');
+include("config.php");
 date_default_timezone_set("Asia/Kolkata");
 
 $tempid=base64_decode($_REQUEST['tempid']);

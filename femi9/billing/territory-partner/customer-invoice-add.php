@@ -1,5 +1,9 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "customer_invoice_add", "add");
+$_tpShowInvMobile = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'customer_invoice_add', 'mobile');
+$_tpShowInvBank   = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'customer_invoice_add', 'bank');
+$_tpShowInvGst    = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'customer_invoice_add', 'gst');
 date_default_timezone_set("Asia/Kolkata");
 error_reporting(0);
 include("config.php");
@@ -246,12 +250,12 @@ if (isset($_REQUEST['InvoiceID'])) {
 $cnt_items = (int)(mysqli_fetch_array(mysqli_query($db_conn, "SELECT COUNT(*) AS n FROM invoice_items WHERE inv_id='".db_esc($Invoice_ID)."'"))['n']);
 ?>
 <select name="customer_id" class="form-control">
-<option value="<?php echo $CustomerID; ?>" hidden><?php echo htmlspecialchars($inv_customer_name); ?>, <?php echo htmlspecialchars($inv_customer_mobile); ?></option>
+<option value="<?php echo $CustomerID; ?>" hidden><?php echo htmlspecialchars($inv_customer_name); ?><?php if ($_tpShowInvMobile): ?>, <?php echo htmlspecialchars($inv_customer_mobile); ?><?php endif; ?></option>
 <?php if ($cnt_items == 0) {
     $res_custs = mysqli_query($db_conn, "SELECT * FROM $tablename WHERE user_id='$Login_user_IDvl' ORDER BY name ASC");
     while ($rc = mysqli_fetch_array($res_custs)) {
 ?>
-<option value="<?php echo htmlspecialchars((string)($rc['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>"><?php echo htmlspecialchars((string)(ucwords($rc['name'])), ENT_QUOTES, 'ISO-8859-1', false); ?>, <?php echo htmlspecialchars((string)($rc['mobile']), ENT_QUOTES, 'ISO-8859-1', false); ?></option>
+<option value="<?php echo htmlspecialchars((string)($rc['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>"><?php echo htmlspecialchars((string)(ucwords($rc['name'])), ENT_QUOTES, 'ISO-8859-1', false); ?><?php if ($_tpShowInvMobile): ?>, <?php echo htmlspecialchars((string)($rc['mobile']), ENT_QUOTES, 'ISO-8859-1', false); ?><?php endif; ?></option>
 <?php } } ?>
 </select>
 </div>
@@ -503,7 +507,7 @@ function receiptamount() {
 <option>--None--</option>
 <option>Cash</option>
 <option>UPI</option>
-<option>Bank Transfer</option>
+<?php if ($_tpShowInvBank): ?><option>Bank Transfer</option><?php endif; ?>
 <option>Deposit</option>
 </select>
 </div>
@@ -579,9 +583,11 @@ function receiptamount() {
             <label class="form-label">Email ID</label>
             <input type="email" name="email" class="form-control" placeholder="optional">
             <br/>
+            <?php if ($_tpShowInvGst): ?>
             <label class="form-label">GSTIN</label>
             <input type="text" name="gstin" class="form-control" placeholder="optional" maxlength="15">
             <br/>
+            <?php endif; ?>
             <label class="form-label">Address</label>
             <textarea name="address" class="form-control" placeholder="optional"></textarea>
             <br/>
@@ -637,7 +643,7 @@ function showInvoiceDuplicate(str) {
 $res_custs = mysqli_query($db_conn, "SELECT * FROM $tablename WHERE user_id='$Login_user_IDvl' ORDER BY name ASC");
 while ($rc = mysqli_fetch_array($res_custs)) {
 ?>
-<option value="<?php echo htmlspecialchars((string)($rc['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>"><?php echo htmlspecialchars((string)(ucwords($rc['name'])), ENT_QUOTES, 'ISO-8859-1', false); ?>, <?php echo htmlspecialchars((string)($rc['mobile']), ENT_QUOTES, 'ISO-8859-1', false); ?></option>
+<option value="<?php echo htmlspecialchars((string)($rc['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>"><?php echo htmlspecialchars((string)(ucwords($rc['name'])), ENT_QUOTES, 'ISO-8859-1', false); ?><?php if ($_tpShowInvMobile): ?>, <?php echo htmlspecialchars((string)($rc['mobile']), ENT_QUOTES, 'ISO-8859-1', false); ?><?php endif; ?></option>
 <?php } ?>
 </select>
 </div>

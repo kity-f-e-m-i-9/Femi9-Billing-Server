@@ -142,7 +142,7 @@ if(isset($_REQUEST['export_excel']))
                                         <table class="headertble">
                                             <tr>
                                                 <td>Manage Input Stocks</td>
-                                                <td><a href="add-input" title="Add Input Stock">&#10011;</a></td>
+                                                <?php if ($canEditInputStock): ?><td><a href="add-input" title="Add Input Stock">&#10011;</a></td><?php endif; ?>
                                             </tr>
                                         </table>
                                     </h1>

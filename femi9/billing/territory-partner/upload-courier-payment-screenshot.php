@@ -129,6 +129,7 @@ if ($po_id > 0) {
 $courierUpiDetails = tpCourierGetUpiDetails($db_conn);
 $expectedUpi = $courierUpiDetails['upi_id'];
 $expectedPayeeName = $courierUpiDetails['payee_name'];
+$expectedPayeeNameAlt = $courierUpiDetails['payee_name_alt'];
 
 if ($po_id > 0) {
     $countStmt = $db_conn->prepare("SELECT COUNT(*) AS cnt FROM tp_courier_payments WHERE po_id = ?");
@@ -226,9 +227,9 @@ if ($isUnconvertedHeic) {
 $classification = null;
 try {
     $vision = new ClaudeVisionService();
-    $visionResult = $vision->analyzeScreenshot($file['tmp_name'], [], $expectedUpi, $expectedPayeeName);
+    $visionResult = $vision->analyzeScreenshot($file['tmp_name'], [], $expectedUpi, $expectedPayeeName, $expectedPayeeNameAlt);
     if ($visionResult['success']) {
-        $classification = classifyCourierVisionResult($visionResult, $remainingAmount, $expectedUpi, $expectedPayeeName, $waiveTransactionId);
+        $classification = classifyCourierVisionResult($visionResult, $remainingAmount, $expectedUpi, $expectedPayeeName, $waiveTransactionId, $expectedPayeeNameAlt);
     }
 } catch (\Throwable $e) {
     // Falls through to OCR fallback.
@@ -247,7 +248,7 @@ if ($classification === null) {
     }
 
     if ($ocrAvailable) {
-        $classification = courierClassifyFromOcr(PaymentScreenshotParser::classify($ocrText), $remainingAmount, $expectedUpi, $expectedPayeeName, $waiveTransactionId);
+        $classification = courierClassifyFromOcr(PaymentScreenshotParser::classify($ocrText), $remainingAmount, $expectedUpi, $expectedPayeeName, $waiveTransactionId, $expectedPayeeNameAlt);
     } else {
         $classification = [
             'status' => 'pending_review',
@@ -281,7 +282,7 @@ function courierTextLooksLikeFailure(string $text): bool {
     return false;
 }
 
-function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null, bool $waiveTransactionId = false): array {
+function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null, bool $waiveTransactionId = false, ?string $expectedPayeeNameAlt = null): array {
     if ($ocrResult['status'] === 'rejected'
         && strpos($ocrResult['reason'] ?? '', "doesn't look like a payment screenshot") !== false) {
         return $ocrResult + ['payment_date' => null];
@@ -308,13 +309,18 @@ function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?strin
     // only tool here — matched against EITHER the UPI ID or the configured
     // payee name (a short first-name fragment is enough, e.g. "Uma").
     $recipientTextMatches = $expectedUpi !== null && stripos($ocrResult['raw_text'], $expectedUpi) !== false;
-    if (!$recipientTextMatches && $expectedPayeeName !== null) {
+    if (!$recipientTextMatches) {
         // Whole-word match against the raw text — a raw substring search
         // would treat "Uma" as found inside an unrelated word like "Kumar"
         // ("K-uma-r") and wrongly accept a different person's payment.
-        $firstName = trim(explode(' ', $expectedPayeeName)[0] ?? '');
-        if ($firstName !== '' && preg_match('/(?<![A-Za-z])' . preg_quote($firstName, '/') . '(?![A-Za-z])/i', $ocrResult['raw_text'])) {
-            $recipientTextMatches = true;
+        // Checked against EITHER configured payee name.
+        foreach ([$expectedPayeeName, $expectedPayeeNameAlt] as $nameOption) {
+            if ($nameOption === null) { continue; }
+            $firstName = trim(explode(' ', $nameOption)[0] ?? '');
+            if ($firstName !== '' && preg_match('/(?<![A-Za-z])' . preg_quote($firstName, '/') . '(?![A-Za-z])/i', $ocrResult['raw_text'])) {
+                $recipientTextMatches = true;
+                break;
+            }
         }
     }
     if ($expectedUpi !== null && !$recipientTextMatches) {
@@ -340,20 +346,22 @@ function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?strin
             // whose name just happens to contain those letters. Confirmed
             // 2026-09-23.
             $nameMatches = false;
-            if ($expectedPayeeName !== null) {
-                $extractedWords = preg_split('/[^A-Za-z]+/', $extractedName, -1, PREG_SPLIT_NO_EMPTY);
-                foreach (preg_split('/\s+/', $expectedPayeeName) as $part) {
+            $extractedWords = preg_split('/[^A-Za-z]+/', $extractedName, -1, PREG_SPLIT_NO_EMPTY);
+            foreach ([$expectedPayeeName, $expectedPayeeNameAlt] as $nameOption) {
+                if ($nameOption === null) { continue; }
+                foreach (preg_split('/\s+/', $nameOption) as $part) {
                     if (mb_strlen($part) < 3) { continue; }
                     foreach ($extractedWords as $word) {
-                        if (strcasecmp($word, $part) === 0) { $nameMatches = true; break 2; }
+                        if (strcasecmp($word, $part) === 0) { $nameMatches = true; break 3; }
                     }
                 }
             }
             if (!$nameMatches) {
+                $displayNames = implode(' / ', array_filter([$expectedPayeeName, $expectedPayeeNameAlt]));
                 return ['status' => 'rejected', 'amount' => $ocrResult['amount'], 'reference' => $ocrResult['reference'], 'payment_date' => null,
                     'reason' => 'This payment was made to "' . $extractedName . '", not the courier collection account'
-                        . ($expectedPayeeName ? ' (' . $expectedPayeeName . ')' : '') . '. Please pay to '
-                        . ($expectedPayeeName ?: $expectedUpi) . ' (' . $expectedUpi . ') and upload that screenshot.',
+                        . ($displayNames !== '' ? ' (' . $displayNames . ')' : '') . '. Please pay to '
+                        . ($displayNames !== '' ? $displayNames : $expectedUpi) . ' (' . $expectedUpi . ') and upload that screenshot.',
                     'raw_text' => $ocrResult['raw_text']];
             }
         }
@@ -406,7 +414,7 @@ function courierClassifyFromOcr(array $ocrResult, float $remainingAmount, ?strin
 // recipient (nothing readable to compare at all) downgrades to
 // pending_review, reviewed on the company's Courier Payment column
 // (tp-today-orders.php). Confirmed 2026-09-22.
-function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null, bool $waiveTransactionId = false): array {
+function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $expectedUpi, ?string $expectedPayeeName = null, bool $waiveTransactionId = false, ?string $expectedPayeeNameAlt = null): array {
     $raw = 'Claude vision: amount=' . ($v['amount'] ?? 'null') . ' reference=' . ($v['reference'] ?? 'null')
         . ' payment_date=' . ($v['payment_date'] ?? 'null') . ' confidence=' . $v['confidence']
         . ' looks_like_payment_screenshot=' . ($v['looks_like_payment_screenshot'] ? 'true' : 'false')
@@ -445,6 +453,7 @@ function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $
     }
     if ($expectedUpi !== null && !$v['recipient_matches']) {
         $identified = trim((string)($v['recipient_identified_as'] ?? ''));
+        $displayNames = implode(' / ', array_filter([$expectedPayeeName, $expectedPayeeNameAlt]));
         if ($identified !== '') {
             // A clearly different, identifiable recipient — not the courier
             // collection account. Outright reject: a pending_review here
@@ -452,8 +461,8 @@ function classifyCourierVisionResult(array $v, float $remainingAmount, ?string $
             // go through unpaid until a human eventually catches it.
             return ['status' => 'rejected', 'amount' => $v['amount'], 'reference' => $v['reference'], 'payment_date' => $paymentDate,
                 'reason' => 'This payment was made to "' . $identified . '", not the courier collection account'
-                    . ($expectedPayeeName ? ' (' . $expectedPayeeName . ')' : '') . '. Please pay to '
-                    . ($expectedPayeeName ?: $expectedUpi) . ' (' . $expectedUpi . ') and upload that screenshot.',
+                    . ($displayNames !== '' ? ' (' . $displayNames . ')' : '') . '. Please pay to '
+                    . ($displayNames !== '' ? $displayNames : $expectedUpi) . ' (' . $expectedUpi . ') and upload that screenshot.',
                 'raw_text' => $raw];
         }
         return ['status' => 'pending_review', 'amount' => $v['amount'], 'reference' => $v['reference'], 'payment_date' => $paymentDate,

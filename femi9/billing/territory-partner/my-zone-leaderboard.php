@@ -14,6 +14,7 @@
 //     "just yaaru yaaru evvalavu points" (just who has how many points).
 declare(strict_types=1);
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "zone_leaderboard", "view");
 include("config.php");
 require_once __DIR__ . '/../company/include/PartnerZones.php';
 require_once __DIR__ . '/../shared/GbcQualifier.php';

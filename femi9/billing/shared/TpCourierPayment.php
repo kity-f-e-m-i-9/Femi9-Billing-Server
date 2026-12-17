@@ -45,6 +45,16 @@ function tpEnsureCourierPaymentTables(mysqli $db): void
         $db->query("ALTER TABLE courier_payment_settings ADD COLUMN upi_payee_name VARCHAR(100) NULL AFTER upi_id");
     }
 
+    // Self-migrating: a second, alternate payee name — some TPs' UPI apps
+    // show a different verified name (bank account holder name) than the
+    // one configured as the primary payee name. A screenshot matching
+    // EITHER name is accepted, so Company doesn't need to keep swapping the
+    // single name back and forth.
+    $colAlt = $db->query("SHOW COLUMNS FROM courier_payment_settings LIKE 'upi_payee_name_alt'");
+    if ($colAlt && $colAlt->num_rows === 0) {
+        $db->query("ALTER TABLE courier_payment_settings ADD COLUMN upi_payee_name_alt VARCHAR(100) NULL AFTER upi_payee_name");
+    }
+
     // Self-migrating for a settings row created before the rates themselves
     // were made company-editable — defaults match the values the business
     // originally confirmed hardcoded (2026-09-03), so an existing row's
@@ -376,16 +386,18 @@ function tpCourierGetQrImagePath(mysqli $db): ?string
     return ($path !== null && $path !== '') ? $path : null;
 }
 
-/** @return array{upi_id:?string,payee_name:?string} */
+/** @return array{upi_id:?string,payee_name:?string,payee_name_alt:?string} */
 function tpCourierGetUpiDetails(mysqli $db): array
 {
     tpEnsureCourierPaymentTables($db);
-    $row = $db->query("SELECT upi_id, upi_payee_name FROM courier_payment_settings WHERE id = 1")->fetch_assoc();
+    $row = $db->query("SELECT upi_id, upi_payee_name, upi_payee_name_alt FROM courier_payment_settings WHERE id = 1")->fetch_assoc();
     $upiId = trim($row['upi_id'] ?? '');
     $payeeName = trim($row['upi_payee_name'] ?? '');
+    $payeeNameAlt = trim($row['upi_payee_name_alt'] ?? '');
     return [
         'upi_id' => $upiId !== '' ? $upiId : null,
         'payee_name' => $payeeName !== '' ? $payeeName : 'Femi9',
+        'payee_name_alt' => $payeeNameAlt !== '' ? $payeeNameAlt : null,
     ];
 }
 

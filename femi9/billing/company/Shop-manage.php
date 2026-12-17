@@ -77,7 +77,7 @@ $canDeleteShop = hasPermission('shop_delete');
 									<table class="headertble">
 									<tr>
 									<td>Manage Shop (Retailers)</td>
-									<td><a href="Shop-add" title="Add Shop (Retailers)">&#10011;</a></td>
+									<?php if ($canEditShop): ?><td><a href="Shop-add" title="Add Shop (Retailers)">&#10011;</a></td><?php endif; ?>
 									<td><a href="export_shop" title="Export Shop (Retailers)"><img src="../../assets/images/excel-3-32.png"></a></td>
 									</tr>
 									</table>

@@ -111,6 +111,6 @@ mysqli_query($db_conn, "INSERT INTO user_invoice_items
     VALUES ('".db_esc($inv_id)."','".db_esc($pr_id)."','".db_esc($amount)."','".db_esc($qty)."','".db_esc($total)."',
     '".db_esc($invuser)."','".db_esc($customer_id)."','".db_esc($Login_user_TYPEvl)."','".db_esc($Login_user_IDvl)."',
     '".db_esc($gst_percentage)."','".db_esc($gstamount_singlepr)."','".db_esc($gstamount_total)."','".db_esc($subtotal)."',
-    '".db_esc($discount_percentage)."','".db_esc($discount_amount)."','".db_esc($gst_type)."','".db_esc($hsn)."','".db_esc($date)."','0','".db_esc($buyer_gsttype)."','".db_esc($rwpoints)."')");
+    '".db_esc($discount_percentage)."','".db_esc($discount_amount)."','".db_esc($gst_type)."','".db_esc($hsn)."','".db_esc($date)."','".db_esc($rwpoints)."','".db_esc($buyer_gsttype)."','".db_esc($rwpoints)."')");
 
 echo "<script>window.location='shop-invoice-add.php?InvoiceID=" . base64_encode($inv_id) . "&&AddedSuccess&&invuser=".urlencode($invuser)."&&action=" . ($_SESSION['ACTIONEDIT'] ?? '') . "&&FemiAdded';</script>";

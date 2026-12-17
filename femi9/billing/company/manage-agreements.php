@@ -429,7 +429,15 @@ function fv($val) { return htmlspecialchars((string) ($val ?? ''), ENT_QUOTES, '
                                             <?php endforeach; ?>
                                         </select>
                                     </form>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#tpMasterWordingModal">Edit Agreement Wording (TP)</button>
+                                    <div class="d-flex gap-2">
+                                        <form method="post" action="manage-agreements-action.php" onsubmit="return confirm('Re-check EVERY Territory Partner against their current Partner Location (Firka) assignment, and re-sync Target/Taluk/Firka for whichever ones have gone stale? TPs that already match are left untouched.');">
+                                            <input type="hidden" name="action" value="bulk_recompute_tp_schedule">
+                                            <button type="submit" class="btn btn-sm" style="background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;font-weight:600;" title="Same recompute as the per-TP button below, run for every Territory Partner at once — only the ones whose Target/Taluk/Firka no longer matches their current Firka assignment get updated.">
+                                                &#8635; Recompute Target / Taluk / Firka for ALL TPs
+                                            </button>
+                                        </form>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#tpMasterWordingModal">Edit Agreement Wording (TP)</button>
+                                    </div>
                                 </div>
                             </div>
                             <?php if ($tpAgreement): ?>

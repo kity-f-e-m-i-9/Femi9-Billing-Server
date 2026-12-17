@@ -87,7 +87,7 @@ $_overallPacksSettings = dispatchSlipGetOverallSettings($db_conn);
 									<table class="headertble">
 									<tr>
 									<td>Manage products</td>
-									<td><a href="Products" title="Add Product">&#10011;</a></td>
+									<?php if ($canEditProducts): ?><td><a href="Products" title="Add Product">&#10011;</a></td><?php endif; ?>
 									<td><a href="export_products" title="Export"><img src="../../assets/images/excel-3-32.png"></a></td>
 									</tr>
 									</table>

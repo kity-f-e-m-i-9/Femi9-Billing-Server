@@ -226,11 +226,15 @@ $myDms = [];
 $teamScopeIds = [];
 $dmTpIdsById = [];
 $dmDistrictIdsById = [];
+// Inactive staff excluded here too -- without this, an inactive DM (e.g.
+// account_status='inactive' but not soft-deleted) still showed up in their
+// ASM/SM's own "My District Managers" chips and Target vs Achieved table.
+// 2026-12-17, user-reported (Sunilkumar, inactive, under ASM Hariprakash. P).
 $_staffRows = $db_conn->query("
     SELECT ms.id, ms.ms_name, ms.manager_id, tl.level_name
     FROM marketing_staff ms
     LEFT JOIN marketing_team_levels tl ON tl.id = ms.team_level_id
-    WHERE ms.deleted_at IS NULL
+    WHERE ms.deleted_at IS NULL AND ms.account_status = 'active'
 ")->fetch_all(MYSQLI_ASSOC);
 $_byManager = [];
 foreach ($_staffRows as $row) {
@@ -2968,7 +2972,7 @@ ksort($districtTpCounts);
                                                     <th>Invoice Number</th>
                                                     <th>Product</th>
                                                     <th style="text-align:right;">Invoice Amount</th>
-                                                    <th style="text-align:right;" title="This TP's total invoice amount across every invoice in the current date range/district/product filter">Total</th>
+                                                    <th style="text-align:right;" title="This TP's total invoice amount across every invoice in the current date range/district/product filter — the Napkin + Diaper breakdown below it always sums to this figure">Total</th>
                                                 </tr>
                                             </thead>
                                             <tbody id="shopInvTbody">
@@ -3260,6 +3264,24 @@ ksort($districtTpCounts);
                                 return totals;
                             }
 
+                            // Napkin-only / Diaper-only portion of each TP's own Total column,
+                            // computed independently of the active Product filter (unlike
+                            // tpTotalsByCode() above, which narrows to the selected category) —
+                            // so the Total column can always show both halves right there and
+                            // visibly prove Napkin + Diaper = Total, instead of making someone
+                            // click the Product filter back and forth to see each half.
+                            // 2026-12-15, user-reported confusion over what the combined "Total"
+                            // figure was actually made of.
+                            function tpSplitTotalsByCode() {
+                                var splits = {};
+                                districtOnlyRows(currentDistrict).forEach(function (r) {
+                                    if (!splits[r.tp_code]) { splits[r.tp_code] = { napkin: 0, diaper: 0 }; }
+                                    splits[r.tp_code].napkin += (r.napkin_total || 0);
+                                    splits[r.tp_code].diaper += (r.diaper_total || 0);
+                                });
+                                return splits;
+                            }
+
                             function render() {
                                 var rows = filteredRows();
                                 var tbody = document.getElementById('shopInvTbody');
@@ -3305,6 +3327,7 @@ ksort($districtTpCounts);
                                     return;
                                 }
                                 var totals = tpTotalsByCode();
+                                var splitTotals = tpSplitTotalsByCode();
                                 var totalPages = Math.ceil(rows.length / pageSize);
                                 if (currentPage > totalPages) currentPage = totalPages;
                                 var start = (currentPage - 1) * pageSize;
@@ -3324,7 +3347,13 @@ ksort($districtTpCounts);
                                         '</span></td>' +
                                         '<td>' + productLabel(r) + '</td>' +
                                         '<td style="text-align:right;"><span class="sales-amount">' + money(amountForProductFilter(r)) + '</span></td>' +
-                                        '<td style="text-align:right;"><span class="sales-amount">' + money(totals[r.tp_code] || 0) + '</span></td>' +
+                                        '<td style="text-align:right;"><span class="sales-amount">' + money(totals[r.tp_code] || 0) + '</span>' +
+                                            '<div style="font-size:11px;white-space:nowrap;margin-top:2px;">' +
+                                                '<span style="color:#10b981;font-weight:600;">Napkin: ' + money((splitTotals[r.tp_code] || {}).napkin || 0) + '</span>' +
+                                                ' + ' +
+                                                '<span style="color:#f59e0b;font-weight:600;">Diaper: ' + money((splitTotals[r.tp_code] || {}).diaper || 0) + '</span>' +
+                                            '</div>' +
+                                        '</td>' +
                                         '</tr>';
                                 });
                                 tbody.innerHTML = html;

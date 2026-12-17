@@ -1,9 +1,12 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "tp", (int)$Login_user_IDvl, "shop_invoice_manage", "view");
 include("config.php");
 require_once __DIR__ . '/../shared/TpShopInvoiceActionRequest.php';
 require_once("include/ShopInvoiceHistory.php");
 error_reporting(0);
+
+$_tpShowInvMobile = hasPortalFieldVisible($db_conn, 'tp', (int)$Login_user_IDvl, 'shop_invoice_manage', 'mobile');
 
 $getinvuser       = "shop";
 $displaytitle     = "Manage Invoice - Shop";
@@ -247,7 +250,7 @@ foreach ($invoiceRowsAll as $result_product_list) {
                                                 <?php $dlModalsHtml .= ob_get_clean(); ?>
 
                                                 <!-- Customer name + Update badge -->
-                                                <td><?php echo htmlspecialchars($Cust_Name); ?><br/>M:&nbsp;<?php echo htmlspecialchars($Cust_Mbile); ?>
+                                                <td><?php echo htmlspecialchars($Cust_Name); ?><?php if ($_tpShowInvMobile): ?><br/>M:&nbsp;<?php echo htmlspecialchars($Cust_Mbile); ?><?php endif; ?>
                                                 <?php
                                                 $cnt_ret = mysqli_num_rows(mysqli_query($db_conn,
                                                     "SELECT * FROM user_return_stock_items WHERE invnumber='" . $result_product_list["inv_id"] . "'"));

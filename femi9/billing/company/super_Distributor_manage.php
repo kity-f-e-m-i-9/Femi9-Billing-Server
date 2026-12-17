@@ -220,7 +220,7 @@ $Coupon_category="Super-Distributor";
                                     <table class="headertble">
                                     <tr>
                                     <td>Manage Super-Distributor</td>
-                                    <td><a href="super_Distributor_add" title="Add Super-Distributor">&#10011;</a></td>
+                                    <?php if ($canEditSdt): ?><td><a href="super_Distributor_add" title="Add Super-Distributor">&#10011;</a></td><?php endif; ?>
                                     <td><a href="export_super_distributor" title="Export"><img src="../../assets/images/excel-3-32.png"></a></td>
                                     </tr>
                                     </table>
