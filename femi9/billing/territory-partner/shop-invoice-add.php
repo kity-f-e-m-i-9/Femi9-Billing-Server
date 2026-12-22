@@ -418,6 +418,21 @@ body { font-family: 'Poppins', sans-serif; }
 select:focus, input[type=number]:focus { background:#fff; }
 </style>
 
+<script>
+// Declared unconditionally (not just inside the Edit-invoice branch below,
+// where it used to live) — the Add-invoice flow's own loadShopsByDistrict()
+// (further down this file) reads this same global, and on a brand new
+// invoice (no ?InvoiceID=, so the Edit branch's <script> never renders) it
+// was simply undefined. Referencing an undefined global throws inside that
+// function's addGroup() forEach, which its own outer .catch() swallows with
+// no console output at all — so Add's Shop Name dropdown silently stayed
+// empty on every district change, with a fully successful fetch/JSON parse
+// underneath it. Found 2026-12-22 via a TP-reported "no shop ever shows"
+// report, confirmed by replaying the fetch + DOM-population logic by hand
+// in the console (it worked once TP_SHOW_INV_MOBILE was simply omitted).
+var TP_SHOW_INV_MOBILE = <?php echo $_tpShowInvMobile ? 'true' : 'false'; ?>;
+</script>
+
 <?php if (isset($_REQUEST['InvoiceID'])) {
 
     $Invoice_ID_encode = $_REQUEST['InvoiceID'];

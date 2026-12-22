@@ -10,19 +10,15 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
-// Pass every request straight to the network — no offline cache.
-// 2026-12-08 fix: Chrome sometimes dispatches a fetch event whose request
-// has cache:'only-if-cached' paired with a mode other than 'same-origin'
-// (seen on back/forward navigations and some reloads) — handing that
-// exact combination to a plain fetch() throws "TypeError: Failed to
-// fetch" every time, which surfaced as the whole page failing to load
-// (console: "FetchEvent ... resulted in a network error response").
-// Letting the browser handle those requests itself (not calling
-// respondWith at all) avoids the throw; every normal request is
-// unaffected and still passes straight through as before.
-self.addEventListener('fetch', (e) => {
-  if (e.request.cache === 'only-if-cached' && e.request.mode !== 'same-origin') {
-    return;
-  }
-  e.respondWith(fetch(e.request));
-});
+// No fetch handler: this worker only exists so the browser treats the app
+// as installable. A fetch listener here previously caused "TypeError:
+// Failed to fetch" / "FetchEvent ... resulted in a network error response"
+// on ordinary same-origin AJAX calls (e.g. get-shop-list-by-district.php
+// from shop-invoice-add.php silently leaving the Shop Name dropdown empty,
+// 2026-12-22) as well as back/forward-navigation requests (the narrower
+// 2026-12-08 fix above, now superseded) — re-calling fetch(request) inside
+// respondWith() is inherently fragile once more than one of this app's
+// per-section service workers are alive in the same browser profile.
+// company/service-worker.js dropped its fetch handler for the same reason
+// first; omitting it here too means every request goes straight to the
+// network, untouched, exactly like a page with no service worker at all.

@@ -186,6 +186,9 @@ if ($tpIdString !== null) {
 // Same formula as the company-side reward_points_tp.php view: only 0%-GST
 // product lines count, and only from the team member's invoices that
 // themselves have rwpoints_enable=1.
+// 2026-12-22, user-requested: the 2% cutoff-date restriction below is
+// temporarily disabled (commented out) — every 2% referral now counts
+// regardless of when the member was registered, same as 10%.
 require_once __DIR__ . '/../company/include/TpRewardPointsData.php';
 $teamPointsQuery = "
     SELECT COALESCE(SUM(tii.amount) / 100, 0) AS team_points
@@ -197,12 +200,12 @@ $teamPointsQuery = "
     WHERE referrer.id = ?
       AND member.referral_type = 'TP'
       AND member.referral_percentage IN (10, 2)
-      AND (member.referral_percentage = 10 OR member.created_at >= ?)
+      -- AND (member.referral_percentage = 10 OR member.created_at >= ?) -- 2026-12-22 disabled, see comment above
       AND tpi.rwpoints_enable = 1
       AND tpi.invoice_date BETWEEN ? AND ?
       AND p.gst = 0
 ";
-$teamPointsResult = executeQueryRow_tp($db_conn, $teamPointsQuery, [(int)$userId, TP_TEAM_POINTS_2PCT_START_DATE, $currentFromDate, $currentToDate], 'isss');
+$teamPointsResult = executeQueryRow_tp($db_conn, $teamPointsQuery, [(int)$userId, $currentFromDate, $currentToDate], 'iss');
 $teamPoints = (float)($teamPointsResult['team_points'] ?? 0);
 
 // 5. Grand Total

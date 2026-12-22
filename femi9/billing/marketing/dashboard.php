@@ -2980,7 +2980,7 @@ ksort($districtTpCounts);
                                             </tbody>
                                             <tfoot>
                                                 <tr style="background:#f8fafc;font-weight:700;">
-                                                    <td colspan="9" style="text-align:right;" title="Sum of every invoice in the current date range/district/product filter — matches the 'Your TPs' Invoice Amount' card above when Product filter is 'All Products'">Total</td>
+                                                    <td colspan="9" style="text-align:right;" title="Sum of every invoice (Napkin + Diaper together, when Product filter is 'All Products') in the current date range/district filter">Total</td>
                                                     <td id="shopInvGrandTotal" style="text-align:right;"></td>
                                                 </tr>
                                             </tfoot>
@@ -3298,26 +3298,23 @@ ksort($districtTpCounts);
                                 if (tpFilterSelect && tpFilterSelect.value !== (activeTpFilter || '')) {
                                     tpFilterSelect.value = activeTpFilter || '';
                                 }
-                                // Grand total footer — always the full district-filtered,
-                                // NAPKIN-ONLY sum (ignores search text and the TP-name click
-                                // filter), same scope as the "Your TPs' Invoice Amount" card
-                                // above, so the two always match regardless of what's currently
-                                // drilled into below. r.total would be each invoice's real
-                                // (both-category) amount — not this sum. 2026-11-21.
+                                // Grand total footer — always the full district-filtered sum
+                                // (ignores search text and the TP-name click filter). "All
+                                // Products" sums Napkin + Diaper together (real product total,
+                                // same as amountForProductFilter()/the per-TP Total column) —
+                                // changed 2026-12-22, user-reported: this footer used to be
+                                // Napkin-only to match the separate "Your TPs' Invoice Amount"
+                                // card above, but that made it visibly NOT equal the Napkin+Diaper
+                                // breakdown shown right above it on every row. r.total would be
+                                // each invoice's real (both-category, incl. non-product charges)
+                                // amount — not this sum. 2026-11-21 / 2026-12-22.
                                 var grandTotalEl = document.getElementById('shopInvGrandTotal');
                                 if (grandTotalEl) {
-                                    // Napkin-only when "All Products" (unchanged — matches the
-                                    // "Your TPs' Invoice Amount" card above); switches to the
-                                    // selected category's own portion otherwise, and only counts
-                                    // rows that actually have that category present (mirrors
-                                    // filteredRows()/tpTotalsByCode() above).
-                                    var grandTotal = productFilter === ''
-                                        ? districtOnlyRows(currentDistrict).reduce(function (sum, r) { return sum + (r.napkin_total || 0); }, 0)
-                                        : districtOnlyRows(currentDistrict).reduce(function (sum, r) {
-                                            if (productFilter === 'napkin' && !(r.napkin_total > 0)) return sum;
-                                            if (productFilter === 'diaper' && !(r.diaper_total > 0)) return sum;
-                                            return sum + amountForProductFilter(r);
-                                        }, 0);
+                                    var grandTotal = districtOnlyRows(currentDistrict).reduce(function (sum, r) {
+                                        if (productFilter === 'napkin' && !(r.napkin_total > 0)) return sum;
+                                        if (productFilter === 'diaper' && !(r.diaper_total > 0)) return sum;
+                                        return sum + amountForProductFilter(r);
+                                    }, 0);
                                     grandTotalEl.innerHTML = money(grandTotal);
                                 }
                                 if (!rows.length) {

@@ -36,6 +36,10 @@ function parseTpTargetAmountRange(string $key): ?array {
 // recent their invoices are. Once a member qualifies, every month's
 // purchases from them count going forward, same as a 10% referral (which
 // has never had this cutoff at all).
+// 2026-12-22, user-requested: this cutoff is temporarily DISABLED — the two
+// queries below that used to apply it now have that AND clause commented
+// out, so every 2% referral counts regardless of created_at. This constant
+// is kept (unused) so the restriction can be restored by uncommenting.
 const TP_TEAM_POINTS_2PCT_START_DATE = '2026-08-01';
 
 // Per-member detail behind one referrer's Team Points total — same filters
@@ -72,7 +76,7 @@ function getTpTeamPointsBreakdown(int $referrer_id, string $current_from_date, s
         WHERE referrer.id = :referrer_id
           AND member.referral_type = 'TP'
           AND member.referral_percentage IN (10, 2)
-          AND (member.referral_percentage = 10 OR member.created_at >= :pct2_start_date)
+          -- AND (member.referral_percentage = 10 OR member.created_at >= :pct2_start_date) -- 2026-12-22 disabled, see getTpTeamPointsBreakdown() docblock
           AND tpi.rwpoints_enable = 1
           AND tpi.invoice_date BETWEEN :from_date AND :to_date
           AND p.gst = 0
@@ -83,7 +87,6 @@ function getTpTeamPointsBreakdown(int $referrer_id, string $current_from_date, s
         ':referrer_id'      => $referrer_id,
         ':from_date'        => $current_from_date,
         ':to_date'          => $current_to_date,
-        ':pct2_start_date'  => TP_TEAM_POINTS_2PCT_START_DATE,
     ]);
 
     $members = [];
@@ -304,7 +307,7 @@ function getTpRewardPointsData(string $current_from_date, string $current_to_dat
         INNER JOIN products p             ON p.id = tii.product_id
         WHERE member.referral_type = 'TP'
           AND member.referral_percentage IN (10, 2)
-          AND (member.referral_percentage = 10 OR member.created_at >= :pct2_start_date)
+          -- AND (member.referral_percentage = 10 OR member.created_at >= :pct2_start_date) -- 2026-12-22 disabled, see getTpTeamPointsBreakdown() docblock
           AND tpi.rwpoints_enable = 1
           AND tpi.invoice_date BETWEEN :from_date AND :to_date
           AND p.gst = 0
@@ -313,7 +316,6 @@ function getTpRewardPointsData(string $current_from_date, string $current_to_dat
     $stmt->execute([
         ':from_date'       => $current_from_date,
         ':to_date'         => $current_to_date,
-        ':pct2_start_date' => TP_TEAM_POINTS_2PCT_START_DATE,
     ]);
     $team_data = [];
     foreach ($stmt->fetchAll() as $row) {

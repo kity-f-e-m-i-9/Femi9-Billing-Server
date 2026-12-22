@@ -1,4 +1,14 @@
 <?php
+// EXISTS (SELECT 1 FROM receipt WHERE receipt.inv_id = ui.inv_id) on all
+// three turnover queries below — added 2026-12-22, user-reported: a TP who
+// adds products to a shop invoice but never submits it (no receipt row yet,
+// same "Continue Invoice" vs "Completed Invoice" state shop-manage-invoice.php
+// already distinguishes via $isCompleted) was having that draft's amount
+// already counted in their DM's Achieved/TP Invoice Amount figure, before the
+// invoice was ever finished. receipt.inv_id is indexed and shares
+// user_invoice.inv_id's collation (utf8mb4_general_ci on both, confirmed via
+// information_schema), so this doesn't cost a table scan.
+//
 // "TP Invoice Amount" — Napkin-only, district-scoped. A TP's shop invoice
 // only counts toward the district it was actually billed to, not toward
 // every district that TP happens to cover — and only the Napkin-category
@@ -133,6 +143,7 @@ function getTpInvoiceAmountForDistricts($db_conn, array $tpIds, array $districtI
           AND ui.`date` BETWEEN ? AND ?
           AND COALESCE($fallback, rd.id) IN ($distList)
           AND p.category = 'napkin'
+          AND EXISTS (SELECT 1 FROM receipt WHERE receipt.inv_id = ui.inv_id)
     ");
     $stmt->bind_param('ss', $from, $to);
     $stmt->execute();
@@ -161,6 +172,7 @@ function getTpInvoiceAmountByDateForDistricts($db_conn, array $tpIds, array $dis
           AND ui.`date` BETWEEN '" . $db_conn->real_escape_string($from) . "' AND '" . $db_conn->real_escape_string($to) . "'
           AND COALESCE($fallback, rd.id) IN ($distList)
           AND p.category = 'napkin'
+          AND EXISTS (SELECT 1 FROM receipt WHERE receipt.inv_id = ui.inv_id)
         GROUP BY ui.`date`
     ");
     $out = [];
@@ -194,6 +206,7 @@ function getTpDiaperInvoiceAmountForDistricts($db_conn, array $tpIds, array $dis
           AND ui.`date` BETWEEN ? AND ?
           AND COALESCE($fallback, rd.id) IN ($distList)
           AND p.category = 'diaper'
+          AND EXISTS (SELECT 1 FROM receipt WHERE receipt.inv_id = ui.inv_id)
     ");
     $stmt->bind_param('ss', $from, $to);
     $stmt->execute();
