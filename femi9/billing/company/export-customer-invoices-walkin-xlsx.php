@@ -41,6 +41,8 @@ require_once("config.php");
 $autoloadPath = '../../vendor/autoload.php';
 if (!file_exists($autoloadPath)) { die("Composer autoload not found: " . $autoloadPath); }
 require_once $autoloadPath;
+require_once __DIR__ . '/../shared/SafeSpreadsheetBinder.php';
+\PhpOffice\PhpSpreadsheet\Cell\Cell::setValueBinder(new FemiSafeValueBinder());
 
 $from = trim($_GET['from'] ?? '') ?: date('Y-m-01');
 $to   = trim($_GET['to']   ?? '') ?: date('Y-m-d');
