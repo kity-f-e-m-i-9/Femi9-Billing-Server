@@ -17,6 +17,12 @@ if ($_isBdm) {
     require_once __DIR__ . '/../salesbdm/include/BdmTpScope.php';
     $_myTpIds = getBdmAssignedTpIds($db_conn, (int)$salesBdmID, true);
     if (!in_array($tp_db_id, $_myTpIds, true)) { header("Location: manage-territory-partner"); exit; }
+
+    // 2026-12-23: per-Role Edit control, on top of requirePermission()'s
+    // blanket salesbdm allow above — see manage-territory-partner.php's own
+    // comment for why.
+    require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+    requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'edit');
 }
 
 // Referral percentage options — distinct values already saved across both partner tables
@@ -385,7 +391,7 @@ $preselected_json = json_encode(array_map(function($loc) {
 
                                             <div class="mb-3">
                                                 <label class="form-label">Photo <span class="text-muted" style="font-size:12px;">(leave blank to keep current)</span></label>
-                                                <?php if ($tp['photo'] && is_file(__DIR__ . '/tp_photo/' . $tp['photo'])): ?>
+                                                <?php if ($tp['photo']): ?>
                                                     <div class="mb-2">
                                                         <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
                                                              style="width:52px;height:52px;border-radius:6px;object-fit:cover;border:1px solid #e0e0e0;">

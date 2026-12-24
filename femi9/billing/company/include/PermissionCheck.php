@@ -310,8 +310,111 @@ function requireStaffOnly(): void
     }
 }
 
+/**
+ * Ordered perm-key -> landing-page-URL map, in the same order as
+ * shared/CompanyRoleTemplates.php's companyRolePermissionGroups() (which
+ * mirrors the sidebar's own top-to-bottom order) — used by denyAccess() to
+ * find the first page a "users" sub-account with a restricted role CAN
+ * actually reach, so a denied Dashboard doesn't dead-end on a "Back to
+ * Dashboard" link that just reopens this same page. Deliberately only
+ * covers the common/primary landing page per module (not every submenu
+ * link) — good enough to always land somewhere real for any role that has
+ * at least one permission switched on.
+ */
+function companyFallbackPageMap(): array
+{
+    return [
+        'dash' => ['dashboard', 'Dashboard'],
+        'partner_location' => ['manage-partner-location', 'Partner Location'],
+        'channel_partner' => ['manage-channel-partner', 'Channel Partner'],
+        'territory_partner' => ['manage-territory-partner', 'Territory Partner'],
+        'stock_transfers' => ['manage-pl-godown-transfers', 'Stock Transfers'],
+        'internal_transfer' => ['internal_transfer_manage', 'Internal Stock Transfer'],
+        'report' => ['mis-report', 'MIS Report'],
+        'payment_entry' => ['add-advance-payment', 'Payment Entry'],
+        'manage_payment_entry' => ['manage-advance-payments', 'Manage Payment Entry'],
+        'consolidated_payment_entry' => ['consolidated-manage-advance-payments', 'Consolidated Payment Entry'],
+        'bonus_calculator' => ['bonus-points-calculator', 'Bonus Calculator'],
+        'manage_bonus_points' => ['bonus-advance-payments', 'Manage Bonus Points'],
+        'company_profile' => ['godown', 'Company Profile'],
+        'users_demo' => ['users_demo', 'Users Demo'],
+        'reward_points' => ['reward_points_tp', 'Reward Points'],
+        'demo_free' => ['demofree_manage', 'Demo/Free/Damage'],
+        'manage_return' => ['manage-return', 'Manage Return'],
+        'debit_note' => ['add-return', 'Debit Note'],
+        'stock_request' => ['stock_request_pending', 'Stock Request'],
+        'products' => ['manage-products', 'Products'],
+        'add_input_stock' => ['add-input', 'Add Input Stock'],
+        'manage_input_stock' => ['manage-input', 'Manage Input Stock'],
+        'add_input_stock_users' => ['add-input-users', 'Add Input Stock Users'],
+        'manage_input_stock_users' => ['manage-input-users', 'Manage Input Stock Users'],
+        'ot_channels' => ['ot-sale-view', 'OT Channels'],
+        'location' => ['manage-country', 'Location'],
+        'ss' => ['manage_ss', 'Super Stockist'],
+        'st' => ['stockist-manage', 'Stockist'],
+        'sdt' => ['super_Distributor_manage', 'Super Distributor'],
+        'dt' => ['Distributor-manage', 'Distributor'],
+        'shop' => ['Shop-manage', 'Shop'],
+        'cus' => ['manage-customer', 'Customer'],
+        'ms' => ['ms_manage', 'Marketing Staff'],
+        'salesbdm_manage' => ['salesbdm_manage', 'Sales BDM'],
+        'unassigned' => ['undistrict', 'Unassigned'],
+        'remap' => ['remapping-sst', 'Re-mapping'],
+        'users_network' => ['users-network', 'Users Network'],
+        'portal_roles' => ['manage-portal-roles.php', 'Manage Portal Roles'],
+        'company_roles' => ['manage-company-roles.php', 'Manage Company Roles'],
+    ];
+}
+
+/**
+ * Finds the first page (in companyFallbackPageMap()'s order) this username
+ * actually has admin_log access to — null if the account is admin/finance/
+ * neksomo/stockviewer (handled elsewhere, never reaches denyAccess() for a
+ * missing permission) or has literally every mapped permission off.
+ */
+function findFirstAccessiblePage(mysqli $db, string $username): ?array
+{
+    if ($username === '') { return null; }
+    ensureGranularPermissionColumns($db);
+
+    $map = companyFallbackPageMap();
+    $cols = implode(',', array_map(fn($k) => "`{$k}`", array_keys($map)));
+    $stmt = mysqli_prepare($db, "SELECT {$cols} FROM admin_log WHERE username=? LIMIT 1");
+    mysqli_stmt_bind_param($stmt, 's', $username);
+    mysqli_stmt_execute($stmt);
+    $row = mysqli_stmt_get_result($stmt)->fetch_assoc();
+    mysqli_stmt_close($stmt);
+    if (!$row) { return null; }
+
+    foreach ($map as $key => [$url, $label]) {
+        if ((int) ($row[$key] ?? 0) === 1) {
+            return ['url' => $url, 'label' => $label];
+        }
+    }
+    return null;
+}
+
 function denyAccess(): void
 {
+    global $db_conn;
+
+    // Silently redirect straight to a page this user CAN use, instead of
+    // showing an "Access Denied" interstitial — 2026-12-23, user-requested
+    // ("dashboard access illaina... adutthu enna access irukko athu sidebar
+    // la epadium pola as usual kattanum"): land them directly on a real,
+    // permitted page so its own sidebar renders normally, rather than a
+    // dead-end denial screen. Guarded by _pc_fb so a redirect loop (e.g. the
+    // fallback page itself somehow denies too) falls back to the plain
+    // static message instead of bouncing forever.
+    if (empty($_GET['_pc_fb'])) {
+        $fallback = findFirstAccessiblePage($db_conn, $_SESSION['LOGIN_USER'] ?? '');
+        if ($fallback) {
+            $sep = (strpos($fallback['url'], '?') === false) ? '?' : '&';
+            header('Location: ' . $fallback['url'] . $sep . '_pc_fb=1');
+            exit;
+        }
+    }
+
     http_response_code(403);
     ?>
     <!DOCTYPE html>

@@ -94,8 +94,23 @@ function portalRolePageGroups(string $portal): array
             ],
         ];
     }
-    // Not yet wired into marketing/salesbdm's own pages — empty so a role
-    // can still be named/created ahead of that work (Bridge Allow only).
+    // Sales BDM — own-portal pages (salesbdm/*.php) are not yet wired (a role
+    // there only controls Bridge Allow for now). This one shared company/*.php
+    // page IS wired — 2026-12-23/24, user-requested: per-Role View/Add/Edit/
+    // Delete control for a Sales BDM bridge session on "Manage Territory
+    // Partner", layered on top of (not instead of) the pre-existing own-
+    // district scoping in salesbdm/include/BdmTpScope.php. Channel Partner /
+    // District Manager shared pages are NOT wired this way yet.
+    if ($portal === 'salesbdm') {
+        return [
+            'Shared Company Pages' => [
+                'territory_partner_manage' => ['label' => 'Manage Territory Partner'],
+            ],
+        ];
+    }
+    // Not yet wired into marketing's own pages, or salesbdm's own pages
+    // beyond the one above — empty so a role can still be named/created
+    // ahead of that work (Bridge Allow only).
     return [];
 }
 

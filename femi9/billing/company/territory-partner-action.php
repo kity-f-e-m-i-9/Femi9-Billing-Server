@@ -58,6 +58,12 @@ $action = $_POST['action'] ?? '';
 // ── INSERT ────────────────────────────────────────────────────────────────────
 if ($action === 'insert-territory-partner') {
     requirePermission('territory_partner_edit');
+    // 2026-12-23: per-Role Add control for a Sales BDM, on top of
+    // requirePermission()'s blanket salesbdm allow above.
+    if ($_isBdm) {
+        require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+        requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'add');
+    }
 
     $name                = trim($_POST['tp_name']                ?? '');
     $company_name        = trim($_POST['tp_company_name']        ?? '');
@@ -190,6 +196,12 @@ if ($action === 'insert-territory-partner') {
 // ── UPDATE ────────────────────────────────────────────────────────────────────
 if ($action === 'update-territory-partner') {
     requirePermission('territory_partner_edit');
+    // 2026-12-23: per-Role Edit control for a Sales BDM, on top of
+    // requirePermission()'s blanket salesbdm allow above.
+    if ($_isBdm) {
+        require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+        requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'edit');
+    }
 
     $tp_id_raw           = $_POST['tp_db_id'] ?? '';
     $tp_db_id            = (int)base64_decode($tp_id_raw);

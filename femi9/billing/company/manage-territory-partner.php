@@ -2,8 +2,21 @@
 include("checksession.php");
 require_once("include/PermissionCheck.php"); requirePermission('territory_partner');
 error_reporting(0);
-$canEditTp   = hasPermission('territory_partner_edit');
-$canDeleteTp = hasPermission('territory_partner_delete');
+require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+// 2026-12-23, user-requested: per-Role View/Add/Edit/Delete control for a
+// Sales BDM on this shared company/*.php page, via the Portal Roles system
+// (previously this page only had the blanket admin_log-based allow for ALL
+// BDM logins — see PermissionCheck.php's salesbdm special-case). This is on
+// top of, not instead of, the existing own-district scoping (BdmTpScope.php)
+// used elsewhere on this page.
+if (($Login_user_TYPEvl ?? '') === 'salesbdm') {
+    requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'view');
+    $canEditTp   = hasPortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'edit');
+    $canDeleteTp = hasPortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'delete');
+} else {
+    $canEditTp   = hasPermission('territory_partner_edit');
+    $canDeleteTp = hasPermission('territory_partner_delete');
+}
 $canLoginAsTp = hasPermission('territory_partner_login_as');
 $canToggleTp  = hasPermission('territory_partner_toggle_status');
 require_once __DIR__ . '/../shared/EncryptionService.php';
@@ -409,7 +422,7 @@ $i = 0;
                                             <td style="color:#9ca3af;font-size:13px;"><?php echo ++$i; ?></td>
                                             <td style="font-size:13.5px;"><?php echo htmlspecialchars((string)($tp['company_name'] ?: '—')); ?></td>
                                             <td>
-                                                <?php if ($tp['photo'] && is_file(__DIR__ . '/tp_photo/' . $tp['photo'])): ?>
+                                                <?php if ($tp['photo']): ?>
                                                     <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
                                                          style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:2px solid #e5e7eb;">
                                                 <?php else: ?>

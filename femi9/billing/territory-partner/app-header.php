@@ -6,6 +6,57 @@ $_wCredits   = (float)(mysqli_fetch_array(mysqli_query($db_conn,
 $_wWithdrawn = (float)(mysqli_fetch_array(mysqli_query($db_conn,
     "SELECT COALESCE(SUM(amount),0) FROM wallet_withdraw WHERE user_type='".db_esc($_wUtype)."' AND user_id='".db_esc($_wUid)."' AND req_status='approved'"))[0] ?? 0);
 $walletBalance = $_wCredits - $_wWithdrawn;
+
+// Static sidebar-page list for the Global Search modal's "Page" category —
+// mirrors femi_menu.php's own link list (label/url/tpMenuCan page_key) so
+// typing a feature name (e.g. "purchase order", "gst") jumps straight to
+// that page, same as femi_menu.php already role-gates its own sidebar link
+// for it. tpMenuCan() is defined by femi_menu.php, which every TP page
+// includes before this file — function_exists guards the rare case this
+// file is ever included on its own. 2026-12-23, user-requested.
+$_tpSearchPages = [
+    ['label' => 'Dashboard', 'url' => 'dashboard.php'],
+    ['label' => 'GBC Chapter 5', 'url' => 'gbc-chapter5.php', 'key' => 'gbc'],
+    ['label' => 'MIS Report', 'url' => 'mis-report.php', 'key' => 'mis_report'],
+    ['label' => 'Invoice Report', 'url' => 'invoice-report.php', 'key' => 'invoice_report'],
+    ['label' => 'Manage Orders (DM Orders)', 'url' => 'manage-orders.php', 'key' => 'manage_orders'],
+    ['label' => 'Add Purchase Order', 'url' => 'add-purchase-order.php', 'key' => 'purchase_order_add'],
+    ['label' => 'My Purchase Orders', 'url' => 'manage-purchase-orders.php', 'key' => 'purchase_order_manage'],
+    ['label' => 'My Emergency Requests', 'url' => 'my-emergency-requests.php', 'key' => 'emergency_requests'],
+    ['label' => 'Add Advance Payment', 'url' => 'add-advance-payment.php', 'key' => 'advance_payment_add'],
+    ['label' => 'My Advance Payments', 'url' => 'manage-advance-payments.php', 'key' => 'advance_payment_manage'],
+    ['label' => 'Reward Points: Pur', 'url' => 'reward-points.php', 'key' => 'reward_points_pur'],
+    ['label' => 'Reward Points: Sls', 'url' => 'reward-points-sls.php', 'key' => 'reward_points_sls'],
+    ['label' => 'Your Zone: Competitor Points', 'url' => 'my-zone-leaderboard.php', 'key' => 'zone_leaderboard'],
+    ['label' => 'Wallet History', 'url' => 'wallet-history.php', 'key' => 'wallet_history'],
+    ['label' => 'My Referrals', 'url' => 'my-referrals.php', 'key' => 'referrals'],
+    ['label' => 'GSTR1', 'url' => 'gstr1.php', 'key' => 'gstr1'],
+    ['label' => 'GSTR3B', 'url' => 'gstr3b.php', 'key' => 'gstr3b'],
+    ['label' => 'Add Demo/Free/Damage', 'url' => 'demofree-new.php', 'key' => 'demofree_add'],
+    ['label' => 'Manage Demo/Free/Damage', 'url' => 'demofree-manage.php', 'key' => 'demofree_manage'],
+    ['label' => 'Manage Return', 'url' => 'manage-return.php', 'key' => 'manage_return'],
+    ['label' => 'Debit Note', 'url' => 'debit-note.php', 'key' => 'debit_note'],
+    ['label' => 'Add District Note', 'url' => 'add-district-note.php', 'key' => 'district_note_add'],
+    ['label' => 'Manage District Notes', 'url' => 'manage-district-notes.php', 'key' => 'district_note_manage'],
+    ['label' => 'Overall Stock', 'url' => 'overall-stock.php', 'key' => 'overall_stock'],
+    ['label' => 'Add Shop', 'url' => 'shop-add.php', 'key' => 'shop_add'],
+    ['label' => 'Manage Shop', 'url' => 'shop-manage.php', 'key' => 'shop_manage'],
+    ['label' => 'Add Shop Invoice', 'url' => 'shop-invoice-add.php?invuser=shop', 'key' => 'shop_invoice_add'],
+    ['label' => 'Manage Shop Invoice', 'url' => 'shop-manage-invoice.php', 'key' => 'shop_invoice_manage'],
+    ['label' => 'Shop Report', 'url' => 'shop-report.php', 'key' => 'shop_report'],
+    ['label' => 'Add Customer', 'url' => 'customer-add.php', 'key' => 'customer_add'],
+    ['label' => 'Manage Customer', 'url' => 'customer-manage.php', 'key' => 'customer_manage'],
+    ['label' => 'Add Customer Invoice', 'url' => 'customer-invoice-add.php?invuser=customer', 'key' => 'customer_invoice_add'],
+    ['label' => 'Manage Customer Invoice', 'url' => 'customer-manage-invoice.php', 'key' => 'customer_invoice_manage'],
+    ['label' => 'Agreement', 'url' => 'agreement.php', 'key' => 'agreement'],
+    ['label' => 'Account Manager', 'url' => 'account-manager.php', 'key' => 'account_manager'],
+    ['label' => 'My Profile', 'url' => 'my-profile.php', 'key' => 'my_profile'],
+    ['label' => 'Change Password', 'url' => 'change-password.php'],
+];
+$_tpSearchPages = array_values(array_filter($_tpSearchPages, function ($p) {
+    if (empty($p['key'])) { return true; }
+    return function_exists('tpMenuCan') ? tpMenuCan($p['key']) : true;
+}));
 ?>
 <div class="app-header">
     <nav class="navbar navbar-light navbar-expand-lg">
@@ -240,6 +291,38 @@ $walletBalance = $_wCredits - $_wWithdrawn;
                         </a>
                     </li>
                     <?php endif; ?>
+                    <li class="nav-item" style="margin-top:8px;margin-right:4px;">
+                        <style>
+                            .tp-global-search-btn {
+                                display: inline-flex; align-items: center; gap: 6px;
+                                background: linear-gradient(135deg,#8b5cf6,#6d28d9);
+                                color: #fff; font-size: 13px; font-weight: 600;
+                                padding: 8px 16px; border-radius: 30px;
+                                text-decoration: none; white-space: nowrap; border: none;
+                                box-shadow: 0 2px 6px rgba(109,40,217,0.35);
+                                transition: filter .15s, transform .1s;
+                            }
+                            .tp-global-search-btn:hover { filter: brightness(1.08); color: #fff; transform: translateY(-1px); box-shadow: 0 4px 10px rgba(109,40,217,0.45); }
+                            .tp-global-search-btn:active { transform: scale(0.95); }
+                            .tp-global-search-btn .material-icons-outlined { font-size: 20px; }
+                            /* Below this width the label is dropped (mirrors .tp-back-to-company)
+                               — without text to give it shape/width, the plain pill padding
+                               collapsed to a flat, barely-visible sliver around the icon. Fixed
+                               circle size + stronger shadow + a light ring keep it reading as a
+                               tappable button on its own, not just a loose icon floating in the
+                               header. 2026-12-23, user-requested ("button ah therila"). */
+                            @media (max-width: 1100px) {
+                                .tp-global-search-btn span.tp-gs-btn-label { display: none; }
+                                .tp-global-search-btn {
+                                    padding: 0; width: 42px; height: 42px; justify-content: center;
+                                    box-shadow: 0 3px 8px rgba(109,40,217,0.5), 0 0 0 2px rgba(255,255,255,0.6) inset;
+                                }
+                            }
+                        </style>
+                        <a class="tp-global-search-btn" href="#" id="tpGlobalSearchToggle" title="Search Shops, Customers, Invoices, Pages">
+                            <i class="material-icons-outlined">search</i><span class="tp-gs-btn-label">Search</span>
+                        </a>
+                    </li>
                     <li class="nav-item tp-wallet-toggle">
                         <a class="nav-link" href="wallet-history.php" style="margin-top:12px;">
                             <i class="material-icons-outlined">wallet</i>&nbsp;<b>₹<?php echo inr_format($walletBalance, 2); ?></b>
@@ -306,6 +389,149 @@ $walletBalance = $_wCredits - $_wWithdrawn;
         if (menu.classList.contains('show') && !menu.contains(e.target) && e.target !== toggle) {
             menu.classList.remove('show');
         }
+    });
+})();
+</script>
+
+<!-- Global Search modal — searches this TP's own Shops, Customers, Shop
+     Invoices and Customer Invoices via global-search.php and jumps straight
+     to the matching record's page. 2026-12-23, user-requested. Markup lives
+     here (app-header.php) since every TP page includes this file once, so
+     the search is available everywhere without touching each page. -->
+<style>
+    #tpGsModal {
+        display: none; position: fixed; inset: 0; z-index: 3000;
+        background: rgba(15,23,42,0.45); padding: 10vh 16px 16px;
+    }
+    #tpGsModal.show { display: block; }
+    #tpGsBox {
+        background: #fff; border-radius: 12px; max-width: 560px; margin: 0 auto;
+        box-shadow: 0 20px 50px rgba(0,0,0,0.25); overflow: hidden; max-height: 70vh;
+        display: flex; flex-direction: column;
+    }
+    #tpGsInputRow { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #eee; }
+    #tpGsInputRow .material-icons-outlined { color: #94a3b8; }
+    #tpGsInput { flex: 1 1 auto; border: none; outline: none; font-size: 16px; }
+    #tpGsClose { cursor: pointer; color: #94a3b8; }
+    #tpGsResults { overflow-y: auto; }
+    .tp-gs-group-label {
+        font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+        color: #94a3b8; padding: 10px 16px 4px;
+    }
+    .tp-gs-item {
+        display: block; padding: 8px 16px; text-decoration: none; color: #1e293b;
+        border-bottom: 1px solid #f8fafc;
+    }
+    .tp-gs-item:hover, .tp-gs-item.tp-gs-active { background: #f1f5f9; color: #1e293b; }
+    .tp-gs-item .tp-gs-title { font-weight: 600; font-size: 14px; }
+    .tp-gs-item .tp-gs-subtitle { font-size: 12px; color: #64748b; }
+    #tpGsEmpty, #tpGsHint { padding: 24px 16px; text-align: center; color: #94a3b8; font-size: 13px; }
+</style>
+<div id="tpGsModal">
+    <div id="tpGsBox">
+        <div id="tpGsInputRow">
+            <i class="material-icons-outlined">search</i>
+            <input id="tpGsInput" type="text" placeholder="Search shops, customers, invoices…" autocomplete="off">
+            <i class="material-icons-outlined" id="tpGsClose">close</i>
+        </div>
+        <div id="tpGsResults">
+            <div id="tpGsHint">Type at least 2 letters — shop/customer name, mobile number, or invoice number.</div>
+        </div>
+    </div>
+</div>
+<script>
+var TP_SEARCH_PAGES = <?php echo json_encode($_tpSearchPages); ?>;
+</script>
+<script>
+(function () {
+    var openBtn = document.getElementById('tpGlobalSearchToggle');
+    var modal   = document.getElementById('tpGsModal');
+    var input   = document.getElementById('tpGsInput');
+    var results = document.getElementById('tpGsResults');
+    var closeBtn = document.getElementById('tpGsClose');
+    if (!openBtn || !modal) return;
+
+    var debounceTimer = null;
+    var activeRequest  = null;
+
+    function openModal(e) {
+        if (e) e.preventDefault();
+        modal.classList.add('show');
+        input.value = '';
+        results.innerHTML = '<div id="tpGsHint">Type at least 2 letters — shop/customer name, mobile number, or invoice number.</div>';
+        setTimeout(function () { input.focus(); }, 50);
+    }
+    function closeModal() { modal.classList.remove('show'); }
+
+    openBtn.addEventListener('click', openModal);
+    closeBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && modal.classList.contains('show')) closeModal();
+    });
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+        });
+    }
+
+    function render(items) {
+        if (!items.length) {
+            results.innerHTML = '<div id="tpGsEmpty">No matches found.</div>';
+            return;
+        }
+        var groups = {};
+        var order = [];
+        items.forEach(function (it) {
+            if (!groups[it.category]) { groups[it.category] = []; order.push(it.category); }
+            groups[it.category].push(it);
+        });
+        var html = '';
+        order.forEach(function (cat) {
+            html += '<div class="tp-gs-group-label">' + escapeHtml(cat) + '</div>';
+            groups[cat].forEach(function (it) {
+                html += '<a class="tp-gs-item" href="' + it.url + '">'
+                      + '<div class="tp-gs-title">' + escapeHtml(it.title) + '</div>'
+                      + '<div class="tp-gs-subtitle">' + escapeHtml(it.subtitle || '') + '</div>'
+                      + '</a>';
+            });
+        });
+        results.innerHTML = html;
+    }
+
+    function matchingPages(q) {
+        var ql = q.toLowerCase();
+        return (window.TP_SEARCH_PAGES || []).filter(function (p) {
+            return p.label.toLowerCase().indexOf(ql) !== -1;
+        }).map(function (p) {
+            return { category: 'Page', title: p.label, subtitle: '', url: p.url };
+        });
+    }
+
+    input.addEventListener('input', function () {
+        var q = input.value.trim();
+        clearTimeout(debounceTimer);
+        if (q.length < 2) {
+            results.innerHTML = '<div id="tpGsHint">Type at least 2 letters — shop/customer name, mobile number, invoice number, or a page name.</div>';
+            return;
+        }
+        // Page matches are a static client-side list — render them right
+        // away so the sidebar-equivalent jump feels instant, then merge in
+        // the data results once the AJAX call lands.
+        var pageMatches = matchingPages(q);
+        render(pageMatches);
+        debounceTimer = setTimeout(function () {
+            if (activeRequest) activeRequest.abort();
+            activeRequest = new XMLHttpRequest();
+            activeRequest.open('GET', 'global-search.php?q=' + encodeURIComponent(q), true);
+            activeRequest.onload = function () {
+                if (activeRequest.status === 200) {
+                    try { render(pageMatches.concat(JSON.parse(activeRequest.responseText))); } catch (e) { /* ignore */ }
+                }
+            };
+            activeRequest.send();
+        }, 250);
     });
 })();
 </script>
