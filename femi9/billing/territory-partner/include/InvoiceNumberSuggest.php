@@ -21,13 +21,24 @@
 // carries a huge trailing numeric run that would otherwise hijack the "true
 // max" as if it were a real, enormous invoice number. Confirmed 2026-09-23
 // (shop-invoice-add.php's own $invidprefix, e.g. "CMPSHP").
-function tp_suggest_next_invoice_number(mysqli $db_conn, string $fromType, string $fromId, string $table = 'user_invoice', string $typeCol = 'from_user_type', string $idCol = 'from_user_id', ?string $idPrefixMarker = null): string {
+// $toId (with $toIdCol, default 'to_user_id') optionally narrows the scan to
+// invoices raised for one specific shop/customer, so the suggestion
+// continues that shop's own numbering instead of the TP's numbering across
+// all shops. Omit it (null) to keep the original TP-wide behavior.
+function tp_suggest_next_invoice_number(mysqli $db_conn, string $fromType, string $fromId, string $table = 'user_invoice', string $typeCol = 'from_user_type', string $idCol = 'from_user_id', ?string $idPrefixMarker = null, ?string $toId = null, string $toIdCol = 'to_user_id'): string {
     // Bounded to the most recent 500 — plenty to find the true max for any
     // real TP's numbering pattern without scanning their entire history.
-    $stmt = $db_conn->prepare(
-        "SELECT inv_number FROM `$table` WHERE `$typeCol` = ? AND `$idCol` = ? ORDER BY id DESC LIMIT 500"
-    );
-    $stmt->bind_param('ss', $fromType, $fromId);
+    if ($toId !== null) {
+        $stmt = $db_conn->prepare(
+            "SELECT inv_number FROM `$table` WHERE `$typeCol` = ? AND `$idCol` = ? AND `$toIdCol` = ? ORDER BY id DESC LIMIT 500"
+        );
+        $stmt->bind_param('sss', $fromType, $fromId, $toId);
+    } else {
+        $stmt = $db_conn->prepare(
+            "SELECT inv_number FROM `$table` WHERE `$typeCol` = ? AND `$idCol` = ? ORDER BY id DESC LIMIT 500"
+        );
+        $stmt->bind_param('ss', $fromType, $fromId);
+    }
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();

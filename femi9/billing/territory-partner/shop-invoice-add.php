@@ -1085,7 +1085,7 @@ function showInvoiceDuplicate(str) {
 <div class="row g-3">
 <div class="col-md-4">
 <label class="form-label">Invoice Number *</label>
-<input type="text" id="inv_number" onkeyup="showInvoiceDuplicate(this.value)" name="inv_number" value="<?php echo htmlspecialchars($suggested_inv_number, ENT_QUOTES, 'UTF-8'); ?>" autofocus required onkeypress="restrictSpecialChars(event)" class="form-control">
+<input type="text" id="inv_number" data-auto-suggested="<?php echo htmlspecialchars($suggested_inv_number, ENT_QUOTES, 'UTF-8'); ?>" onkeyup="showInvoiceDuplicate(this.value)" name="inv_number" value="<?php echo htmlspecialchars($suggested_inv_number, ENT_QUOTES, 'UTF-8'); ?>" autofocus required onkeypress="restrictSpecialChars(event)" class="form-control">
 <span id="txtHintInvoice"></span>
 <?php if ($suggested_inv_number !== ''): ?>
 <script>showInvoiceDuplicate(<?php echo json_encode($suggested_inv_number); ?>);</script>
@@ -1151,6 +1151,26 @@ function loadShopsByDistrict(districtId) {
         })
         .catch(function() { sel.disabled = false; });
 }
+// Once a shop is actually picked, refine the invoice number suggestion to
+// continue THAT shop's own last invoice number (the server-side render only
+// knows the TP-wide suggestion at that point, since no shop is chosen yet).
+// Only overwrites the field if the TP hasn't already typed something else in
+// themselves. 2026-12-23, user-requested.
+$('#customerSelect').on('change', function() {
+    var shopId = this.value;
+    var invField = document.getElementById('inv_number');
+    var prevSuggested = invField.getAttribute('data-auto-suggested') || '';
+    if (!shopId || (invField.value !== '' && invField.value !== prevSuggested)) { return; }
+    fetch('get-next-invoice-number.php?shop_id=' + encodeURIComponent(shopId))
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (!data.suggested) { return; }
+            invField.value = data.suggested;
+            invField.setAttribute('data-auto-suggested', data.suggested);
+            showInvoiceDuplicate(data.suggested);
+        })
+        .catch(function() {});
+});
 </script>
 </div>
 <div class="col-md-4">

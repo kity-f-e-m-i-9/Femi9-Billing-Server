@@ -212,6 +212,9 @@ foreach ($rows as $r) {
 </div>
 <script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
 <script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
+<script src="../../assets/plugins/perfectscroll/perfect-scrollbar.min.js"></script>
+<script src="../../assets/js/main.min.js"></script>
+<script src="../../assets/js/custom.js"></script>
 <script>
 $(document).ready(function () {
     $('.mix-split-napkin, .mix-split-diaper').on('input', function () {
