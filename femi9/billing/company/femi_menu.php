@@ -349,452 +349,75 @@ function cpv(string $slug): bool
                         <a href="dashboard"><i class="material-icons-two-tone">dashboard</i>Dashboard</a>
                     </li>
 
-<!-------------------------------------------------------------------------------------------------->
-<!------------------------------------GROUP: NETWORK / PARTNERS--------------------------------------->
-<!-------------------------------------------------------------------------------------------------->
+					<!----------------------New section--------------------------->
+					<li style="padding:10px 30px 4px;font-size:11px;font-weight:700;color:#aaa;text-transform:uppercase;letter-spacing:1px;cursor:default;pointer-events:none;">New</li>
 					<li>
-                        <a href="#"><i class="material-icons-two-tone">handshake</i>Network / Partners<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <a href="manage-partner-location"><i class="material-icons-two-tone">place</i>Partner Location</a>
+                    </li>
+					<li>
+                        <a href="manage-partner-location-layers"><i class="material-icons-two-tone">layers</i>Location Layers</a>
+                    </li>
+					<!----------------------Channel Partner--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">handshake</i>Channel Partner<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-							<!----------------------Channel Partner--------------------------->
-							<li>
-                                <a href="#">Channel Partner<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li>
-										<a href="#">Setup<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="add-channel-partner">Add Channel Partner</a></li>
-											<?php if(cpv('channel_partner__manage_channel_partner')){?><li><a href="manage-channel-partner">Manage Channel Partner</a></li><?php }?>
-											<?php if(cpv('channel_partner__manage_agreements_cp')){?><li><a href="manage-agreements">Manage Agreements (CP)</a></li><?php }?>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Stock & Orders<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<?php if(cpv('channel_partner__cp_stock')){?><li><a href="cp-stock">CP Stock</a></li><?php }?>
-											<?php if(cpv('channel_partner__cp_purchase_orders')){?><li><a href="cp-today-orders.php">CP Purchase Orders</a></li><?php }?>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Invoices<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<?php if(cpv('channel_partner__dm_shop_invoices')){?><li><a href="ms_prorders">DM Shop Invoices</a></li><?php }?>
-											<?php if(cpv('channel_partner__manage_cp_invoices')){?><li><a href="manage-cp-invoices.php">Manage CP Invoices</a></li><?php }?>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Wallet & Commission<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<?php if(cpv('channel_partner__cp_wallet_commission_calculator')){?><li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li><?php }?>
-											<?php if(cpv('channel_partner__manage_cp_wallet_commission')){?><li><a href="manage-cp-wallet-commission">Manage CP Wallet Commission</a></li><?php }?>
-										</ul>
-									</li>
-									<?php if(cpv('channel_partner__district_sales_report')){?><li><a href="cp-district-sales-report">District Sales Report</a></li><?php }?>
-                                </ul>
-                            </li>
-							<!----------------------Territory Partner--------------------------->
-							<li>
-                                <a href="#">Territory Partner<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li>
-										<a href="#">Setup<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="add-territory-partner">Add Territory Partner</a></li>
-											<li><a href="manage-territory-partner">Manage Territory Partner</a></li>
-											<li><a href="manage-agreements?tab=tp">Manage Agreements (TP)</a></li>
-											<li><a href="manage-zones">Manage Zones</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="tp-stock">TP Stock</a></li>
-											<li><a href="add-tp-input-stock">Add TP Input Stock</a></li>
-											<li><a href="tp-emergency-stock-requests.php">TP Emergency Stock Requests</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Orders & Invoices<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="tp-today-orders">Purchase Order</a></li>
-											<li><a href="manage-tp-invoices">TP Invoices</a></li>
-											<li><a href="tp-cnote-manage">TP Return Invoice</a></li>
-											<li><a href="tp-po-screenshot-review">PO Screenshot Review</a></li>
-											<li><a href="shop-invoice-permission-requests">Shop Invoice Permission Requests</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Payments<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="manage-tp-advance-payments">TP Advance Payments</a></li>
-											<li><a href="manage-tp-advance-submissions">TP Advance Payment Submissions</a></li>
-											<li><a href="tp-zone-advance-payments">TP Zone wise Advance Payments</a></li>
-											<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Rewards & Bonus<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="tp-bonus-points-calculator">TP Bonus Calculator</a></li>
-											<li><a href="tp-bonus-advance-payments">Manage TP Bonus Points</a></li>
-											<li><a href="tp-wallet-referral-calculator">TP Wallet Referral Calculator</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Reports<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="tp-target-achievers-report">TP Target Achievers Report</a></li>
-											<li><a href="tp-active-status-check">Active TP Status Check</a></li>
-										</ul>
-									</li>
-                                </ul>
-                            </li>
-							<!----------------------C&F--------------------------->
-							<li>
-                                <a href="#">C&F<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="add_cf">Add C&F</a></li>
-                                    <li><a href="manage_cf">Manage&nbsp;C&F</a></li>
-									<li><a href="user-invoice-add?invuser=candf">Add Invoice</a></li>
-                                    <li><a href="user-manage-invoice?invuser=candf">Manage Invoice</a></li>
-                                </ul>
-                            </li>
-							<!----------------------Super Stockist--------------------------->
-							<li>
-                                <a href="#">Super Stockist<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="add_ss">Add Super Stockist</a></li>
-                                    <li><a href="cat-view-ss">Manage&nbsp;Category</a></li>
-                                    <li><a href="manage_ss">Manage&nbsp;Super&nbsp;Stockist</a></li>
-									<li><a href="user-invoice-add?invuser=super_stockiest">Add Invoice</a></li>
-                                    <li><a href="user-manage-invoice?invuser=super_stockiest">Manage Invoice</a></li>
-                                    <li><a href="deactiveusers?invuser=super_stockiest">Deactive Users</a></li>
-                                </ul>
-                            </li>
-							<!----------------------Stockist--------------------------->
-							<li>
-                                <a href="#">Stockist<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li>
-										<a href="#">Setup<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="cat-add-st">Add Category</a></li>
-											<li><a href="cat-view-st">Manage Category</a></li>
-											<li><a href="stockist-add">Add Stockist</a></li>
-											<li><a href="stockist-manage">Manage Stockist</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Invoices & Status<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="user-invoice-add?invuser=stockiest">Add Invoice</a></li>
-											<li><a href="user-manage-invoice?invuser=stockiest">Manage Invoice</a></li>
-											<li><a href="overallusers_stockist?invuser=stockiest">Overall&nbsp;Stockist</a></li>
-											<li><a href="deactiveusers?invuser=stockiest">Deactive Users</a></li>
-										</ul>
-									</li>
-                                </ul>
-                            </li>
-							<!----------------------Super Distributor--------------------------->
-							<li>
-                                <a href="#">Super-Distributor<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li>
-										<a href="#">Setup<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="super_Distributor_add">Add Super-Distributor</a></li>
-											<li><a href="super_Distributor_manage">Manage Super-Distributor</a></li>
-											<li><a href="cat-view-sdt">Manage Category</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Invoices & Status<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="user-invoice-add?invuser=super_distributor">Add Invoice</a></li>
-											<li><a href="user-manage-invoice?invuser=super_distributor">Manage Invoice</a></li>
-											<li><a href="super_Distributor_overallusers?invuser=super_distributor">Overall&nbsp;Super-Distributor</a></li>
-											<li><a href="super_Distributor_overallusers2">Onboardwise&nbsp;Super-Distributor</a></li>
-											<li><a href="deactiveusers?invuser=super_distributor">Deactive Users</a></li>
-										</ul>
-									</li>
-                                </ul>
-                            </li>
-							<!----------------------Distributor--------------------------->
-							<li>
-                                <a href="#">Distributor<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li>
-										<a href="#">Setup<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="Distributor-add?usertype=Distributor">Add Distributor</a></li>
-											<li><a href="Distributor-manage">Manage Distributor</a></li>
-											<li><a href="cat-view-dt">Manage Category</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Invoices & Status<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="user-invoice-add?invuser=distributor">Add Invoice</a></li>
-											<li><a href="user-manage-invoice?invuser=distributor">Manage Invoice</a></li>
-											<li><a href="overallusers?invuser=distributor">Overall&nbsp;Distributor</a></li>
-											<li><a href="overallusers2">Onboardwise&nbsp;Distributor</a></li>
-											<li><a href="deactiveusers?invuser=distributor">Deactive Users</a></li>
-										</ul>
-									</li>
-                                </ul>
-                            </li>
-							<!----------------------Shop(Retailers)--------------------------->
-							<li>
-                                <a href="#">Shop (Retailers)<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li>
-										<a href="#">Setup<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="shop-cat-add">Add Category</a></li>
-											<li><a href="shop-cat-manage">Manage Category</a></li>
-											<li><a href="Shop-add">Add Shop</a></li>
-											<li><a href="Shop-manage">Manage Shop</a></li>
-										</ul>
-									</li>
-									<li>
-										<a href="#">Invoices & Status<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="overallusers_shop?invuser=shop">Overall&nbsp;Shop</a></li>
-											<li><a href="shop-user-invoice-add?invuser=shop">Add Invoice</a></li>
-											<li><a href="shop-user-manage-invoice">Manage Invoice</a></li>
-										</ul>
-									</li>
-                                </ul>
-                            </li>
-							<!----------------------Customers--------------------------->
-							<li>
-                                <a href="#">Customer<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="add-customer">Add Customer</a></li>
-                                    <li><a href="manage-customer">Manage Customer</a></li>
-									<li><a href="customer-user-invoice-add?invuser=customer">Add Invoice</a></li>
-                                    <li><a href="customer-user-manage-invoice">Manage Invoice</a></li>
-                                </ul>
-                            </li>
-							<!----------------------Re-mapping--------------------------->
-							<li>
-                                <a href="#">Re-mapping<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="remapping-sst">Stockist</a></li>
-									<li><a href="remapping_distributor">Distributor</a></li>
-									<li><a href="remapping_superdistributor">Super Distributor</a></li>
-									<li><a href="remapping_shop">Shop</a></li>
-									<li><a href="remapping_customer">Customer</a></li>
-									<li><a href="remapping-tp-ss.php">Territory Partner</a></li>
-                                </ul>
-                            </li>
-							<!----------------------Unassigned--------------------------->
-							<li>
-                                <a href="#">Unassigned<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="undistrict">District</a></li>
-									<li><a href="untaluk">Taluk</a></li>
-                                </ul>
-                            </li>
-							<!----------------------Users Network--------------------------->
-							<li><a href="users-network">Users Network</a></li>
+							<li><a href="add-channel-partner">Add Channel Partner</a></li>
+							<?php if(cpv('channel_partner__manage_channel_partner')){?><li><a href="manage-channel-partner">Manage Channel Partner</a></li><?php }?>
+							<?php if(cpv('channel_partner__dm_shop_invoices')){?><li><a href="ms_prorders">DM Shop Invoices</a></li><?php }?>
+							<?php if(cpv('channel_partner__manage_agreements_cp')){?><li><a href="manage-agreements">Manage Agreements (CP)</a></li><?php }?>
+							<?php if(cpv('channel_partner__cp_stock')){?><li><a href="cp-stock">CP Stock</a></li><?php }?>
+							<?php if(cpv('channel_partner__cp_wallet_commission_calculator')){?><li><a href="cp-wallet-commission-calculator">CP Wallet Commission Calculator</a></li><?php }?>
+							<?php if(cpv('channel_partner__manage_cp_wallet_commission')){?><li><a href="manage-cp-wallet-commission">Manage CP Wallet Commission</a></li><?php }?>
+							<?php if(cpv('channel_partner__district_sales_report')){?><li><a href="cp-district-sales-report">District Sales Report</a></li><?php }?>
+							<?php if(cpv('channel_partner__cp_purchase_orders')){?><li><a href="cp-today-orders.php">CP Purchase Orders</a></li><?php }?>
+							<?php if(cpv('channel_partner__manage_cp_invoices')){?><li><a href="manage-cp-invoices.php">Manage CP Invoices</a></li><?php }?>
                         </ul>
                     </li>
-
-<!-------------------------------------------------------------------------------------------------->
-<!----------------------------------GROUP: STAFF / TEAMS----------------------------------------------->
-<!-------------------------------------------------------------------------------------------------->
 					<li>
-                        <a href="#"><i class="material-icons-two-tone">badge</i>Staff / Teams<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <a href="dashboard-crm"><i class="material-icons-two-tone">insights</i>CRM Dashboard</a>
+                    </li>
+					<!----------------------Territory Partner--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">map</i>Territory Partner<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-							<!----------------------CRM Dashboard--------------------------->
-							<li><a href="dashboard-crm">CRM Dashboard</a></li>
-							<!----------------------Marketting Staff--------------------------->
-							<li>
-                                <a href="#">Marketing Staff<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="ms_add">Add Marketing Staff</a></li>
-                                    <li><a href="ms_manage">Manage Marketing Staff</a></li>
-                                    <li>
-                                        <a href="#">Manage Team<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                        <ul class="sub-menu">
-                                            <li><a href="manage-marketing-team-levels">Manage Team Levels</a></li>
-                                            <li><a href="ms-team-view">Tree View</a></li>
-                                            <li><a href="ms-team-shop-view">Shop View</a></li>
-                                            <li><a href="ms-location-assignment-report">Location Assignment Report</a></li>
-                                        </ul>
-                                    </li>
-									<?php // "No Orders Report" hidden from menu, 2026-11-12 (user request) -- still reachable by direct URL (used by the Sales BDM bridge + ms-order-invoice-add.php's redirects, so not hard-blocked), file kept on disk. "DM Shop Invoices" moved into the Channel Partner submenu (2026-12-01, user request). ?>
-									<li><a href="ms-shop-coverage-report">New Shop Coverage</a></li>
-									<li><a href="sm-asm-tp-monthly-sales-export">District TP Monthly Sales</a></li>
-									<li><a href="ms_expenses">Expenses Report</a></li>
-									<li><a href="manage-daily-assign-district-tps">Daily Assign District TPs</a></li>
-									<li><a href="daily-assign-report">Daily Assign Report</a></li>
-									<li><a href="work-start-requests">Work Start Requests</a></li>
-									<li><a href="ms-daily-visit-report">MS Daily Visit Report</a></li>
-                                </ul>
-                            </li>
-							<!----------------------Sales BDM--------------------------->
-							<li>
-                                <a href="#">Sales BDM<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="salesbdm_add">Add Sales BDM</a></li>
-                                    <li><a href="salesbdm_manage">Manage Sales BDM</a></li>
-                                    <li>
-                                        <a href="#">Manage Team<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                        <ul class="sub-menu">
-                                            <li><a href="manage-salesbdm-team-levels">Manage Team Levels</a></li>
-                                            <li><a href="salesbdm-team-view">Tree View</a></li>
-                                            <li><a href="salesbdm-team-report">Our Team Report</a></li>
-                                        </ul>
-                                    </li>
-                                    <li><a href="salesbdm-kpi-report">KPI</a></li>
-                                    <li><a href="manage-district-notes">District Notes</a></li>
-                                    <li><a href="location-change-requests">Location Change Requests</a></li>
-                                    <li><a href="salesbdm-tp-coverage-export">TP Coverage Export (per BDM)</a></li>
-                                </ul>
-                            </li>
+							<li><a href="add-territory-partner">Add Territory Partner</a></li>
+							<li><a href="manage-territory-partner">Manage Territory Partner</a></li>
+							<li><a href="manage-agreements?tab=tp">Manage Agreements (TP)</a></li>
+							<li><a href="tp-stock">TP Stock</a></li>
+							<li><a href="add-tp-input-stock">Add TP Input Stock</a></li>
+							<li><a href="tp-today-orders">Purchase Order</a></li>
+							<li><a href="tp-emergency-stock-requests.php">TP Emergency Stock Requests</a></li>
+							<li><a href="manage-tp-invoices">TP Invoices</a></li>
+								<li><a href="tp-cnote-manage">TP Return Invoice</a></li>
+							<li><a href="manage-tp-advance-payments">TP Advance Payments</a></li>
+							<li><a href="manage-tp-advance-submissions">TP Advance Payment Submissions</a></li>
+							<li><a href="tp-zone-advance-payments">TP Zone wise Advance Payments</a></li>
+							<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
+							<li><a href="tp-target-achievers-report">TP Target Achievers Report</a></li>
+							<li><a href="tp-active-status-check">Active TP Status Check</a></li>
+							<li><a href="tp-po-screenshot-review">PO Screenshot Review</a></li>
+							<li><a href="shop-invoice-permission-requests">Shop Invoice Permission Requests</a></li>
+							<li><a href="tp-bonus-points-calculator">TP Bonus Calculator</a></li>
+							<li><a href="tp-bonus-advance-payments">Manage TP Bonus Points</a></li>
+							<li><a href="tp-wallet-referral-calculator">TP Wallet Referral Calculator</a></li>
+							<li><a href="manage-zones">Manage Zones</a></li>
                         </ul>
                     </li>
-
-<!-------------------------------------------------------------------------------------------------->
-<!------------------------------------GROUP: STOCK & INVENTORY----------------------------------------->
-<!-------------------------------------------------------------------------------------------------->
+					<!----------------------Stock Transfers--------------------------->
 					<li>
-                        <a href="#"><i class="material-icons-two-tone">inventory_2</i>Stock & Inventory<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <a href="#"><i class="material-icons-two-tone">swap_horiz</i>Stock Transfers<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-							<!----------------------Products--------------------------->
-							<li>
-                                <a href="#">Products<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<?php if(cpv('products__add_product')){?><li><a href="Products">Add Product</a></li><?php }?>
-                                    <?php if(cpv('products__manage_products')){?><li><a href="manage-products">Manage Products</a></li><?php }?>
-									<li><a href="llp-purchase-rate.php">Purchase Rate (LLP) — Add Entry</a></li>
-									<li><a href="llp-purchase-rate-manage.php">Purchase Rate (LLP) — Manage Entries</a></li>
-									<?php if(cpv('products__set_opening_stock')){?><li><a href="op-stock">Set Opening Stock</a></li><?php }?>
-									<?php if(cpv('products__overall_stock_company_users')){?><li>
-										<a href="#">Overall Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-										<ul class="sub-menu">
-											<li><a href="overall-stock">Company Overall Stock</a></li>
-											<li><a href="overall-stock-users">Overall Stock - Users</a></li>
-										</ul>
-									</li><?php }?>
-									<li><a href="Stock-First-Page">User Stock</a></li>
-									<?php if(cpv('products__add_manage_competitor_brand')){?><li><a href="Competitor-brand">Add Competitor Brand</a></li>
-                                    <li><a href="Competitor-brand-manage">Manage Competitor Brand</a></li><?php }?>
-                                </ul>
-                            </li>
-							<!----------------------Input Stock--------------------------->
-							<li>
-                                <a href="#">Input Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="add-input">Add Input Stock</a></li>
-                                    <li><a href="manage-input">Manage Input Stocks</a></li>
-									<li><a href="add-input-users">Add Input Stock Users</a></li>
-                                    <li><a href="manage-input-users">Manage Input Stocks Users</a></li>
-                                </ul>
-                            </li>
-							<!----------------------OT Channel Sales--------------------------->
-							<li>
-                                <a href="#">OT Channel Sales<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="ot-sale-cat">Category</a></li>
-									<li><a href="ot-sale-add">Add Sale</a></li>
-									<li><a href="ot-sale-import">Import Sales</a></li>
-									<li><a href="ot-sale-view">Manage Sales</a></li>
-									<li><a href="ot-sale-manage-return">Manage Return</a></li>
-									<li><a href="ot-order-whatsapp-pdf">WhatsApp Order PDF</a></li>
-                                </ul>
-                            </li>
-							<li><a href="OT-Report-Detail-Page">Report - OT Channel</a></li>
-							<!----------------------Stock Transfers--------------------------->
-							<li>
-                                <a href="#">Stock Transfers<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="add-godown-to-location">Godown &rarr; Location</a></li>
-									<li><a href="add-location-to-godown">Location &rarr; Godown</a></li>
-									<li><a href="manage-pl-godown-transfers">All Transfers</a></li>
-									<li><a href="purchase-bills-hc-to-llp">Purchase Bills (Health Care &rarr; LLP)</a></li>
-                                </ul>
-                            </li>
-							<!----------------------Demo/Free/Damage--------------------------->
-							<li>
-                                <a href="#">Demo/Free/Damage<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="demofree_new">Add Demo/Free/Damage</a></li>
-									<li><a href="demofree_manage">Manage Demo/Free/Damage</a></li>
-                                </ul>
-                            </li>
-							<li><a href="cnote_manage?invuser=super_stockiest">Manage Return</a></li>
-							<!----------------------Debit Note--------------------------->
-							<li>
-                                <a href="#">Debit Note<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="add-return">Add Return Stock</a></li>
-                                    <li><a href="manage-return">Manage Return Stocks</a></li>
-                                </ul>
-                            </li>
+							<li><a href="add-godown-to-location">Godown → Location</a></li>
+							<li><a href="add-location-to-godown">Location → Godown</a></li>
+							<li><a href="manage-pl-godown-transfers">All Transfers</a></li>
+							<li><a href="purchase-bills-hc-to-llp">Purchase Bills (Health Care → LLP)</a></li>
                         </ul>
                     </li>
+					<!----------------------Internal Stock Transfer (finance login only, see femi_menu.php's FINANCE branch above)--------------------------->
+					<li><span class="divider"></span></li>
 
-<!-------------------------------------------------------------------------------------------------->
-<!----------------------------------GROUP: FINANCE & PAYMENTS------------------------------------------>
-<!-------------------------------------------------------------------------------------------------->
-					<li>
-                        <a href="#"><i class="material-icons-two-tone">money</i>Finance & Payments<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                        <ul class="sub-menu">
-							<li>
-                                <a href="#">Payment Entry<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="add-advance-payment">Add Payment Entry</a></li>
-									<li><a href="manage-advance-payments">Manage Payment Entry</a></li>
-									<li><a href="consolidated-manage-advance-payments">Consolidated Payment Entry</a></li>
-									<li><a href="bonus-points-calculator">Bonus Calculator</a></li>
-									<li><a href="bonus-advance-payments">Manage Bonus Points</a></li>
-                                </ul>
-                            </li>
-							<li>
-                                <a href="#">Wallet History<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="cashback_report">Cashback History</a></li>
-									<li><a href="referral_report">Referral Commission History</a></li>
-									<li><a href="available_wallet">Available Wallet</a></li>
-									<li><a href="available_wallet_cp">CP Wallet</a></li>
-                                </ul>
-                            </li>
-							<li><a href="wallet_request">Withdraw</a></li>
-							<li>
-                                <a href="#">Reward Points<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="reward_points?pgeusr=2st&&femiusr=stockiest">Stockist's</a></li>
-									<li><a href="reward_points_tp">Territory Partner's</a></li>
-									<li><a href="Daily-Login-Report-First-Page">Daily Login Points</a></li>
-                                </ul>
-                            </li>
-							<li>
-                                <a href="#">Courier<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="courier-payment-settings">Courier Payment QR</a></li>
-									<li><a href="manage-courier-payments">Courier Payments</a></li>
-									<li><a href="courier-amount-requests">Courier Amount Requests</a></li>
-									<li><a href="courier-no-txnid-requests">No Transaction ID Requests</a></li>
-                                </ul>
-                            </li>
-							<li>
-                                <a href="#">GBC<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="gbc-qualifier">Qualifier</a></li>
-									<li><a href="gbc-zone-champions">Zone Champions</a></li>
-									<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
-                                </ul>
-                            </li>
-                        </ul>
-                    </li>
-
-<!-------------------------------------------------------------------------------------------------->
-<!----------------------------------GROUP: REPORTS & INSIGHTS------------------------------------------>
-<!-------------------------------------------------------------------------------------------------->
                     <li>
-                        <a href="#"><i class="material-icons-two-tone">wallet</i>Reports & Insights<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <a href="#"><i class="material-icons-two-tone">wallet</i>Reports<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
 						<li><a href="mis-report"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">assessment</i>MIS Report</a></li>
 						<li><a href="expense-tracker"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">receipt_long</i>Expense Tracker</a></li>
@@ -809,6 +432,7 @@ function cpv(string $slug): bool
 						<li><a href="Retail-Report-First-Page">Retail</a></li>
 						<li><a href="Retail-Report-Details-Distributor.php">Retail (D/SD)</a></li>
 						<li><a href="Retail-Report-Details-TP.php">Retail (TP)</a></li>
+						<li><a href="OT-Report-Detail-Page">OT Channel</a></li>
 						<li><a href="channel-sales-report">Channel-wise Sales</a></li>
 						<li><a href="product-tp-sales-report">Product-wise TP Sales</a></li>
 						<li><a href="district-tp-stock-report">District-wise TP Stock</a></li>
@@ -817,79 +441,443 @@ function cpv(string $slug): bool
 						<li><a href="dm-target-achievement-export.php">DM Target vs Achievement (Excel)</a></li>
                         </ul>
                     </li>
-
-<!-------------------------------------------------------------------------------------------------->
-<!----------------------------GROUP: LOCATIONS & COMPANY SETTINGS--------------------------------------->
-<!-------------------------------------------------------------------------------------------------->
-					<li>
-                        <a href="#"><i class="material-icons-two-tone">cloud_queue</i>Locations & Settings<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                    <li>
+                        <a href="#"><i class="material-icons-two-tone">military_tech</i>GBC<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-							<li><a href="godown">Company Profile</a></li>
-							<li><a href="manage-partner-location">Partner Location</a></li>
-							<li><a href="manage-partner-location-layers">Location Layers</a></li>
-							<li>
-                                <a href="#">Location (Country/State/District)<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-									<li><a href="add-country">Add Country</a></li>
-                                   <li><a href="manage-country">Manage Country</a></li>
-                                   <li><a href="add-state">Add State</a></li>
-                                   <li><a href="manage-state">Manage State</a></li>
-                                   <li><a href="add-district">Add District</a></li>
-                                   <li><a href="manage-district">Manage District</a></li>
-                                   <li><a href="add-taluk">Add Taluk</a></li>
-                                   <li><a href="manage-taluk">Manage Taluk</a></li>
-                                   <li><a href="add-pincode">Add Pincode</a></li>
-                                   <li><a href="manage-pincode">Manage Pincode</a></li>
-                                </ul>
-                            </li>
-							<li><a href="track-users">Track Users</a></li>
-							<li>
-                                <a href="#">Offers<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="offers_add">Add Offers</a></li>
-                                    <li><a href="offers_manage">Manage Offers</a></li>
-                                </ul>
-                            </li>
-							<li>
-                                <a href="#">Top Performers<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="performers_add">Add Performers</a></li>
-                                    <li><a href="performers_manage">Manage Performers</a></li>
-                                </ul>
-                            </li>
-							<li><a href="Update_scroll_msg">Scroll Message</a></li>
+							<li><a href="gbc-qualifier">Qualifier</a></li>
+							<li><a href="gbc-zone-champions">Zone Champions</a></li>
+							<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
+                        </ul>
+                    </li>
+                    <li>
+                        <a href="#"><i class="material-icons-two-tone">money</i>Payment Entry<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="add-advance-payment">Add Payment Entry</a></li>
+						<li><a href="manage-advance-payments">Manage Payment Entry</a></li>
+						<li><a href="consolidated-manage-advance-payments">Consolidated Payment Entry</a></li>
+						<li><a href="bonus-points-calculator">Bonus Calculator</a></li>
+						<li><a href="bonus-advance-payments">Manage Bonus Points</a></li>
+                        </ul>
+                    </li>
+					
+					<li>
+                        <a href="godown"><i class="material-icons-two-tone">dashboard</i>Company Profile</a>
+                    </li>
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">local_shipping</i>Courier<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+							<li><a href="courier-payment-settings">Courier Payment QR</a></li>
+							<li><a href="manage-courier-payments">Courier Payments</a></li>
+							<li><a href="courier-amount-requests">Courier Amount Requests</a></li>
+							<li><a href="courier-no-txnid-requests">No Transaction ID Requests</a></li>
+                        </ul>
+                    </li>
+					<li>
+                        <a href="track-users"><i class="material-icons-two-tone">group</i>Track Users</a>
+                    </li>
+
+					<li>
+                    <a href="wallet_request"><i class="material-icons-outlined">wallet</i>Withdraw</a>
+                    </li>
+                   
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">wallet</i>Wallet History<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="cashback_report">Cashback History</a></li>
+						<li><a href="referral_report">Referral Commission History</a></li>
+						<li><a href="available_wallet">Available Wallet</a></li>
+										<li><a href="available_wallet_cp">CP Wallet</a></li>
+                        </ul>
+                    </li>
+					
+					<!-----<li>
+                        <a href="users_demo"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Users Demo</a>
+                    </li>---->
+					
+					<!---------Reward Points---------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">analytics</i>Reward Points<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="reward_points?pgeusr=2st&&femiusr=stockiest">Stockist's</a></li>
+						<li><a href="reward_points_tp">Territory Partner's</a></li>
+						<li><a href="Daily-Login-Report-First-Page">Daily Login Points</a></li>
+                        </ul>
+                    </li>
+					<!--<li>
+                        <a href="#"><i class="material-icons-two-tone">analytics</i>Reward Points: Sls<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="reward_points_sls?pgeusr=1ss&&femiusr=super_stockiest">Super Stockist's</a></li>
+						<li><a href="reward_points_sls?pgeusr=2st&&femiusr=stockiest">Stockist's</a></li>
+						<li><a href="reward_points_sls?pgeusr=3dst&&femiusr=distributor">Distributor's</a></li>
+						<li><a href="reward_points_sls?pgeusr=4sdst&&femiusr=super_distributor">Super Distributor's</a></li>
+                        </ul>
+                    </li>-->
+					
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">done</i>Demo/Free/Damage<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="demofree_new">Add Demo/Free/Damage</a></li>
+						<li><a href="demofree_manage">Manage Demo/Free/Damage</a></li>
+                        </ul>
+                    </li>
+					
+					<li>
+					<a href="cnote_manage?invuser=super_stockiest"><i class="material-icons-two-tone">done</i>Manage Return<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+					</li>
+					
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">done</i>Debit Note<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="add-return">Add Return Stock</a></li>
+                        <li><a href="manage-return">Manage Return Stocks</a></li>
+                        </ul>
+                    </li>
+					
+					<!-------<li>
+                        <a href="#"><i class="material-icons-two-tone">done</i>Stock Return<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="stock_return_pending">Pending</a></li>
+						<li><a href="stock_return_accepted">Accepted</a></li>
+						<li><a href="stock_return_rejected">Rejected</a></li>
+                        </ul>
+                    </li>----->
+					
+					<!------<li>
+                        <a href="#"><i class="material-icons-two-tone">done</i>Stock Request<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="stock_request_pending">Pending</a></li>
+						<li><a href="stock_request_billed">Billed</a></li>
+                        </ul>
+                    </li>----->
+					
+					<!----------------------Products--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">done</i>Products<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<?php if(cpv('products__add_product')){?><li><a href="Products">Add Product</a></li><?php }?>
+                        <?php if(cpv('products__manage_products')){?><li><a href="manage-products">Manage Products</a></li><?php }?>
+						<li><a href="llp-purchase-rate.php">Purchase Rate (LLP) — Add Entry</a></li>
+						<li><a href="llp-purchase-rate-manage.php">Purchase Rate (LLP) — Manage Entries</a></li>
+						<?php if(cpv('products__set_opening_stock')){?><li><a href="op-stock">Set Opening Stock</a></li><?php }?>
+						<?php if(cpv('products__overall_stock_company_users')){?><li>
+							<a href="#">Overall Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+							<ul class="sub-menu">
+								<li><a href="overall-stock">Company Overall Stock</a></li>
+								<li><a href="overall-stock-users">Overall Stock - Users</a></li>
+							</ul>
+						</li><?php }?>
+						<li><a href="Stock-First-Page">User Stock</a></li>
+						<?php if(cpv('products__add_manage_competitor_brand')){?><li><a href="Competitor-brand">Add Competitor Brand</a></li>
+                        <li><a href="Competitor-brand-manage">Manage Competitor Brand</a></li><?php }?>
                         </ul>
                     </li>
 
-<!-------------------------------------------------------------------------------------------------->
-<!------------------------------------GROUP: ADMIN & ACCESS--------------------------------------------->
-<!-------------------------------------------------------------------------------------------------->
+					<!----------------------Input Stock--------------------------->
 					<li>
-                        <a href="#"><i class="material-icons-two-tone">admin_panel_settings</i>Admin & Access<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <a href="#"><i class="material-icons-two-tone">done</i>Input Stock<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
                         <ul class="sub-menu">
-							<li><a href="manage-portal-roles.php">Manage Portal Roles</a></li>
-							<li><a href="manage-company-roles.php">Manage Company Roles</a></li>
-							<li>
-                                <a href="#">Users<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li><a href="users_add">Add Users</a></li>
-                                    <li><a href="users_manage">Manage Users</a></li>
-                                </ul>
-                            </li>
-							<li>
-                                <a href="">Security<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
-                                <ul class="sub-menu">
-                                    <li>
-                                        <a href="change-password">Change Password</a>
-                                    </li>
-                                    <li>
-                                        <a href="logout" onclick="return confirm('You want to logout confirm?');">Logout (Admin)</a>
-                                    </li>
-                                </ul>
-                            </li>
+						<li><a href="add-input">Add Input Stock</a></li>
+                        <li><a href="manage-input">Manage Input Stocks</a></li>
+						<li><a href="add-input-users">Add Input Stock Users</a></li>
+                        <li><a href="manage-input-users">Manage Input Stocks Users</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------OT Channel Sales--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">done</i>OT Channel Sales<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="ot-sale-cat">Category</a></li>
+						<li><a href="ot-sale-add">Add Sale</a></li>
+						<li><a href="ot-sale-import">Import Sales</a></li>
+						<li><a href="ot-sale-view">Manage Sales</a></li>
+						<li><a href="ot-sale-manage-return">Manage Return</a></li>
+						<li><a href="ot-order-whatsapp-pdf">WhatsApp Order PDF</a></li>
                         </ul>
                     </li>
 
+					<!----------------------Locations--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">cloud_queue</i>Location<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="add-country">Add Country</a></li>
+                           <li><a href="manage-country">Manage Country</a></li>
+                           <li><a href="add-state">Add State</a></li>
+                           <li><a href="manage-state">Manage State</a></li>
+                           <li><a href="add-district">Add District</a></li>
+                           <li><a href="manage-district">Manage District</a></li>
+                           <li><a href="add-taluk">Add Taluk</a></li>
+                           <li><a href="manage-taluk">Manage Taluk</a></li>
+                           <li><a href="add-pincode">Add Pincode</a></li>
+                           <li><a href="manage-pincode">Manage Pincode</a></li>
+							
+							<!----<li><a href="upload-state">Upload Bulk State</a></li>
+							 <li><a href="upload-district">Upload Bulk District</a></li>
+							 <li><a href="upload-taluk">Upload Bulk Taluk</a></li>
+							 <li><a href="upload-pincode">Upload Bulk Pincode</a></li>--->
+                        </ul>
+                    </li>
+
+					<!-----<li class="active-page">
+                        <a href="manage-coupon"><i class="material-icons-two-tone">done</i>Coupons</a>
+                    </li>---->
+					<!----
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">done</i>Coupons<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="coupon">Add Coupons</a></li>
+                            <li><a href="manage-coupon">Manage Coupons</a></li>
+                        </ul>
+                    </li>--->
+					
+					<li>
+					<!----------------------C&F--------------------------->
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>C&F<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="add_cf">Add C&F</a></li>
+                            <li><a href="manage_cf">Manage&nbsp;C&F</a></li>
+							<li><a href="user-invoice-add?invuser=candf">Add Invoice</a></li>
+                            <li><a href="user-manage-invoice?invuser=candf">Manage Invoice</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------Super Stockist--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Super Stockist<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="add_ss">Add Super Stockist</a></li>
+                            <li><a href="cat-view-ss">Manage&nbsp;Category</a></li>
+                            <li><a href="manage_ss">Manage&nbsp;Super&nbsp;Stockist</a></li>
+							<li><a href="user-invoice-add?invuser=super_stockiest">Add Invoice</a></li>
+                            <li><a href="user-manage-invoice?invuser=super_stockiest">Manage Invoice</a></li>
+                            <li><a href="deactiveusers?invuser=super_stockiest">Deactive Users</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------Stockist--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Stockist<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="cat-add-st">Add Category</a></li>
+                            <li><a href="cat-view-st">Manage Category</a></li>
+							<!----<li><a href="assigned_taluk.php">Assigned Taluk</a></li>--->
+                            <li><a href="stockist-add">Add Stockist</a></li>
+                            <li><a href="stockist-manage">Manage Stockist</a></li>
+							<li><a href="user-invoice-add?invuser=stockiest">Add Invoice</a></li>
+                            <li><a href="user-manage-invoice?invuser=stockiest">Manage Invoice</a></li>
+							<li><a href="overallusers_stockist?invuser=stockiest">Overall&nbsp;Stockist</a></li>
+							<li><a href="deactiveusers?invuser=stockiest">Deactive Users</a></li>
+                        </ul>
+                    </li>
+					
+					
+					<!----------------------Super Distributor--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Super-Distributor<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="super_Distributor_add">Add Super-Distributor</a></li>
+                            <li><a href="super_Distributor_manage">Manage Super-Distributor</a></li>
+                            <li><a href="cat-view-sdt">Manage Category</a></li>
+							<li><a href="user-invoice-add?invuser=super_distributor">Add Invoice</a></li>
+                            <li><a href="user-manage-invoice?invuser=super_distributor">Manage Invoice</a></li>
+							<li><a href="super_Distributor_overallusers?invuser=super_distributor">Overall&nbsp;Super-Distributor</a></li>
+							<li><a href="super_Distributor_overallusers2">Onboardwise&nbsp;Super-Distributor</a></li>
+							<li><a href="deactiveusers?invuser=super_distributor">Deactive Users</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------Distributor--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Distributor<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="Distributor-add?usertype=Distributor">Add Distributor</a></li>
+							<!----<li><a href="Distributor-add?usertype=OpenArea">Add Open Area</a></li>---->
+                            <li><a href="Distributor-manage">Manage Distributor</a></li>
+                            <li><a href="cat-view-dt">Manage Category</a></li>
+							<li><a href="user-invoice-add?invuser=distributor">Add Invoice</a></li>
+                            <li><a href="user-manage-invoice?invuser=distributor">Manage Invoice</a></li>
+							<li><a href="overallusers?invuser=distributor">Overall&nbsp;Distributor</a></li>
+							<li><a href="overallusers2">Onboardwise&nbsp;Distributor</a></li>
+							<li><a href="deactiveusers?invuser=distributor">Deactive Users</a></li>
+                        </ul>
+                    </li>
+					
+					
+					<!----------------------Shop(Retailers)--------------------------->
+					<li>
+                       <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Shop (Retailers)
+<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+						<li><a href="shop-cat-add">Add Category</a></li>
+                            <li><a href="shop-cat-manage">Manage Category</a></li>
+                            <li><a href="Shop-add">Add Shop</a></li>
+                            <li><a href="Shop-manage">Manage Shop</a></li>
+                            <li><a href="overallusers_shop?invuser=shop">Overall&nbsp;Shop</a></li>
+							<li><a href="shop-user-invoice-add?invuser=shop">Add Invoice</a></li>
+                            <li><a href="shop-user-manage-invoice">Manage Invoice</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------Outlet--------------------------->
+					<!------<li>
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Outlet<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="Outlet-add">Add Outlet</a></li>
+                            <li><a href="Outlet-manage">Manage Outlet</a></li>
+							<li><a href="user-invoice-add?invuser=outlet">Add Invoice</a></li>
+                            <li><a href="user-manage-invoice?invuser=outlet">Manage Invoice</a></li>
+                        </ul>
+                    </li>---->
+					
+					<!----------------------Customers--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">star</i>Customer<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="add-customer">Add Customer</a></li>
+                            <li><a href="manage-customer">Manage Customer</a></li>
+							<li><a href="customer-user-invoice-add?invuser=customer">Add Invoice</a></li>
+                            <li><a href="customer-user-manage-invoice">Manage Invoice</a></li>
+							
+                        </ul>
+                    </li>
+					
+					<!----------------------Marketting Staff--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">star</i>Marketing Staff<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="ms_add">Add Marketing Staff</a></li>
+                            <li><a href="ms_manage">Manage Marketing Staff</a></li>
+                            <li>
+                                <a href="#">Manage Team<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                                <ul class="sub-menu">
+                                    <li><a href="manage-marketing-team-levels">Manage Team Levels</a></li>
+                                    <li><a href="ms-team-view">Tree View</a></li>
+                                    <li><a href="ms-team-shop-view">Shop View</a></li>
+                                    <li><a href="ms-location-assignment-report">Location Assignment Report</a></li>
+                                </ul>
+                            </li>
+							<?php // "No Orders Report" hidden from menu, 2026-11-12 (user request) -- still reachable by direct URL (used by the Sales BDM bridge + ms-order-invoice-add.php's redirects, so not hard-blocked), file kept on disk. "DM Shop Invoices" moved into the Channel Partner submenu (2026-12-01, user request). ?>
+							<li><a href="ms-shop-coverage-report">New Shop Coverage</a></li>
+							<li><a href="sm-asm-tp-monthly-sales-export">District TP Monthly Sales</a></li>
+							<li><a href="ms_expenses">Expenses Report</a></li>
+							<li><a href="manage-daily-assign-district-tps">Daily Assign District TPs</a></li>
+							<li><a href="daily-assign-report">Daily Assign Report</a></li>
+							<li><a href="work-start-requests">Work Start Requests</a></li>
+							<li><a href="ms-daily-visit-report">MS Daily Visit Report</a></li>
+                        </ul>
+                    </li>
+
+					<!----------------------Sales BDM--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">badge</i>Sales BDM<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="salesbdm_add">Add Sales BDM</a></li>
+                            <li><a href="salesbdm_manage">Manage Sales BDM</a></li>
+                            <li>
+                                <a href="#">Manage Team<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                                <ul class="sub-menu">
+                                    <li><a href="manage-salesbdm-team-levels">Manage Team Levels</a></li>
+                                    <li><a href="salesbdm-team-view">Tree View</a></li>
+                                    <li><a href="salesbdm-team-report">Our Team Report</a></li>
+                                </ul>
+                            </li>
+                            <li><a href="salesbdm-kpi-report">KPI</a></li>
+                            <li><a href="manage-district-notes">District Notes</a></li>
+                            <li><a href="location-change-requests">Location Change Requests</a></li>
+                            <li><a href="salesbdm-tp-coverage-export">TP Coverage Export (per BDM)</a></li>
+                        </ul>
+                    </li>
+					
+					<!-----<li>
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Users<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="Stockist">Stockist</a></li>
+                        </ul>
+                    </li>---->
+					
+					<!----------------------Unassigned--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">sentiment_satisfied_alt</i>Unassigned<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="undistrict">District</a></li>
+							<li><a href="untaluk">Taluk</a></li>
+							<!----<li><a href="unpincode">Pincode</a></li>--->
+                        </ul>
+                    </li>
+					
+					<!----------------------Re-mapping--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">card_giftcard</i>Re-mapping<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="remapping-sst">Stockist</a></li>
+							<li><a href="remapping_distributor">Distributor</a></li>
+							<li><a href="remapping_superdistributor">Super Distributor</a></li>
+							<li><a href="remapping_shop">Shop</a></li>
+							<li><a href="remapping_customer">Customer</a></li>
+							<li><a href="remapping-tp-ss.php">Territory Partner</a></li>
+                        </ul>
+                    </li>
+					 
+					 <!----------------------Users Network--------------------------->
+					 <li>
+                        <a href="users-network"><i class="material-icons-two-tone">done</i>Users Network</a>
+                    </li>
+
+					 <!----------------------Manage Portal Roles--------------------------->
+					 <li>
+                        <a href="manage-portal-roles.php"><i class="material-icons-two-tone">admin_panel_settings</i>Manage Portal Roles</a>
+                    </li>
+
+					 <!----------------------Manage Company Roles--------------------------->
+					 <li>
+                        <a href="manage-company-roles.php"><i class="material-icons-two-tone">badge</i>Manage Company Roles</a>
+                    </li>
+
+					<!----------------------Offers--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">settings</i>Offers<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="offers_add">Add Offers</a></li>
+                            <li><a href="offers_manage">Manage Offers</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------Top Performers--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">badge</i>Top Performers<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="performers_add">Add Performers</a></li>
+                            <li><a href="performers_manage">Manage Performers</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------Scroll Message--------------------------->
+					<li>
+                        <a href="Update_scroll_msg"><i class="material-icons-two-tone">message</i>Scroll Message</a>
+                    </li>
+					
+					<!----------------------Users--------------------------->
+					<li>
+                        <a href="#"><i class="material-icons-two-tone">people</i>Users<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li><a href="users_add">Add Users</a></li>
+                            <li><a href="users_manage">Manage Users</a></li>
+                        </ul>
+                    </li>
+					
+					<!----------------------Security--------------------------->
+					<li>
+                        <a href=""><i class="material-icons-two-tone">security</i>Security<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+                            <li>
+                                <a href="change-password">Change Password</a>
+                            </li>
+                            <li>
+                                <a href="logout" onclick="return confirm('You want to logout confirm?');">Logout (Admin)</a>
+                            </li>
+                        </ul>
+                    </li>
+					
 					<?php }?>
 					
 					
