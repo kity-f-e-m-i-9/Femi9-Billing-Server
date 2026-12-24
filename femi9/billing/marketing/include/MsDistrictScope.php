@@ -292,13 +292,14 @@ function getMsNodeTargetAndFirkaStats($db_conn, array $locationIds): array {
     return $stats;
 }
 
-// ID-rooted twin of getMsVacantFirkas() — rooted directly at the given
-// location ids (District OR Division depth) instead of district-name
-// lookup. $scopeLabel (e.g. "Erode" or "Erode / Division 2") is used as the
-// row label in place of a re-derived district name, since the root here
-// might not be a district at all.
-function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel = ''): array {
-    if (empty($locationIds)) return [];
+// Diaper-only twin of getMsNodeTargetAndFirkaStats()'s 'district_total_target'
+// — same recursive node-tree walk, same is_tp_filter_enabled/is_active
+// gating, just summing diaper_target_amount instead of target_amount.
+// 2026-12-24, user-requested (per-district Napkin+Diaper Target/Achieved
+// breakdown on an ASM/SM's "My District Managers" detail card).
+function getMsNodeDiaperTargetAmount($db_conn, array $locationIds): float {
+    if (empty($locationIds)) return 0.0;
+
     $ids = array_map('intval', $locationIds);
     $ph = implode(',', array_fill(0, count($ids), '?'));
     $types = str_repeat('i', count($ids));
@@ -309,13 +310,52 @@ function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel 
             UNION ALL
             SELECT n.id FROM partner_location_nodes n JOIN node_tree nt ON n.parent_id = nt.id
          )
-         SELECT pln.name AS firka_name, pln.target_amount
+         SELECT COALESCE(SUM(pln.diaper_target_amount),0) AS total_target
+         FROM partner_location_nodes pln
+         JOIN partner_location_layers pll ON pll.depth = pln.depth
+         WHERE pln.id IN (SELECT id FROM node_tree) AND pll.is_tp_filter_enabled = 1 AND pln.is_active = 1"
+    );
+    $stmt->bind_param($types, ...$ids);
+    $stmt->execute();
+    $total = (float)($stmt->get_result()->fetch_assoc()['total_target'] ?? 0);
+    $stmt->close();
+    return $total;
+}
+
+// ID-rooted twin of getMsVacantFirkas() — rooted directly at the given
+// location ids (District OR Division depth) instead of district-name
+// lookup. $scopeLabel (e.g. "Erode" or "Erode / Division 2") is only used as
+// the drill-down modal's own header text by the caller — each row's own
+// 'district_name' here is the NAME OF WHICHEVER $locationIds ROOT IT
+// DESCENDS FROM (root_name below), not $scopeLabel, so a multi-district
+// scope (an ASM/SM covering several districts) gets each vacant Firka
+// labelled with its own real district instead of every row showing the
+// same combined "District A, District B, +N more" string — which, besides
+// being wrong to read, also broke the modal's own per-district filter
+// dropdown (it compares each row's district_name against one district name
+// at a time, so a pre-2026-12-24 row never matched any single district).
+// Confirmed 2026-12-24, user-reported (ASM Samuthrapandi M's "Vacant
+// Firkas" modal: filtering to just "KANNIYAKUMARI" showed 0 rows even
+// though the unfiltered list visibly contained Kanniyakumari firkas).
+function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel = ''): array {
+    if (empty($locationIds)) return [];
+    $ids = array_map('intval', $locationIds);
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $types = str_repeat('i', count($ids));
+
+    $stmt = $db_conn->prepare(
+        "WITH RECURSIVE node_tree AS (
+            SELECT id, name AS root_name FROM partner_location_nodes WHERE id IN ($ph)
+            UNION ALL
+            SELECT n.id, nt.root_name FROM partner_location_nodes n JOIN node_tree nt ON n.parent_id = nt.id
+         )
+         SELECT pln.name AS firka_name, pln.target_amount, nt.root_name AS district_name
          FROM partner_location_nodes pln
          JOIN node_tree nt ON nt.id = pln.id
          JOIN partner_location_layers pll ON pll.depth = pln.depth
          LEFT JOIN territory_partner_locations tpl ON tpl.location_id = pln.id
          WHERE pll.is_tp_filter_enabled = 1 AND pln.is_active = 1
-         GROUP BY pln.id, pln.name, pln.target_amount
+         GROUP BY pln.id, pln.name, pln.target_amount, nt.root_name
          HAVING COUNT(tpl.location_id) = 0
          ORDER BY pln.target_amount DESC"
     );
@@ -323,9 +363,6 @@ function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel 
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-
-    foreach ($rows as &$r) { $r['district_name'] = $scopeLabel; }
-    unset($r);
 
     return $rows;
 }

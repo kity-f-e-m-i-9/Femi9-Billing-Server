@@ -23,6 +23,7 @@
 // leaf's own number's *source* changed.
 require_once __DIR__ . '/../../marketing/include/AssignedLocations.php';
 require_once __DIR__ . '/../../marketing/include/MsDistrictScope.php';
+require_once __DIR__ . '/../../marketing/include/TpInvoiceAmount.php'; // buildSingleDistrictFallbackCaseSql()
 require_once __DIR__ . '/../../shared/CpShopWalletCommission.php'; // ensureShopWalletCommissionSchema() — fulfilled_by_cp_id
 
 // Self-migrating performance fix, 2026-11-13: every join below used to force
@@ -479,5 +480,89 @@ function getAchievedChannelBreakdown($db_conn, array $ids, string $fromDate, str
     }
 
     return $stats;
+}
+// Per-district, per-category (Napkin/Diaper) Get-Order-converted Achieved
+// breakdown for ONE person ($msId) — splits getRawTargetAchievedStats()'s
+// single Napkin-only total into (district, category) cells, so a DM covering
+// several districts (or a DM whose detail card now also wants a Diaper
+// Achieved figure, which getRawTargetAchievedStats() never computed — it's
+// Napkin-only by design) can be shown one row per district instead of one
+// combined figure. 2026-12-24, user-requested ("oru dm rendu district eduthu
+// irukangana oru oru distrct ku tthani thaniyavum kattanum" — per-district
+// Napkin+Diaper Target/Achieved/Invoice Amount/Balance on the "My District
+// Managers" detail card).
+//
+// Same two source paths as getRawTargetAchievedStats() (TP-fulfilled via
+// tp_orders.invoiced_inv_id, and CP/Company-direct via
+// user_invoice.source_ms_order_id) — just also joined out to `shop` to
+// resolve a district the same way getTpInvoiceAmountForDistricts() does
+// (COALESCE(ui.invoice_district_id, s.district_id), refined by
+// buildSingleDistrictFallbackCaseSql() for a single-district TP) instead of
+// not resolving a district at all. Districts outside $districtIds are
+// dropped (folded into neither bucket) — a DM's own card only ever shows
+// their own assigned districts' rows.
+function getMsDistrictAchievedBreakdown($db_conn, int $msId, array $tpIds, array $districtIds, string $fromDate, string $toDate): array {
+    $out = [];
+    foreach ($districtIds as $d) { $out[(int)$d] = ['napkin' => 0.0, 'diaper' => 0.0]; }
+    if (empty($districtIds)) return $out;
+
+    $fromEsc = $db_conn->real_escape_string($fromDate);
+    $toEsc   = $db_conn->real_escape_string($toDate);
+    $cast    = _teamTargetCollationCast($db_conn);
+    $fallback = buildSingleDistrictFallbackCaseSql($db_conn, $tpIds);
+    $distList = implode(',', array_map('intval', $districtIds));
+
+    $resA = $db_conn->query("
+        SELECT COALESCE($fallback, rd.id) AS district_id, p.category, COALESCE(SUM(uii.total),0) AS amt
+        FROM (
+            SELECT DISTINCT t.invoiced_inv_id
+            FROM ms_orders o
+            JOIN tp_orders t ON t.order_id = o.order_id
+            WHERE o.ms_id = " . (int)$msId . " AND o.new_order = 'yes'
+              AND o.order_date BETWEEN '$fromEsc' AND '$toEsc'
+              AND t.invoiced_inv_id IS NOT NULL AND t.invoiced_inv_id <> ''
+        ) x
+        JOIN user_invoice ui ON ui.inv_id$cast = x.invoiced_inv_id$cast
+        JOIN user_invoice_items uii ON uii.inv_id$cast = x.invoiced_inv_id$cast
+        JOIN products p ON p.id = uii.pr_id
+        LEFT JOIN shop s ON s.temp_id = ui.to_user_id
+        LEFT JOIN partner_location_nodes rd ON rd.id = COALESCE(ui.invoice_district_id, s.district_id) AND rd.depth = 3
+        WHERE p.category IN ('napkin','diaper')
+        GROUP BY district_id, p.category
+    ");
+    if ($resA) {
+        while ($r = $resA->fetch_assoc()) {
+            $did = (int)$r['district_id'];
+            if (!isset($out[$did])) { continue; }
+            $out[$did][$r['category']] += (float)$r['amt'];
+        }
+    }
+
+    $resB = $db_conn->query("
+        SELECT COALESCE($fallback, rd.id) AS district_id, p.category, COALESCE(SUM(uii.total),0) AS amt
+        FROM (
+            SELECT DISTINCT ui.inv_id
+            FROM ms_orders o
+            JOIN user_invoice ui ON ui.source_ms_order_id = o.order_id
+            WHERE o.ms_id = " . (int)$msId . " AND o.new_order = 'yes'
+              AND o.order_date BETWEEN '$fromEsc' AND '$toEsc'
+        ) x
+        JOIN user_invoice ui ON ui.inv_id$cast = x.inv_id$cast
+        JOIN user_invoice_items uii ON uii.inv_id$cast = x.inv_id$cast
+        JOIN products p ON p.id = uii.pr_id
+        LEFT JOIN shop s ON s.temp_id = ui.to_user_id
+        LEFT JOIN partner_location_nodes rd ON rd.id = COALESCE(ui.invoice_district_id, s.district_id) AND rd.depth = 3
+        WHERE p.category IN ('napkin','diaper')
+        GROUP BY district_id, p.category
+    ");
+    if ($resB) {
+        while ($r = $resB->fetch_assoc()) {
+            $did = (int)$r['district_id'];
+            if (!isset($out[$did])) { continue; }
+            $out[$did][$r['category']] += (float)$r['amt'];
+        }
+    }
+
+    return $out;
 }
 ?>

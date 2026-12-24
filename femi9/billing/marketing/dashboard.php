@@ -1,5 +1,6 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php'; 
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "dashboard", "view");
 include("config.php"); 
 
 ini_set('display_errors', 0);
@@ -295,6 +296,50 @@ if (!empty($_dmCandidates)) {
         $_dmDistrictIds = districtIdsFromScopeNodeIds($db_conn, $_dmScopeIds);
         $dmDistrictIdsById[$_dmId] = $_dmDistrictIds;
         $_dmInvoiced = getTpInvoiceAmountForDistricts($db_conn, $_dmTpIds, $_dmDistrictIds, $from, $to);
+        // Diaper-only counterpart to $_dmInvoiced above — shown as its own
+        // chip so a DM's detail card isn't Napkin-only (TP Invoice Amount
+        // itself is Napkin-only, see getTpInvoiceAmountForDistricts' own
+        // doc comment). Not added into Achieve Total/Balance, same as
+        // $_dmInvoiced's own Napkin figure isn't folded into Achieved.
+        // 2026-12-24, user-requested.
+        $_dmDiaperInvoiced = getTpDiaperInvoiceAmountForDistricts($db_conn, $_dmTpIds, $_dmDistrictIds, $from, $to);
+
+        // Per-district Napkin+Diaper Target/Achieved/Invoice Amount/Balance —
+        // a DM covering several districts (or divisions) used to only ever
+        // show one COMBINED figure per metric here; this splits each one back
+        // out by the DM's own scope node (district or division), same rows
+        // getMsAssignedTargetScopeNodes() already lists under $_dmDistrictLabel
+        // above. 2026-12-24, user-requested.
+        $_dmDistrictBreakdown = [];
+        if (!empty($_dmScopeNodes)) {
+            $_dmAchievedByDistrict = getMsDistrictAchievedBreakdown($db_conn, $_dmId, $_dmTpIds, $_dmDistrictIds, $from, $to);
+            foreach ($_dmScopeNodes as $_node) {
+                $_nodeId = (int)$_node['id'];
+                $_nodeDistrictIds = districtIdsFromScopeNodeIds($db_conn, [$_nodeId]);
+                $_nodeTpIds = getMsNodeTpIds($db_conn, [$_nodeId], true);
+                $_nodeNapkinTarget = getMsNodeTargetAndFirkaStats($db_conn, [$_nodeId])['district_total_target'];
+                $_nodeDiaperTarget = getMsNodeDiaperTargetAmount($db_conn, [$_nodeId]);
+                $_nodeNapkinInvoiced = getTpInvoiceAmountForDistricts($db_conn, $_nodeTpIds, $_nodeDistrictIds, $from, $to);
+                $_nodeDiaperInvoiced = getTpDiaperInvoiceAmountForDistricts($db_conn, $_nodeTpIds, $_nodeDistrictIds, $from, $to);
+                $_nodeNapkinAchieved = 0.0;
+                $_nodeDiaperAchieved = 0.0;
+                foreach ($_nodeDistrictIds as $_did) {
+                    $_nodeNapkinAchieved += $_dmAchievedByDistrict[$_did]['napkin'] ?? 0.0;
+                    $_nodeDiaperAchieved += $_dmAchievedByDistrict[$_did]['diaper'] ?? 0.0;
+                }
+                $_dmDistrictBreakdown[] = [
+                    'name'            => $_node['name'],
+                    'napkin_target'   => $_nodeNapkinTarget,
+                    'napkin_achieved' => $_nodeNapkinAchieved,
+                    'napkin_invoice'  => $_nodeNapkinInvoiced,
+                    'napkin_balance'  => max($_nodeNapkinTarget - $_nodeNapkinAchieved, 0),
+                    'diaper_target'   => $_nodeDiaperTarget,
+                    'diaper_achieved' => $_nodeDiaperAchieved,
+                    'diaper_invoice'  => $_nodeDiaperInvoiced,
+                    'diaper_balance'  => max($_nodeDiaperTarget - $_nodeDiaperAchieved, 0),
+                ];
+            }
+        }
 
         // Achieve Total = TP Invoice Amount only — NOT added to Achieved.
         // A Get Order a TP fulfils gets invoiced as a real TP->shop invoice
@@ -317,9 +362,11 @@ if (!empty($_dmCandidates)) {
             'achieved'          => $_a,
             'balance'           => max($_t - $_a, 0),
             'tp_invoice_amount' => $_dmInvoiced,
+            'tp_diaper_invoice_amount' => $_dmDiaperInvoiced,
             'cp_invoice_amount' => $_cpInvoiced,
             'achieve_total'     => $_achieveTotal,
             'total_balance'     => max($_t - $_achieveTotal, 0),
+            'district_breakdown' => $_dmDistrictBreakdown,
         ];
     }
     usort($myDms, fn($a, $b) => strcmp($a['name'], $b['name']));
@@ -2438,9 +2485,45 @@ ksort($districtTpCounts);
                                             <div style="display:flex;flex-wrap:wrap;gap:8px;">
                                                 <span class="chain-pill" style="background:#eee;color:#333;padding:5px 12px;border-radius:14px;font-size:12.5px;">Target: &#8377;<?php echo inr_format($_dm['target'], 0); ?></span>
                                                 <span class="chain-pill" style="background:#eee;color:#333;padding:5px 12px;border-radius:14px;font-size:12.5px;" title="Get Order-sourced, Napkin-only sales converted by this DM">Achieved: &#8377;<?php echo inr_format($_dm['achieved'], 0); ?></span>
-                                                <span class="chain-pill" style="background:#d1fae5;color:#065f46;padding:5px 12px;border-radius:14px;font-size:12.5px;font-weight:700;" title="Every shop invoice raised by this DM's TPs in the period — same as this DM's own dashboard card">TP Invoice Amount: &#8377;<?php echo inr_format($_dm['tp_invoice_amount'], 0); ?></span>
+                                                <span class="chain-pill" style="background:#d1fae5;color:#065f46;padding:5px 12px;border-radius:14px;font-size:12.5px;font-weight:700;" title="Every Napkin shop invoice raised by this DM's TPs in the period — same as this DM's own dashboard card">Napkin Invoice Amount: &#8377;<?php echo inr_format($_dm['tp_invoice_amount'], 0); ?></span>
+                                                <span class="chain-pill" style="background:#fef3c7;color:#92400e;padding:5px 12px;border-radius:14px;font-size:12.5px;font-weight:700;" title="Every Diaper shop invoice raised by this DM's TPs in the period">Diaper Invoice Amount: &#8377;<?php echo inr_format($_dm['tp_diaper_invoice_amount'], 0); ?></span>
                                                 <span class="chain-pill" style="background:#eee;color:#333;padding:5px 12px;border-radius:14px;font-size:12.5px;">Balance: &#8377;<?php echo inr_format($_dm['balance'], 0); ?></span>
                                             </div>
+                                            <?php if (count($_dm['district_breakdown'] ?? []) > 1): ?>
+                                            <div style="margin-top:12px;overflow-x:auto;">
+                                                <p style="margin:0 0 6px;font-size:12px;color:#6b7280;font-weight:700;text-transform:uppercase;">District-wise breakdown</p>
+                                                <table class="table table-sm table-bordered" style="min-width:760px;font-size:12.5px;">
+                                                    <thead>
+                                                        <tr style="color:#6b7280;">
+                                                            <th>District</th>
+                                                            <th class="text-end" style="background:#f0fdf4;">Napkin Target</th>
+                                                            <th class="text-end" style="background:#f0fdf4;">Napkin Achieved</th>
+                                                            <th class="text-end" style="background:#f0fdf4;">Napkin Invoice Amt</th>
+                                                            <th class="text-end" style="background:#f0fdf4;">Napkin Balance</th>
+                                                            <th class="text-end" style="background:#fffbeb;">Diaper Target</th>
+                                                            <th class="text-end" style="background:#fffbeb;">Diaper Achieved</th>
+                                                            <th class="text-end" style="background:#fffbeb;">Diaper Invoice Amt</th>
+                                                            <th class="text-end" style="background:#fffbeb;">Diaper Balance</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php foreach ($_dm['district_breakdown'] as $_db): ?>
+                                                        <tr>
+                                                            <td><b><?php echo htmlspecialchars($_db['name']); ?></b></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['napkin_target'], 0); ?></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['napkin_achieved'], 0); ?></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['napkin_invoice'], 0); ?></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['napkin_balance'], 0); ?></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['diaper_target'], 0); ?></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['diaper_achieved'], 0); ?></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['diaper_invoice'], 0); ?></td>
+                                                            <td class="text-end">&#8377;<?php echo inr_format($_db['diaper_balance'], 0); ?></td>
+                                                        </tr>
+                                                        <?php endforeach; ?>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            <?php endif; ?>
                                             <div style="margin-top:10px;">
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="var t=document.getElementById('dmVisitDetail<?php echo $_i; ?>'); var open=t.style.display!=='none'; t.style.display=open?'none':'block'; this.textContent=open?'View Daily Visit Compliance':'Hide Daily Visit Compliance';">View Daily Visit Compliance</button>
                                                 <div id="dmVisitDetail<?php echo $_i; ?>" style="display:none;margin-top:10px;">
