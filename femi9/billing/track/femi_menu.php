@@ -10,6 +10,14 @@
         </li>
 
         <li>
+            <a href="invoice-tracking.php"><i class="material-icons-two-tone">local_shipping</i>Today Invoice Tracking Details</a>
+        </li>
+
+        <li>
+            <a href="updated-tracking.php"><i class="material-icons-two-tone">fact_check</i>Updated Tracking Details</a>
+        </li>
+
+        <li>
             <a href=""><i class="material-icons-two-tone">security</i>Security<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
             <ul class="sub-menu">
                 <li><a href="change-password.php">Change Password</a></li>
