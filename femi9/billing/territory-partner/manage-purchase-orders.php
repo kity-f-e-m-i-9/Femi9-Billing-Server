@@ -824,13 +824,16 @@ $cancelledCount  = count(array_filter($orders, fn($o) => $o['status'] === 'cance
                         (res.carrier_name ? '<div style="color:#9ca3af;font-size:11.5px;margin-top:6px;">via ' + trkEsc(res.carrier_name) + '</div>' : '') +
                     '</div>';
 
-                var events = (res.events && res.events.length) ? res.events : (res.latest_event ? [res.latest_event] : []);
+                // 17Track returns events newest-first; flip to oldest-first
+                // (top-to-bottom journey order, current/latest step last at
+                // the bottom) per explicit user request.
+                var events = (res.events && res.events.length) ? res.events.slice().reverse() : (res.latest_event ? [res.latest_event] : []);
                 if (events.length) {
                     html += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e9ecef;">';
                     events.forEach(function (ev, idx) {
-                        var isCurrent = idx === 0;
-                        var dotColor = isCurrent ? '#16a34a' : '#d1d5db';
                         var isLast = idx === events.length - 1;
+                        var isCurrent = isLast;
+                        var dotColor = isCurrent ? '#16a34a' : '#d1d5db';
                         html += '<div style="position:relative;padding:0 0 ' + (isLast ? '0' : '18px') + ' 22px;margin-left:5px;' +
                                 (isLast ? '' : 'border-left:2px solid #e5e7eb;') + '">' +
                             '<span style="position:absolute;left:-6px;top:2px;width:11px;height:11px;border-radius:50%;background:' + dotColor + ';box-shadow:0 0 0 3px #fff;"></span>' +
