@@ -9,6 +9,16 @@
 // plain arrays/scalars, so it can be exercised directly by
 // includes/tests/AutoTransferDemandTest.php.
 
+// 2026-12-29: Superstockist drafts older than this are excluded from every
+// Auto Transfer SS demand query (but left completely untouched in the DB —
+// still visible/confirmable/deletable from Manage Invoice as normal).
+// Found 338 of 339 "draft" SS invoices contributing to Auto Transfer were
+// 180+ days old (oldest: 504 days, from 2025-08-12) — abandoned invoices
+// nobody ever went back to confirm or delete, inflating demand by ~5.97L
+// units of phantom qty. Only 1 genuine same-day draft existed. User chose
+// an age cutoff in Auto Transfer only, not a cleanup of the old data itself.
+const AUTO_TRANSFER_SS_DRAFT_MAX_AGE_DAYS = 90;
+
 /**
  * Resolves a company_godown.id by exact gname match. Returns null if
  * no matching row exists.
@@ -40,7 +50,7 @@ function ensure_auto_transfer_skip_table(mysqli $db_conn): void
     $db_conn->query("
         CREATE TABLE IF NOT EXISTS auto_transfer_skip_today (
             id INT AUTO_INCREMENT PRIMARY KEY,
-            source_type ENUM('tp','ot','wa','cp','shop') NOT NULL,
+            source_type ENUM('tp','ot','wa','cp','shop','ss') NOT NULL,
             source_ref VARCHAR(64) NOT NULL,
             skip_date DATE NOT NULL,
             reason ENUM('excluded','transferred') NOT NULL DEFAULT 'excluded',
@@ -74,6 +84,17 @@ function ensure_auto_transfer_skip_table(mysqli $db_conn): void
     $typeCol2 = $db_conn->query("SHOW COLUMNS FROM auto_transfer_skip_today LIKE 'source_type'")->fetch_assoc();
     if ($typeCol2 && strpos($typeCol2['Type'], "'shop'") === false) {
         $db_conn->query("ALTER TABLE auto_transfer_skip_today MODIFY COLUMN source_type ENUM('tp','ot','wa','cp','shop') NOT NULL");
+    }
+
+    // Widen again for 'ss' — draft Superstockist invoices (company/
+    // user-invoice-add.php's invuser=super_stockiest branch), joining
+    // TP/CP/Shop/OT as a fifth Auto Transfer demand source. Same
+    // commitment tier as OT (a draft may never be confirmed), so it shares
+    // OT's lowest-priority slot in cap_auto_transfer_qty_by_source()
+    // (2026-12-29, user request).
+    $typeCol3 = $db_conn->query("SHOW COLUMNS FROM auto_transfer_skip_today LIKE 'source_type'")->fetch_assoc();
+    if ($typeCol3 && strpos($typeCol3['Type'], "'ss'") === false) {
+        $db_conn->query("ALTER TABLE auto_transfer_skip_today MODIFY COLUMN source_type ENUM('tp','ot','wa','cp','shop','ss') NOT NULL");
     }
 
     // How much of this specific order+product this ONE event actually
@@ -311,6 +332,17 @@ function record_auto_transfer_partial(mysqli $db_conn, string $sourceType, strin
         $stmt->bind_param('iii', $qtyMoved, $poId, $productId);
     } elseif ($sourceType === 'shop') {
         // $orderKey here is the user_invoice.inv_id (a string), not a PO id.
+        $stmt = $db_conn->prepare(
+            "UPDATE user_invoice_items SET transferred_qty = LEAST(qty, transferred_qty + ?) WHERE inv_id = ? AND pr_id = ?"
+        );
+        $stmt->bind_param('isi', $qtyMoved, $orderKey, $productId);
+    } elseif ($sourceType === 'ss') {
+        // Same table/columns as 'shop' ($orderKey is user_invoice.inv_id) —
+        // but unlike a Shop Invoice (no separate confirm step; Auto Transfer
+        // IS its commit point), a draft Superstockist invoice still needs
+        // its own explicit Confirm click (company/user-manage-invoice.php)
+        // to actually deduct stock/advance balance. Auto Transfer only
+        // pre-positions stock here, same treatment as 'ot'.
         $stmt = $db_conn->prepare(
             "UPDATE user_invoice_items SET transferred_qty = LEAST(qty, transferred_qty + ?) WHERE inv_id = ? AND pr_id = ?"
         );
@@ -651,7 +683,7 @@ function release_shop_invoices_from_existing_stock(mysqli $db_conn, StockService
 function get_auto_transfer_skipped_today(mysqli $db_conn, ?string $date = null): array
 {
     ensure_auto_transfer_skip_table($db_conn);
-    $skipped = ['tp' => [], 'ot' => [], 'cp' => [], 'shop' => []];
+    $skipped = ['tp' => [], 'ot' => [], 'cp' => [], 'shop' => [], 'ss' => []];
 
     // Defaults to today (the function's original, still-literal behavior)
     // but accepts any past date so the "Already Transferred Today" tab can
@@ -662,7 +694,7 @@ function get_auto_transfer_skipped_today(mysqli $db_conn, ?string $date = null):
 
     $stmt = $db_conn->prepare(
         "SELECT source_type, source_ref, reason, qty FROM auto_transfer_skip_today
-         WHERE skip_date = ? AND source_type IN ('tp', 'ot', 'cp', 'shop') AND reason IN ('transferred', 'excluded') ORDER BY id"
+         WHERE skip_date = ? AND source_type IN ('tp', 'ot', 'cp', 'shop', 'ss') AND reason IN ('transferred', 'excluded') ORDER BY id"
     );
     $stmt->bind_param('s', $date);
     $stmt->execute();
@@ -747,6 +779,29 @@ function get_auto_transfer_skipped_today(mysqli $db_conn, ?string $date = null):
             $invRow = $invStmt->get_result()->fetch_assoc();
             $invStmt->close();
             $label = $invRow ? (($invRow['shop_name'] ?: 'Shop') . ' — Inv ' . $invRow['inv_number']) : ('Invoice ' . $orderKey);
+
+            $qtyStmt = $db_conn->prepare(
+                "SELECT SUM(qty) AS qty FROM user_invoice_items WHERE inv_id = ? AND pr_id = ?"
+            );
+            $qtyStmt->bind_param('si', $orderKey, $productId);
+            $qtyStmt->execute();
+            $derivedQty = (int) ($qtyStmt->get_result()->fetch_assoc()['qty'] ?? 0);
+            $qtyStmt->close();
+        } elseif ($sourceType === 'ss') {
+            // $orderKey is the user_invoice.inv_id (draft Superstockist
+            // invoice, company/user-invoice-add.php's invuser=super_stockiest
+            // branch).
+            $invStmt = $db_conn->prepare(
+                "SELECT ui.inv_number, ss.name AS ss_name
+                 FROM user_invoice ui
+                 LEFT JOIN super_stockiest ss ON ss.temp_id = ui.to_user_id
+                 WHERE ui.inv_id = ? LIMIT 1"
+            );
+            $invStmt->bind_param('s', $orderKey);
+            $invStmt->execute();
+            $invRow = $invStmt->get_result()->fetch_assoc();
+            $invStmt->close();
+            $label = $invRow ? (($invRow['ss_name'] ?: 'Super Stockist') . ' — Inv ' . $invRow['inv_number']) : ('Invoice ' . $orderKey);
 
             $qtyStmt = $db_conn->prepare(
                 "SELECT SUM(qty) AS qty FROM user_invoice_items WHERE inv_id = ? AND pr_id = ?"
@@ -868,7 +923,7 @@ function get_auto_transfer_requirements(mysqli $db_conn, int $llpGodownId): arra
     $tpResult = $tpStmt->get_result();
     while ($row = $tpResult->fetch_assoc()) {
         $pid = (int) $row['product_id'];
-        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0];
+        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0, 'ss' => 0];
         $requirements[$pid]['tp'] += (int) $row['total_qty'];
     }
     $tpStmt->close();
@@ -893,7 +948,7 @@ function get_auto_transfer_requirements(mysqli $db_conn, int $llpGodownId): arra
     $cpResult = $cpStmt->get_result();
     while ($row = $cpResult->fetch_assoc()) {
         $pid = (int) $row['product_id'];
-        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0];
+        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0, 'ss' => 0];
         $requirements[$pid]['cp'] += (int) $row['total_qty'];
     }
     $cpStmt->close();
@@ -924,7 +979,7 @@ function get_auto_transfer_requirements(mysqli $db_conn, int $llpGodownId): arra
     $shopResult = $shopStmt->get_result();
     while ($row = $shopResult->fetch_assoc()) {
         $pid = (int) $row['product_id'];
-        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0];
+        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0, 'ss' => 0];
         $requirements[$pid]['shop'] += (int) $row['total_qty'];
     }
     $shopStmt->close();
@@ -946,34 +1001,67 @@ function get_auto_transfer_requirements(mysqli $db_conn, int $llpGodownId): arra
     $otResult = $otStmt->get_result();
     while ($row = $otResult->fetch_assoc()) {
         $pid = (int) $row['product_id'];
-        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0];
+        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0, 'ss' => 0];
         $requirements[$pid]['ot'] += (int) $row['total_qty'];
     }
     $otStmt->close();
 
-    return array_filter($requirements, fn($r) => ($r['tp'] + $r['ot'] + $r['cp'] + $r['shop']) > 0);
+    // Superstockist draft invoices (company/user-invoice-add.php's
+    // invuser=super_stockiest branch) — same commitment tier as OT (a draft
+    // may never be confirmed), so restricted to the LLP godown exactly like
+    // OT, rather than unrestricted like Shop (2026-12-29, user request:
+    // "Draft SS invoices = demand").
+    $llpGodownIdStr = (string) $llpGodownId;
+    $ssStmt = $db_conn->prepare(
+        "SELECT uii.pr_id AS product_id, SUM(uii.qty - uii.transferred_qty) AS total_qty
+         FROM user_invoice_items uii
+         INNER JOIN user_invoice ui ON ui.inv_id = uii.inv_id
+         WHERE ui.status = 'draft' AND ui.from_user_type = 'company' AND ui.to_user_type = 'super_stockiest'
+           AND ui.from_user_id = ?
+           AND ui.date >= DATE_SUB(CURDATE(), INTERVAL " . AUTO_TRANSFER_SS_DRAFT_MAX_AGE_DAYS . " DAY)
+           AND uii.qty > uii.transferred_qty
+           AND NOT EXISTS (
+               SELECT 1 FROM auto_transfer_skip_today s
+               WHERE s.source_type = 'ss' AND s.source_ref = CONCAT(ui.inv_id, ':', uii.pr_id) AND s.skip_date = CURDATE() AND s.reason = 'excluded'
+           )
+         GROUP BY uii.pr_id"
+    );
+    $ssStmt->bind_param('s', $llpGodownIdStr);
+    $ssStmt->execute();
+    $ssResult = $ssStmt->get_result();
+    while ($row = $ssResult->fetch_assoc()) {
+        $pid = (int) $row['product_id'];
+        if (!isset($requirements[$pid])) $requirements[$pid] = ['tp' => 0, 'ot' => 0, 'cp' => 0, 'shop' => 0, 'ss' => 0];
+        $requirements[$pid]['ss'] += (int) $row['total_qty'];
+    }
+    $ssStmt->close();
+
+    return array_filter($requirements, fn($r) => ($r['tp'] + $r['ot'] + $r['cp'] + $r['shop'] + $r['ss']) > 0);
 }
 
 /**
- * Splits one product's available stock between TP, CP, Shop Invoice, and
- * OT-draft demand — TP first, then CP, then Shop, then OT last. TP, CP and
- * Shop are all real, committed orders (a DM's Get Order already has a real
- * shop waiting on it, same as a TP/CP purchase order) — never starved by OT
- * drafts that, until confirmed, can sit indefinitely. TP keeps first claim
- * ahead of CP (pre-existing priority), Shop sits after CP since it joined
- * last (2026-11-13).
+ * Splits one product's available stock between TP, CP, Shop Invoice,
+ * OT-draft, and SS-draft demand — TP first, then CP, then Shop, then OT and
+ * SS last (same lowest-priority tier, OT then SS). TP, CP and Shop are all
+ * real, committed orders (a DM's Get Order already has a real shop waiting
+ * on it, same as a TP/CP purchase order) — never starved by OT/SS drafts
+ * that, until confirmed, can sit indefinitely. TP keeps first claim ahead of
+ * CP (pre-existing priority), Shop sits after CP since it joined last
+ * (2026-11-13), SS shares OT's tier since it joined last of all
+ * (2026-12-29) with the same "a draft may never be confirmed" character.
  * Returns ['tp' => qtyForTp, 'cp' => qtyForCp, 'shop' => qtyForShop,
- * 'ot' => qtyForOt], each capped so the four never exceed $available and no
- * source gets a negative share.
+ * 'ot' => qtyForOt, 'ss' => qtyForSs], each capped so the five never exceed
+ * $available and no source gets a negative share.
  */
-function cap_auto_transfer_qty_by_source(int $tpRequired, int $cpRequired, int $otRequired, int $available, int $shopRequired = 0): array
+function cap_auto_transfer_qty_by_source(int $tpRequired, int $cpRequired, int $otRequired, int $available, int $shopRequired = 0, int $ssRequired = 0): array
 {
     $available = max(0, $available);
     $tpCapped   = max(0, min($tpRequired, $available));
     $cpCapped   = max(0, min($cpRequired, $available - $tpCapped));
     $shopCapped = max(0, min($shopRequired, $available - $tpCapped - $cpCapped));
     $otCapped   = max(0, min($otRequired, $available - $tpCapped - $cpCapped - $shopCapped));
-    return ['tp' => $tpCapped, 'cp' => $cpCapped, 'shop' => $shopCapped, 'ot' => $otCapped];
+    $ssCapped   = max(0, min($ssRequired, $available - $tpCapped - $cpCapped - $shopCapped - $otCapped));
+    return ['tp' => $tpCapped, 'cp' => $cpCapped, 'shop' => $shopCapped, 'ot' => $otCapped, 'ss' => $ssCapped];
 }
 
 /**
@@ -994,7 +1082,7 @@ function get_auto_transfer_breakdown_for_product(mysqli $db_conn, int $productId
     ensure_ot_sales_invoice_status_column($db_conn);
     ensure_tp_purchase_orders_preferred_cp_id_column($db_conn);
     ensure_auto_transfer_transferred_qty_columns($db_conn);
-    $breakdown = ['tp' => [], 'ot' => [], 'cp' => [], 'shop' => []];
+    $breakdown = ['tp' => [], 'ot' => [], 'cp' => [], 'shop' => [], 'ss' => []];
 
     // 'qty' here is each order's REMAINING qty (qty - transferred_qty),
     // same as get_auto_transfer_requirements() — a partially-transferred
@@ -1113,6 +1201,36 @@ function get_auto_transfer_breakdown_for_product(mysqli $db_conn, int $productId
     }
     $otStmt->close();
 
+    // Superstockist drafts — restricted to the LLP godown, same as OT.
+    $ssStmt = $db_conn->prepare(
+        "SELECT ui.inv_id, ui.inv_number, (uii.qty - uii.transferred_qty) AS qty, uii.transferred_qty AS already_transferred, ss.name AS ss_name
+         FROM user_invoice_items uii
+         INNER JOIN user_invoice ui ON ui.inv_id = uii.inv_id
+         LEFT JOIN super_stockiest ss ON ss.temp_id = ui.to_user_id
+         WHERE ui.status = 'draft' AND ui.from_user_type = 'company' AND ui.to_user_type = 'super_stockiest'
+           AND ui.from_user_id = ? AND uii.pr_id = ?
+           AND ui.date >= DATE_SUB(CURDATE(), INTERVAL " . AUTO_TRANSFER_SS_DRAFT_MAX_AGE_DAYS . " DAY)
+           AND uii.qty > uii.transferred_qty
+           AND NOT EXISTS (
+               SELECT 1 FROM auto_transfer_skip_today sk
+               WHERE sk.source_type = 'ss' AND sk.source_ref = CONCAT(ui.inv_id, ':', uii.pr_id) AND sk.skip_date = CURDATE() AND sk.reason = 'excluded'
+           )
+         ORDER BY ui.inv_id"
+    );
+    $llpGodownIdStr = (string) $llpGodownId;
+    $ssStmt->bind_param('si', $llpGodownIdStr, $productId);
+    $ssStmt->execute();
+    $res = $ssStmt->get_result();
+    while ($row = $res->fetch_assoc()) {
+        $breakdown['ss'][] = [
+            'source_id'          => 'ss:' . $row['inv_id'] . ':' . $productId,
+            'label'              => (($row['ss_name'] ?: 'Super Stockist')) . ' — Inv ' . $row['inv_number'],
+            'qty'                => (int) $row['qty'],
+            'already_transferred'=> (int) $row['already_transferred'],
+        ];
+    }
+    $ssStmt->close();
+
     return $breakdown;
 }
 
@@ -1138,7 +1256,7 @@ function get_auto_transfer_orders_overview(mysqli $db_conn, int $llpGodownId): a
     ensure_ot_sales_invoice_status_column($db_conn);
     ensure_tp_purchase_orders_preferred_cp_id_column($db_conn);
     ensure_auto_transfer_transferred_qty_columns($db_conn);
-    $overview = ['tp' => [], 'ot' => [], 'cp' => [], 'shop' => []];
+    $overview = ['tp' => [], 'ot' => [], 'cp' => [], 'shop' => [], 'ss' => []];
 
     // 'qty' is each line's REMAINING qty — see get_auto_transfer_requirements()'s
     // comment. Skip-matching is only against reason='excluded'.
@@ -1307,6 +1425,50 @@ function get_auto_transfer_orders_overview(mysqli $db_conn, int $llpGodownId): a
     }
     $otStmt->close();
     $overview['ot'] = array_values($otByTempid);
+
+    // Superstockist drafts — restricted to the LLP godown, same as OT.
+    $ssStmt = $db_conn->prepare(
+        "SELECT ui.inv_id, ui.inv_number, ss.name AS ss_name,
+                uii.pr_id AS product_id, (uii.qty - uii.transferred_qty) AS qty, uii.transferred_qty AS already_transferred,
+                p.productName, p.category
+         FROM user_invoice_items uii
+         INNER JOIN user_invoice ui ON ui.inv_id = uii.inv_id
+         INNER JOIN products p ON p.id = uii.pr_id
+         LEFT JOIN super_stockiest ss ON ss.temp_id = ui.to_user_id
+         WHERE ui.status = 'draft' AND ui.from_user_type = 'company' AND ui.to_user_type = 'super_stockiest'
+           AND ui.from_user_id = ?
+           AND ui.date >= DATE_SUB(CURDATE(), INTERVAL " . AUTO_TRANSFER_SS_DRAFT_MAX_AGE_DAYS . " DAY)
+           AND uii.qty > uii.transferred_qty
+           AND NOT EXISTS (
+               SELECT 1 FROM auto_transfer_skip_today s2
+               WHERE s2.source_type = 'ss' AND s2.source_ref = CONCAT(ui.inv_id, ':', uii.pr_id) AND s2.skip_date = CURDATE() AND s2.reason = 'excluded'
+           )
+         ORDER BY ui.inv_id, uii.pr_id"
+    );
+    $llpGodownIdStr = (string) $llpGodownId;
+    $ssStmt->bind_param('s', $llpGodownIdStr);
+    $ssStmt->execute();
+    $res = $ssStmt->get_result();
+    $ssByInv = [];
+    while ($row = $res->fetch_assoc()) {
+        $invId = $row['inv_id'];
+        if (!isset($ssByInv[$invId])) {
+            $ssByInv[$invId] = [
+                'order_key'  => $invId,
+                'label'      => (($row['ss_name'] ?: 'Super Stockist')) . ' — Inv ' . $row['inv_number'],
+                'order_type' => $row['category'] === 'diaper' ? 'diaper' : 'napkin',
+                'products'   => [],
+            ];
+        }
+        $ssByInv[$invId]['products'][] = [
+            'product_id'          => (int) $row['product_id'],
+            'product_name'        => $row['productName'],
+            'qty'                 => (int) $row['qty'],
+            'already_transferred' => (int) $row['already_transferred'],
+        ];
+    }
+    $ssStmt->close();
+    $overview['ss'] = array_values($ssByInv);
 
     return $overview;
 }
@@ -1509,6 +1671,73 @@ function get_auto_transfer_waiting_shop_count_by_type(mysqli $db_conn): array
            )
          GROUP BY ui.inv_id"
     );
+    $stmt->execute();
+    $counts = ['napkin' => 0, 'diaper' => 0];
+    $res = $stmt->get_result();
+    while ($row = $res->fetch_assoc()) {
+        $type = $row['category'] === 'diaper' ? 'diaper' : 'napkin';
+        $counts[$type]++;
+    }
+    $stmt->close();
+    return $counts;
+}
+
+/**
+ * Same as get_auto_transfer_waiting_shop_count(), for draft Superstockist
+ * invoices (company/user-invoice-add.php's invuser=super_stockiest branch)
+ * — powers a "Total SS Invoices" stat card. UNLIKE Shop, restricted to the
+ * LLP godown, same as OT (2026-12-29, "Draft SS invoices = demand").
+ */
+function get_auto_transfer_waiting_ss_count(mysqli $db_conn, int $llpGodownId): int
+{
+    ensure_auto_transfer_skip_table($db_conn);
+    ensure_auto_transfer_transferred_qty_columns($db_conn);
+    $llpGodownIdStr = (string) $llpGodownId;
+    $stmt = $db_conn->prepare(
+        "SELECT COUNT(DISTINCT ui.inv_id) AS n
+         FROM user_invoice_items uii
+         INNER JOIN user_invoice ui ON ui.inv_id = uii.inv_id
+         WHERE ui.status = 'draft' AND ui.from_user_type = 'company' AND ui.to_user_type = 'super_stockiest'
+           AND ui.from_user_id = ?
+           AND ui.date >= DATE_SUB(CURDATE(), INTERVAL " . AUTO_TRANSFER_SS_DRAFT_MAX_AGE_DAYS . " DAY)
+           AND uii.qty > uii.transferred_qty
+           AND NOT EXISTS (
+               SELECT 1 FROM auto_transfer_skip_today s
+               WHERE s.source_type = 'ss' AND s.source_ref = CONCAT(ui.inv_id, ':', uii.pr_id) AND s.skip_date = CURDATE() AND s.reason = 'excluded'
+           )"
+    );
+    $stmt->bind_param('s', $llpGodownIdStr);
+    $stmt->execute();
+    $n = (int) ($stmt->get_result()->fetch_assoc()['n'] ?? 0);
+    $stmt->close();
+    return $n;
+}
+
+/**
+ * Same as get_auto_transfer_waiting_shop_count_by_type(), for draft
+ * Superstockist invoices. Returns ['napkin' => int, 'diaper' => int].
+ */
+function get_auto_transfer_waiting_ss_count_by_type(mysqli $db_conn, int $llpGodownId): array
+{
+    ensure_auto_transfer_skip_table($db_conn);
+    ensure_auto_transfer_transferred_qty_columns($db_conn);
+    $llpGodownIdStr = (string) $llpGodownId;
+    $stmt = $db_conn->prepare(
+        "SELECT ui.inv_id, MIN(p.category) AS category
+         FROM user_invoice_items uii
+         INNER JOIN user_invoice ui ON ui.inv_id = uii.inv_id
+         INNER JOIN products p ON p.id = uii.pr_id
+         WHERE ui.status = 'draft' AND ui.from_user_type = 'company' AND ui.to_user_type = 'super_stockiest'
+           AND ui.from_user_id = ?
+           AND ui.date >= DATE_SUB(CURDATE(), INTERVAL " . AUTO_TRANSFER_SS_DRAFT_MAX_AGE_DAYS . " DAY)
+           AND uii.qty > uii.transferred_qty
+           AND NOT EXISTS (
+               SELECT 1 FROM auto_transfer_skip_today s
+               WHERE s.source_type = 'ss' AND s.source_ref = CONCAT(ui.inv_id, ':', uii.pr_id) AND s.skip_date = CURDATE() AND s.reason = 'excluded'
+           )
+         GROUP BY ui.inv_id"
+    );
+    $stmt->bind_param('s', $llpGodownIdStr);
     $stmt->execute();
     $counts = ['napkin' => 0, 'diaper' => 0];
     $res = $stmt->get_result();
@@ -1898,6 +2127,18 @@ function undo_auto_transfer(mysqli $db_conn, string $tempidN2, int $productId, s
                             "UPDATE channel_partner_purchase_order_items SET transferred_qty = GREATEST(0, transferred_qty - ?) WHERE po_id = ? AND product_id = ?"
                         );
                         $revStmt->bind_param('iii', $loggedQty, $poId, $undoProductId);
+                    } elseif ($logRow['source_type'] === 'ss') {
+                        // $orderKey is the user_invoice.inv_id, same table/
+                        // columns as 'shop' — but unlike 'shop' (which never
+                        // flows through this main credit-walk at all, see
+                        // internal_transfer_auto_action.php's own comment),
+                        // SS DOES go through it, so it needs its own branch
+                        // here or it would silently fall into the wrong
+                        // else (tp_purchase_order_items) below.
+                        $revStmt = $db_conn->prepare(
+                            "UPDATE user_invoice_items SET transferred_qty = GREATEST(0, transferred_qty - ?) WHERE inv_id = ? AND pr_id = ?"
+                        );
+                        $revStmt->bind_param('isi', $loggedQty, $orderKey, $undoProductId);
                     } else {
                         $poId = (int) $orderKey;
                         $revStmt = $db_conn->prepare(

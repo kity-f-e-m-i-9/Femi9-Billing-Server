@@ -505,7 +505,18 @@ function datewiseLedgerHistoryRows($db_conn, int $prid, string $fromDate, string
     $actionsSql = implode(',', array_map(fn($a) => "'" . $a . "'", $actions));
     $extraCond = $kind === 'manuf' ? " AND ref_id LIKE 'manuf_purchase_%'" : '';
 
-    $sql = "SELECT created_at, action, ref_type, ref_id, qty
+    // ref_id on this table is the invoice's internal inv_id hash (e.g.
+    // "3397539941CMPSS29122612731"), never the human-readable inv_number
+    // (e.g. "SS/26-27/LLP111") staff actually recognize — a correlated
+    // subquery resolves it when ref_type is 'user_invoice', without
+    // widening the main FROM (keeps $godownCond/$warehouseCond/$dateCond's
+    // unqualified column names, e.g. warehouse_id/created_at, unambiguous;
+    // user_invoice has columns of the same name, so a plain LEFT JOIN would
+    // break those). PHP side still checks ref_type before using it, so a
+    // coincidental inv_id match under a different ref_type is never shown.
+    // 2026-12-29, user-reported confusion seeing the raw hash in this popup.
+    $sql = "SELECT created_at, action, ref_type, ref_id, qty,
+                   (SELECT inv_number FROM user_invoice WHERE inv_id = stock_ledger.ref_id LIMIT 1) AS resolved_inv_number
             FROM stock_ledger
             WHERE product_id=$prid AND user_type='company' AND action IN ($actionsSql)
             $godownCond$warehouseCond$dateCond$extraCond
@@ -515,10 +526,13 @@ function datewiseLedgerHistoryRows($db_conn, int $prid, string $fromDate, string
     $out = [];
     while ($row = mysqli_fetch_assoc($res)) {
         $isNegative = in_array($row['action'], ['reverse_credit', 'transfer_in_reverse', 'ot_deduct_undo', 'ot_reverse_undo'], true);
+        $displayRef = ($row['ref_type'] === 'user_invoice' && $row['resolved_inv_number'])
+            ? $row['resolved_inv_number']
+            : $row['ref_id'];
         $out[] = [
             'date'   => date('d-m-Y h:i A', strtotime($row['created_at'])),
             'label'  => ledgerActionLabel($row['action'], (string)$row['ref_type']),
-            'ref_id' => (string)$row['ref_id'],
+            'ref_id' => (string)$displayRef,
             'qty'    => ($isNegative ? -1 : 1) * (int)$row['qty'],
         ];
     }

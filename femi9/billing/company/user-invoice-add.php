@@ -113,6 +113,714 @@ if (!empty($godown_id)) {
 // Load advance payment helper early — needed in both edit and new mode
 require_once("advance-payment-functions.php");
 $is_advance_mandatory = isAdvancePaymentMandatory($getinvuser);
+
+// ============================================================================
+// 2026-12-28: modern single-page cart UI for Superstockist ONLY.
+// User-requested: keep this file's existing UI/backend for the other 5
+// user types (candf, stockiest, super_distributor, distributor, outlet)
+// completely untouched — this branch exits before any of that code runs.
+// Backend mechanism (draft header on first item via user-invoice-action.php,
+// stock-deduct + status->submitted via user-invoice-submit.php) is reused
+// exactly as-is; only the page the Super Stockist admin sees is new.
+// ============================================================================
+if ($getinvuser === 'super_stockiest') {
+    $ss_edit_mode = false;
+    $ss_header = null;
+    $ss_items = [];
+    $ss_invoice_id = null;
+
+    if (!empty($_REQUEST['InvoiceID'])) {
+        $ss_invoice_id = base64_decode($_REQUEST['InvoiceID']);
+        $stmt_ss_hdr = $db_conn->prepare("SELECT * FROM user_invoice WHERE inv_id = ?");
+        $stmt_ss_hdr->bind_param("s", $ss_invoice_id);
+        $stmt_ss_hdr->execute();
+        $ss_header = $stmt_ss_hdr->get_result()->fetch_assoc();
+        $stmt_ss_hdr->close();
+
+        if ($ss_header) {
+            $ss_edit_mode = true;
+            $stmt_ss_items = $db_conn->prepare("
+                SELECT ui.*, p.productName
+                FROM user_invoice_items ui
+                JOIN products p ON p.id = ui.pr_id
+                WHERE ui.inv_id = ?
+                ORDER BY ui.id ASC
+            ");
+            $stmt_ss_items->bind_param("s", $ss_invoice_id);
+            $stmt_ss_items->execute();
+            $ss_items = $stmt_ss_items->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stmt_ss_items->close();
+        }
+    }
+
+    $ss_godown_result = $db_conn->query("SELECT * FROM company_godown WHERE " . godown_finance_filter_sql($db_conn) . " ORDER BY id ASC");
+    $ss_godowns = $ss_godown_result ? $ss_godown_result->fetch_all(MYSQLI_ASSOC) : [];
+
+    $ss_warehouse_result = $db_conn->query("SELECT id, code, name FROM warehouses WHERE is_active = 1 ORDER BY code ASC");
+    $ss_warehouses = $ss_warehouse_result ? $ss_warehouse_result->fetch_all(MYSQLI_ASSOC) : [];
+
+    $ss_list_stmt = $db_conn->prepare("SELECT temp_id, name, mobile_number FROM super_stockiest WHERE onboard_userTYPE = ? AND account_status = 'active' ORDER BY name ASC");
+    $ss_list_stmt->bind_param("s", $onboard_userTYPE);
+    $ss_list_stmt->execute();
+    $ss_superstockists = $ss_list_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $ss_list_stmt->close();
+
+    $ss_product_result = $db_conn->query("SELECT id, productName FROM products WHERE (temp_id NOT LIKE 'NKS-%' OR temp_id IS NULL) ORDER BY id ASC");
+    $ss_products = $ss_product_result ? $ss_product_result->fetch_all(MYSQLI_ASSOC) : [];
+
+    // Same inv_id scheme as this file's own legacy GeraHash()/CMPSS prefix.
+    function ssGeraHash(int $qtd): string {
+        $chars = '123456789';
+        $max = strlen($chars) - 1;
+        $hash = '';
+        for ($x = 1; $x <= $qtd; $x++) {
+            $hash .= substr($chars, random_int(0, $max), 1);
+        }
+        return $hash;
+    }
+
+    if ($ss_edit_mode) {
+        $ss_inv_id = $ss_header['inv_id'];
+        $ss_inv_number_val = $ss_header['inv_number'];
+        $ss_inv_date_val = $ss_header['date'];
+        $ss_godown_val = $ss_header['from_user_id'];
+        $ss_warehouse_val = $ss_header['warehouse_id'];
+        $ss_customer_val = $ss_header['to_user_id'];
+        $ss_courier_val = $ss_header['courier_charges'];
+    } else {
+        $ss_inv_id = ssGeraHash(10) . "CMPSS" . date("dmy") . date("gis");
+        $ss_inv_number_val = '';
+        $ss_inv_date_val = date('Y-m-d');
+        $ss_godown_val = $godown_id ?: '';
+        $ss_warehouse_val = '';
+        $ss_customer_val = '';
+        $ss_courier_val = 0;
+    }
+    $ss_randum_number = ssGeraHash(3);
+    $ss_username = (string)($_SESSION['LOGIN_USER'] ?? '');
+    $ss_usertype = (string)($Result_Log_users_Dtails134['usertype'] ?? '');
+    ?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Add Superstockist Invoice : <?php echo htmlspecialchars($business_name); ?></title>
+    <link rel="preconnect" href="https://fonts.gstatic.com">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css?family=Material+Icons|Material+Icons+Outlined|Material+Icons+Two+Tone|Material+Icons+Round|Material+Icons+Sharp" rel="stylesheet">
+    <link href="../../assets/plugins/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+    <link href="../../assets/plugins/perfectscroll/perfect-scrollbar.css" rel="stylesheet">
+    <link href="../../assets/plugins/pace/pace.css" rel="stylesheet">
+    <link href="../../assets/css/main.min.css" rel="stylesheet">
+    <link href="../../assets/css/custom.css" rel="stylesheet">
+    <link href="../../assets/plugins/select2/css/select2.min.css" rel="stylesheet">
+    <link rel="icon" type="image/png" sizes="32x32" href="../../assets/images/neptune.png" />
+    <style>
+        body { font-family: 'Poppins', sans-serif; }
+        .page-title-modern { background: white; border: 2px solid #e5e7eb; border-radius: 12px; padding: 20px 25px; margin-bottom: 25px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .page-title-modern h1 { color: #1e293b; font-size: 22px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 12px; }
+        .page-title-modern h1 i { color: #2563eb; font-size: 26px; }
+        .page-title-modern .menu-link { background: #2563eb; color: white; width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 20px; }
+        .form-section { background: white; border: 2px solid #e5e7eb; border-radius: 14px; padding: 28px 32px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+        .section-header { color: #475569; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 22px; display: flex; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 2px solid #f1f5f9; }
+        .section-header i { color: #2563eb; font-size: 19px; }
+        .form-label { font-weight: 600; color: #374151; margin-bottom: 8px; font-size: 13.5px; display: block; }
+        .form-label .required { color: #ef4444; margin-left: 3px; }
+        .form-control, .form-select { border: 2px solid #e5e7eb; border-radius: 9px; padding: 10px 14px; font-size: 14px; font-family: 'Poppins', sans-serif; }
+        .form-control:focus, .form-select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.1); outline: none; }
+        .form-control[disabled] { background: #f8fafc; color: #94a3b8; }
+        .balance-panel { display: flex; align-items: center; gap: 12px; background: #f0fdf4; border: 2px solid #bbf7d0; border-radius: 10px; padding: 12px 16px; margin-top: 16px; }
+        .balance-panel.danger { background: #fef2f2; border-color: #fecaca; }
+        .balance-panel.loading { background: #f8fafc; border-color: #e2e8f0; }
+        .balance-panel-amount { font-size: 19px; font-weight: 700; color: #059669; }
+        .balance-panel.danger .balance-panel-amount { color: #dc2626; }
+        .balance-panel-note { font-size: 12.5px; color: #64748b; }
+        .product-add-grid { display: grid; grid-template-columns: 2fr .8fr .9fr .8fr auto; gap: 14px; align-items: end; }
+        .ss-product-add-grid { grid-template-columns: 1.8fr .7fr .7fr .9fr .7fr .8fr auto; }
+        @media (max-width: 900px) { .product-add-grid { grid-template-columns: 1fr 1fr; } }
+        .avail-chip { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; background: #d1fae5; color: #065f46; }
+        .avail-chip.none { background: #f1f5f9; color: #94a3b8; }
+        .qty-over-avail { color: #b45309; font-weight: 600; }
+        .btn-add-cart { background: #2563eb; color: #fff; border: none; border-radius: 9px; padding: 10px 18px; font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap; }
+        .btn-add-cart:hover { background: #1d4ed8; }
+        .cart-table { width: 100%; border-collapse: collapse; margin-top: 18px; }
+        .cart-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: #64748b; border-bottom: 2px solid #e5e7eb; padding: 8px 10px; }
+        .cart-table td { padding: 10px; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+        .cart-table .num { text-align: right; }
+        .cart-empty { text-align: center; color: #94a3b8; padding: 22px 0; }
+        .row-remove { color: #ef4444; cursor: pointer; background: none; border: none; font-size: 13px; font-weight: 600; }
+        .summary-card { background: #f8fafc; border: 2px solid #e2e8f0; border-radius: 12px; padding: 22px; margin-top: 10px; }
+        .summary-row { display: flex; justify-content: space-between; padding: 7px 0; font-size: 14px; }
+        .summary-row.total { border-top: 2px solid #e2e8f0; margin-top: 6px; padding-top: 12px; font-size: 19px; font-weight: 700; color: #059669; }
+        .btn-create { background: #10b981; color: #fff; border: none; border-radius: 10px; padding: 14px 30px; font-weight: 700; font-size: 15px; cursor: pointer; margin-top: 16px; }
+        .btn-create:hover { background: #059669; }
+        .btn-create:disabled { background: #cbd5e1; cursor: not-allowed; }
+        .draft-banner { background: #fffbeb; border: 2px solid #fde68a; border-radius: 10px; padding: 12px 16px; margin-bottom: 18px; font-size: 13.5px; color: #92400e; }
+        #createStatus { margin-top: 14px; font-size: 13.5px; }
+        #createStatus .err { color: #dc2626; font-weight: 600; }
+        #createStatus .ok { color: #059669; font-weight: 600; }
+        .select2-container { width: 100% !important; }
+    </style>
+</head>
+<body>
+<div class="app align-content-stretch d-flex flex-wrap">
+    <div class="app-sidebar">
+        <?php include("logo.php"); ?>
+        <?php include("femi_menu.php"); ?>
+    </div>
+    <div class="app-container">
+        <?php include("app-header.php"); ?>
+        <div class="app-content">
+            <div class="content-wrapper">
+                <div class="container-fluid">
+
+                    <div class="page-title-modern">
+                        <h1><i class="material-icons">receipt_long</i> <?php echo $ss_edit_mode ? 'Continue Draft Invoice' : 'Add Superstockist Invoice'; ?></h1>
+                        <a href="user-manage-invoice?invuser=super_stockiest" class="menu-link" title="Manage Invoices"><i class="material-icons">list_alt</i></a>
+                    </div>
+
+                    <?php if (!empty($_GET['drafted'])): ?>
+                    <div class="draft-banner" style="background:#e8f5e9;border-color:#66bb6a;">
+                        <i class="material-icons" style="vertical-align:middle;font-size:18px;color:#2e7d32;">check_circle</i>
+                        Draft saved. Nothing has been deducted yet — go to <a href="user-manage-invoice.php?invuser=super_stockiest">Manage Invoice</a> and click Confirm when ready to finalize.
+                    </div>
+                    <?php endif; ?>
+                    <?php if ($ss_edit_mode): ?>
+                    <div class="draft-banner">
+                        <i class="material-icons" style="vertical-align:middle;font-size:18px;">info</i>
+                        This draft already has <?php echo count($ss_items); ?> item(s) saved. Company Profile, Warehouse and Super Stockist are locked to match the saved items — add more products below, then Save as Draft. Confirm the invoice (deduct stock &amp; balance) from the Manage Invoice list when ready.
+                    </div>
+                    <?php endif; ?>
+
+                    <input type="hidden" id="f_inv_id" value="<?php echo htmlspecialchars($ss_inv_id); ?>">
+                    <input type="hidden" id="f_randum_number" value="<?php echo htmlspecialchars($ss_randum_number); ?>">
+                    <input type="hidden" id="f_username" value="<?php echo htmlspecialchars($ss_username); ?>">
+                    <input type="hidden" id="f_usertype" value="<?php echo htmlspecialchars($ss_usertype); ?>">
+                    <input type="hidden" id="f_edit_mode" value="<?php echo $ss_edit_mode ? '1' : '0'; ?>">
+
+                    <div class="form-section">
+                        <div class="section-header"><i class="material-icons">edit_document</i> Invoice Details</div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Invoice Number <span class="required">*</span></label>
+                                <input type="text" id="inv_number" class="form-control" placeholder="Enter invoice number" value="<?php echo htmlspecialchars($ss_inv_number_val); ?>">
+                                <div id="invNumberHint" class="field-hint"></div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Invoice Date <span class="required">*</span></label>
+                                <input type="date" id="inv_date" class="form-control" value="<?php echo htmlspecialchars($ss_inv_date_val); ?>" max="<?php echo date('Y-m-d'); ?>">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Company Profile <span class="required">*</span></label>
+                                <select id="godownid" class="form-control" <?php echo $ss_edit_mode ? 'disabled' : ''; ?>>
+                                    <option value="" hidden>Select Company Profile</option>
+                                    <?php foreach ($ss_godowns as $g): ?>
+                                        <option value="<?php echo (int)$g['id']; ?>" <?php echo ((string)$g['id'] === (string)$ss_godown_val) ? 'selected' : ''; ?>><?php echo htmlspecialchars($g['gname']); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Warehouse (physical) <span class="required">*</span></label>
+                                <select id="warehouse_id" class="form-control" <?php echo $ss_edit_mode ? 'disabled' : ''; ?>>
+                                    <option value="" hidden>Select</option>
+                                    <?php foreach ($ss_warehouses as $w): ?>
+                                        <option value="<?php echo (int)$w['id']; ?>" <?php echo ((string)$w['id'] === (string)$ss_warehouse_val) ? 'selected' : ''; ?>><?php echo htmlspecialchars($w['code'] . ($w['name'] ? ' - ' . $w['name'] : '')); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Super Stockist <span class="required">*</span></label>
+                                <select id="customer_id" class="form-control ss-select" <?php echo $ss_edit_mode ? 'disabled' : ''; ?>>
+                                    <option value="" hidden>Select Super Stockist</option>
+                                    <?php foreach ($ss_superstockists as $s): ?>
+                                        <option value="<?php echo htmlspecialchars($s['temp_id']); ?>" <?php echo ($s['temp_id'] === $ss_customer_val) ? 'selected' : ''; ?>><?php echo htmlspecialchars(strtoupper($s['name']) . ' — ' . $s['mobile_number']); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <div id="balanceContainer" style="display:none;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-section">
+                        <div class="section-header"><i class="material-icons">add_shopping_cart</i> Add Products</div>
+                        <div class="product-add-grid ss-product-add-grid">
+                            <div>
+                                <label class="form-label">Product <span class="required">*</span></label>
+                                <select id="pr_id" class="form-control product-select">
+                                    <option value="" hidden>— Select Product —</option>
+                                    <?php foreach ($ss_products as $p): ?>
+                                        <option value="<?php echo (int)$p['id']; ?>"><?php echo htmlspecialchars($p['productName']); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="form-label">Available</label>
+                                <input type="text" id="availQty" class="form-control" readonly placeholder="—">
+                            </div>
+                            <div>
+                                <label class="form-label">Qty <span class="required">*</span></label>
+                                <input type="number" min="0" step="any" id="qty" class="form-control" placeholder="0">
+                            </div>
+                            <div>
+                                <label class="form-label">Rate (₹) <span class="required">*</span></label>
+                                <input type="number" min="0" step="any" id="amount" class="form-control" placeholder="0.00">
+                            </div>
+                            <div>
+                                <label class="form-label">Disc (%)</label>
+                                <input type="number" min="0" step="any" id="discount_percentage" class="form-control" placeholder="0" value="0">
+                            </div>
+                            <div>
+                                <label class="form-label">Disc (₹)</label>
+                                <input type="number" min="0" step="any" id="discount_amount" class="form-control" placeholder="0.00" value="0">
+                            </div>
+                            <div>
+                                <button type="button" class="btn-add-cart" id="addToCartBtn"><i class="material-icons" style="font-size:16px;vertical-align:middle;">add</i> Add</button>
+                            </div>
+                        </div>
+                        <div id="addError" style="margin-top:10px;display:none;color:#dc2626;font-size:13px;"></div>
+
+                        <table class="cart-table">
+                            <thead>
+                                <tr><th>#</th><th>Product</th><th class="num">Available</th><th class="num">Qty</th><th class="num">Rate (₹)</th><th class="num">Disc (%)</th><th class="num">Disc (₹)</th><th class="num">Amount (₹)</th><th></th></tr>
+                            </thead>
+                            <tbody id="cartBody"></tbody>
+                        </table>
+                        <div id="cartEmpty" class="cart-empty">No items added yet.</div>
+
+                        <div class="summary-card">
+                            <div class="summary-row"><span>Total Items</span><span id="sumItems">0</span></div>
+                            <div class="summary-row"><span>Total Quantity</span><span id="sumQty">0</span></div>
+                            <div class="summary-row"><span>Subtotal</span><span id="sumSubtotal">₹0.00</span></div>
+                            <div class="summary-row"><span>Item Discount</span><span id="sumDiscount">₹0.00</span></div>
+                            <div class="summary-row">
+                                <span style="display:flex;flex-direction:column;gap:3px;">
+                                    <span style="display:flex;align-items:center;gap:6px;"><i class="material-icons" style="font-size:17px;color:#64748b;">local_shipping</i> Courier Charges (₹)</span>
+                                    <span style="font-size:11px;color:#94a3b8;font-weight:400;">Collected separately via receipt</span>
+                                </span>
+                                <span><input type="number" min="0" step="any" id="courier_charges" class="form-control" style="width:140px;display:inline-block;" value="<?php echo htmlspecialchars((string)$ss_courier_val); ?>"></span>
+                            </div>
+                            <div class="summary-row total"><span>Grand Total</span><span id="sumTotal">₹0.00</span></div>
+                            <div class="summary-row" id="balanceRow" style="display:none;">
+                                <span style="color:#0369a1;"><i class="material-icons" style="font-size:15px;vertical-align:middle;margin-right:3px;">account_balance_wallet</i> Advance Balance</span>
+                                <span id="sumBalance" style="color:#0369a1;">—</span>
+                            </div>
+                            <div class="summary-row" id="balanceAfterRow" style="display:none;border-top:2px dashed #e2e8f0;margin-top:6px;padding-top:10px;">
+                                <span>Balance After Invoice</span>
+                                <span id="sumBalanceAfter">—</span>
+                            </div>
+                        </div>
+
+                        <button type="button" class="btn-create" id="createInvoiceBtn" disabled>
+                            <i class="material-icons" style="vertical-align:middle;">save</i> Save as Draft
+                        </button>
+                        <div id="createStatus"></div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
+<script src="../../assets/plugins/bootstrap/js/popper.min.js"></script>
+<script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
+<script src="../../assets/plugins/perfectscroll/perfect-scrollbar.min.js"></script>
+<script src="../../assets/plugins/pace/pace.min.js"></script>
+<script src="../../assets/js/main.min.js"></script>
+<script src="../../assets/js/custom.js"></script>
+<script src="../../assets/plugins/select2/js/select2.full.min.js"></script>
+<script>
+$('.ss-select, .product-select').select2({ placeholder: 'Search...', allowClear: true, width: '100%' });
+
+// Items already saved in a previous session for this draft (edit mode) —
+// shown in the cart as read-only rows (already committed server-side,
+// can't be removed from here — use Manage Invoice to delete a saved item).
+var savedItems = <?php echo json_encode(array_map(function ($it) {
+    return [
+        'productName' => $it['productName'],
+        'qty' => (float)$it['qty'],
+        'amount' => (float)$it['amount'],
+        'discount_percentage' => (float)$it['discount_percentage'],
+        'discount_amount' => (float)($it['discount_amount'] ?? 0),
+        'subtotal' => (float)$it['subtotal'],
+    ];
+}, $ss_items)); ?>;
+var savedSubtotal = savedItems.reduce(function (s, r) { return s + r.subtotal; }, 0);
+
+var cart = [];
+var INV_ID = document.getElementById('f_inv_id').value;
+var RANDUM_NUMBER = document.getElementById('f_randum_number').value;
+var USERNAME = document.getElementById('f_username').value;
+var USERTYPE = document.getElementById('f_usertype').value;
+var EDIT_MODE = document.getElementById('f_edit_mode').value === '1';
+
+// ── Auto-suggest next invoice number (same endpoint/logic the legacy page
+// uses — napkin/diaper prefix decided by whichever product is picked first;
+// re-suggested whenever the product changes, but only while the field still
+// holds an auto-suggested value or is empty — stops the moment the user
+// types their own number). Skipped entirely in edit mode: a saved draft
+// already has its real invoice number. ──
+var invNumberAutoFilled = !EDIT_MODE;
+document.getElementById('inv_number').addEventListener('input', function () {
+    invNumberAutoFilled = false;
+    var v = this.value.trim();
+    var hint = document.getElementById('invNumberHint');
+    if (!v) { hint.innerHTML = ''; return; }
+    fetch('loadInvoiceNumberUSER.php?q=' + encodeURIComponent(v))
+        .then(function (r) { return r.text(); })
+        .then(function (html) { hint.innerHTML = html; })
+        .catch(function () {});
+});
+
+function invNumberSuggest(productId) {
+    var invField = document.getElementById('inv_number');
+    if (EDIT_MODE || (invField.value.trim() !== '' && !invNumberAutoFilled)) { return; }
+    var url = 'load_next_invoice_number.php?invuser=super_stockiest' + (productId ? '&pid=' + encodeURIComponent(productId) : '');
+    fetch(url)
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (data && data.number && (invField.value.trim() === '' || invNumberAutoFilled)) {
+                invField.value = data.number;
+                invNumberAutoFilled = true;
+                var v = data.number;
+                fetch('loadInvoiceNumberUSER.php?q=' + encodeURIComponent(v))
+                    .then(function (r) { return r.text(); })
+                    .then(function (html) { document.getElementById('invNumberHint').innerHTML = html; })
+                    .catch(function () {});
+            }
+        })
+        .catch(function () {});
+}
+invNumberSuggest();
+
+// ── Product list: Available qty + Superstockist rate, for the Company
+// Profile + Warehouse currently picked (get-ss-invoice-products.php).
+// Re-fetched whenever either changes; zero-stock products stay in the list
+// (a draft is demand-first — see that endpoint's own comment) with
+// Available: 0, never filtered out or capped against. ──
+var ssProductList = [];
+function reloadSsProductList() {
+    var godownId = document.getElementById('godownid').value;
+    var warehouseId = document.getElementById('warehouse_id').value;
+    var $sel = $('#pr_id');
+    var keepValue = $sel.val();
+    if (!godownId) { return; }
+    var url = 'get-ss-invoice-products.php?godown_id=' + encodeURIComponent(godownId) +
+        (warehouseId ? '&warehouse_id=' + encodeURIComponent(warehouseId) : '');
+    fetch(url)
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            ssProductList = data || [];
+            var opts = '<option value="" hidden>— Select Product —</option>';
+            ssProductList.forEach(function (p) {
+                opts += '<option value="' + p.product_id + '" data-avail="' + p.available_qty + '" data-rate="' + (p.rate || 0) + '">' + escSsHtml(p.productName) + '</option>';
+            });
+            $sel.html(opts);
+            if (keepValue && ssProductList.some(function (p) { return String(p.product_id) === String(keepValue); })) {
+                $sel.val(keepValue);
+            }
+            $sel.trigger('change');
+        })
+        .catch(function () {});
+}
+function escSsHtml(str) { return $('<div>').text(str == null ? '' : str).html(); }
+$('#godownid, #warehouse_id').on('change', reloadSsProductList);
+if (document.getElementById('godownid').value) { reloadSsProductList(); }
+
+// ── Auto-fill Available + Rate when a product is picked, from the already-loaded list above. ──
+$('#pr_id').on('change', function () {
+    var pid = this.value;
+    document.getElementById('availQty').value = '';
+    document.getElementById('amount').value = '';
+    if (!pid) { return; }
+    invNumberSuggest(pid);
+    var match = ssProductList.find(function (p) { return String(p.product_id) === String(pid); });
+    if (match) {
+        document.getElementById('availQty').value = match.available_qty;
+        document.getElementById('amount').value = Number(match.rate || 0).toFixed(2);
+    }
+});
+
+// ── Disc(%) <-> Disc(₹) two-way sync, same convention as add-tp-invoice.php ──
+function ssGross() {
+    return (parseFloat(document.getElementById('qty').value) || 0) * (parseFloat(document.getElementById('amount').value) || 0);
+}
+$('#discount_percentage').on('input', function () {
+    document.getElementById('discount_amount').value = (ssGross() * (parseFloat(this.value) || 0) / 100).toFixed(2);
+});
+$('#discount_amount').on('input', function () {
+    var gross = ssGross();
+    document.getElementById('discount_percentage').value = gross > 0 ? ((parseFloat(this.value) || 0) / gross * 100).toFixed(2) : '';
+});
+$('#qty, #amount').on('input', function () {
+    // Keep Disc(₹) in step with the line's own gross as Qty/Rate change,
+    // driven off whichever discount field the user actually typed last —
+    // Disc(%) is the more stable anchor (a rupee amount means nothing once
+    // qty/rate change under it).
+    document.getElementById('discount_percentage').dispatchEvent(new Event('input'));
+});
+
+// ── Advance balance panel (SS requires advance payment — reuses get-advance-balance.php) ──
+var currentBalance = null; // null = not loaded yet; also feeds the summary card's Advance Balance/Balance After Invoice rows
+function refreshBalance() {
+    var ssId = document.getElementById('customer_id').value;
+    var godownId = document.getElementById('godownid').value;
+    var $box = $('#balanceContainer');
+    currentBalance = null;
+    if (!ssId) { $box.hide(); recalcSummary(); return; }
+    $box.show().html('<div class="balance-panel loading"><div>Checking advance balance…</div></div>');
+    if (!godownId) {
+        $box.html('<div class="balance-panel"><div class="balance-panel-note">Pick a Company Profile to check advance balance.</div></div>');
+        recalcSummary();
+        return;
+    }
+    var body = new URLSearchParams();
+    body.append('customer_id', ssId);
+    body.append('customer_type', 'super_stockiest');
+    body.append('to_user_id', godownId);
+    fetch('get-advance-balance.php', { method: 'POST', body: body })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (data.can_proceed) {
+                currentBalance = Number(data.balance) || 0;
+                $box.html('<div class="balance-panel"><div><div class="balance-panel-amount">₹' +
+                    currentBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 }) +
+                    '</div><div class="balance-panel-note">Available advance balance</div></div></div>');
+            } else {
+                currentBalance = 0;
+                $box.html('<div class="balance-panel danger"><div><div class="balance-panel-amount">₹0.00</div>' +
+                    '<div class="balance-panel-note">' + (data.message || 'No advance balance available.') + '</div></div></div>');
+            }
+            recalcSummary();
+        })
+        .catch(function () { $box.hide(); recalcSummary(); });
+}
+$('#customer_id').on('change', refreshBalance);
+$('#godownid').on('change', refreshBalance);
+if (EDIT_MODE) { refreshBalance(); }
+
+// ── Cart ──
+function fmt(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+function availChip(avail) {
+    if (avail === null || avail === undefined || avail === '') { return '—'; }
+    return '<span class="avail-chip' + (Number(avail) > 0 ? '' : ' none') + '">' + avail + '</span>';
+}
+function renderCart() {
+    var $body = $('#cartBody').empty();
+    var rowNum = 0;
+    if (cart.length === 0 && savedItems.length === 0) {
+        $('#cartEmpty').show();
+    } else {
+        $('#cartEmpty').hide();
+        savedItems.forEach(function (row) {
+            rowNum++;
+            $body.append(
+                '<tr style="opacity:.65;"><td>' + rowNum + '</td>' +
+                '<td>' + row.productName + ' <span style="font-size:11px;color:#64748b;">(saved)</span></td>' +
+                '<td class="num">—</td>' +
+                '<td class="num">' + row.qty + '</td>' +
+                '<td class="num">' + fmt(row.amount) + '</td>' +
+                '<td class="num">' + row.discount_percentage + '%</td>' +
+                '<td class="num">' + fmt(row.discount_amount) + '</td>' +
+                '<td class="num">' + fmt(row.subtotal) + '</td>' +
+                '<td></td></tr>'
+            );
+        });
+        cart.forEach(function (row, idx) {
+            rowNum++;
+            var qtyCell = row.qty + (Number(row.qty) > Number(row.avail) ? ' <span class="qty-over-avail" title="Exceeds current stock — Auto Transfer can bring more in before you Confirm">⚠</span>' : '');
+            $body.append(
+                '<tr><td>' + rowNum + '</td>' +
+                '<td>' + row.productName + '</td>' +
+                '<td class="num">' + availChip(row.avail) + '</td>' +
+                '<td class="num">' + qtyCell + '</td>' +
+                '<td class="num">' + fmt(row.amount) + '</td>' +
+                '<td class="num">' + row.discount_percentage + '%</td>' +
+                '<td class="num">' + fmt(row.discount_amount) + '</td>' +
+                '<td class="num">' + fmt(row.subtotal) + '</td>' +
+                '<td><button type="button" class="row-remove" data-idx="' + idx + '">Remove</button></td></tr>'
+            );
+        });
+    }
+    recalcSummary();
+}
+$('#cartBody').on('click', '.row-remove', function () {
+    cart.splice($(this).data('idx'), 1);
+    renderCart();
+});
+
+function recalcSummary() {
+    var allRows = savedItems.concat(cart);
+    var itemCount = allRows.length;
+    var totalQty = allRows.reduce(function (s, r) { return s + (Number(r.qty) || 0); }, 0);
+    var subtotal = savedSubtotal + cart.reduce(function (s, r) { return s + r.subtotal; }, 0);
+    var discount = allRows.reduce(function (s, r) { return s + (Number(r.discount_amount) || 0); }, 0);
+    var courier = parseFloat(document.getElementById('courier_charges').value) || 0;
+    var grandTotal = subtotal + courier;
+
+    document.getElementById('sumItems').textContent = itemCount;
+    document.getElementById('sumQty').textContent = totalQty;
+    document.getElementById('sumSubtotal').textContent = fmt(subtotal);
+    document.getElementById('sumDiscount').textContent = fmt(discount);
+    document.getElementById('sumTotal').textContent = fmt(grandTotal);
+
+    if (currentBalance === null) {
+        $('#balanceRow, #balanceAfterRow').hide();
+    } else {
+        $('#balanceRow, #balanceAfterRow').show();
+        document.getElementById('sumBalance').textContent = fmt(currentBalance);
+        var after = currentBalance - grandTotal;
+        var $after = $('#sumBalanceAfter').text(fmt(after));
+        $after.css('color', after < 0 ? '#dc2626' : '#059669');
+    }
+
+    document.getElementById('createInvoiceBtn').disabled = (cart.length === 0 && savedItems.length === 0);
+}
+document.getElementById('courier_charges').addEventListener('input', recalcSummary);
+renderCart();
+
+function showSsAddError(msg) { $('#addError').show().text(msg); }
+function hideSsAddError() { $('#addError').hide(); }
+
+document.getElementById('addToCartBtn').addEventListener('click', function () {
+    hideSsAddError();
+    var prSelect = document.getElementById('pr_id');
+    var prId = prSelect.value;
+    var productName = prSelect.options[prSelect.selectedIndex] ? prSelect.options[prSelect.selectedIndex].text : '';
+    var avail = document.getElementById('availQty').value === '' ? null : (parseFloat(document.getElementById('availQty').value) || 0);
+    var qty = parseFloat(document.getElementById('qty').value) || 0;
+    var amount = parseFloat(document.getElementById('amount').value) || 0;
+    var discPct = parseFloat(document.getElementById('discount_percentage').value) || 0;
+    var discAmt = parseFloat(document.getElementById('discount_amount').value) || 0;
+
+    if (!prId) { showSsAddError('Please select a product.'); return; }
+    if (qty <= 0) { showSsAddError('Quantity must be at least 1.'); return; }
+    if (amount < 0) { showSsAddError('Please enter a valid rate.'); return; }
+    // Qty is intentionally NOT capped against Available here — a draft
+    // Superstockist invoice is demand-first (2026-12-29); exceeding current
+    // stock is normal and expected (Auto Transfer brings more in before
+    // Confirm). A soft ⚠ marker shows on the row instead of blocking it.
+    if (discAmt > qty * amount) { showSsAddError('Discount cannot exceed the line amount.'); return; }
+    if (cart.some(function (r) { return r.pr_id === prId; })) {
+        showSsAddError('This product is already in the cart — remove it first to change the quantity.');
+        return;
+    }
+
+    var totalAmount = parseFloat((amount * qty).toFixed(2));
+    discAmt = parseFloat(discAmt.toFixed(2));
+    var subtotal = parseFloat(Math.max(0, totalAmount - discAmt).toFixed(2));
+
+    cart.push({
+        pr_id: prId, productName: productName, avail: avail, qty: qty, amount: amount,
+        discount_percentage: discPct, discount_amount: discAmt, subtotal: subtotal
+    });
+    renderCart();
+
+    // Reset the add-product row for the next item.
+    prSelect.value = '';
+    $(prSelect).val('').trigger('change.select2');
+    document.getElementById('availQty').value = '';
+    document.getElementById('qty').value = '';
+    document.getElementById('amount').value = '';
+    document.getElementById('discount_percentage').value = '0';
+    document.getElementById('discount_amount').value = '0';
+});
+
+// ── Create Invoice: sequential fetch() to the existing, unmodified backend ──
+function setFormDisabled(disabled) {
+    ['inv_number', 'inv_date', 'courier_charges'].forEach(function (id) {
+        document.getElementById(id).disabled = disabled;
+    });
+    document.getElementById('addToCartBtn').disabled = disabled;
+    document.getElementById('createInvoiceBtn').disabled = disabled;
+}
+
+document.getElementById('createInvoiceBtn').addEventListener('click', function () {
+    var invNumber = document.getElementById('inv_number').value.trim();
+    var godownId = document.getElementById('godownid').value;
+    var warehouseId = document.getElementById('warehouse_id').value;
+    var customerId = document.getElementById('customer_id').value;
+    var invDate = document.getElementById('inv_date').value;
+
+    if (!invNumber || !godownId || !warehouseId || !customerId || !invDate) {
+        alert('Please fill Invoice Number, Company Profile, Warehouse, Super Stockist and Date before creating the invoice.');
+        return;
+    }
+    if (cart.length === 0 && savedItems.length === 0) {
+        alert('Add at least one product first.');
+        return;
+    }
+    if (!confirm('Save this draft with ' + (cart.length + savedItems.length) + ' product(s)? Stock and balance are only deducted later, when you Confirm the invoice from Manage Invoice.')) {
+        return;
+    }
+
+    setFormDisabled(true);
+    var $status = $('#createStatus').html('Saving draft…');
+
+    function addItem(row) {
+        var body = new URLSearchParams();
+        body.append('randum_number', RANDUM_NUMBER);
+        body.append('inv_id', INV_ID);
+        body.append('invuser', 'super_stockiest');
+        body.append('username', USERNAME);
+        body.append('usertype', USERTYPE);
+        body.append('inv_number', invNumber);
+        body.append('warehouse_id', warehouseId);
+        body.append('godownid', godownId);
+        body.append('customer_id', customerId);
+        body.append('date', invDate);
+        body.append('pr_id', row.pr_id);
+        body.append('amount', row.amount);
+        body.append('qty', row.qty);
+        body.append('discount_percentage', row.discount_percentage);
+        return fetch('user-invoice-action.php', { method: 'POST', body: body })
+            .then(function (r) { return r.text(); })
+            .then(function (text) {
+                if (text.indexOf('AddedSuccess=1') !== -1) { return { ok: true }; }
+                if (text.indexOf('InvalidStock=1') !== -1) { return { ok: false, reason: 'Insufficient stock for ' + row.productName }; }
+                if (text.indexOf('ItemAlreadyExists=1') !== -1) { return { ok: false, reason: row.productName + ' was already added' }; }
+                if (text.indexOf('not authorized to use this company profile') !== -1) { return { ok: false, reason: 'Not authorized to use this Company Profile' }; }
+                return { ok: false, reason: 'Could not add ' + row.productName + ' (unexpected response)' };
+            });
+    }
+
+    (async function () {
+        for (var i = 0; i < cart.length; i++) {
+            $status.html('Adding item ' + (i + 1) + ' of ' + cart.length + ': ' + cart[i].productName + '…');
+            var result = await addItem(cart[i]);
+            if (!result.ok) {
+                // A header row only exists server-side once at least one item
+                // has actually been committed this session (or already
+                // existed from a prior one, via EDIT_MODE) — if THIS is the
+                // very first item attempted and it fails, user-invoice-action.php
+                // rolls back its own header insert too, so there is nothing
+                // to "reload to continue" into; just let the user fix this
+                // item (change qty/warehouse) and retry in place.
+                var hasServerDraft = EDIT_MODE || i > 0;
+                $status.html('<span class="err">Stopped: ' + result.reason + '.</span> ' +
+                    (hasServerDraft
+                        ? ((i > 0 ? (i + ' item(s) were already saved as a draft — ') : '') +
+                           '<a href="user-invoice-add.php?InvoiceID=' + btoa(INV_ID) + '&invuser=super_stockiest&action=edit">reload to continue</a>.')
+                        : ' Nothing has been saved yet — adjust the quantity or pick a different Warehouse/Company Profile for this product, then try again.'));
+                setFormDisabled(false);
+                return;
+            }
+        }
+
+        $status.html('<span class="ok">Draft saved — opening Manage Invoice…</span>');
+        window.location.href = 'user-manage-invoice.php?invuser=super_stockiest&DraftSaved=1';
+    })();
+});
+</script>
+</body>
+</html>
+<?php
+    exit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">

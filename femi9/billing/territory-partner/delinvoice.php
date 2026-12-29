@@ -69,6 +69,21 @@ if ($invtype === 'shop') {
             $s->bind_param('s', $invid);
             $s->execute(); $s->close();
 
+            // An empty draft deleted here may be the very invoice a field/DM
+            // order (manage-orders.php) was converted to — order-to-invoice-
+            // action.php / convert-order-invoice.php stamp tp_orders.invoiced_inv_id
+            // onto it. Without this, that order is left pointing at a deleted
+            // invoice forever: "Continue Invoice" opens shop-invoice-add.php
+            // with nothing to load (blank District/Shop/cart, Invoice Date
+            // shows 01/Jan/1970 from strtotime() on a missing row). Clearing
+            // it back to NULL returns the order to "not yet converted" so the
+            // TP can invoice it again. Found 2026-12-29 — 119 tp_orders rows
+            // already stuck this way at the time of this fix (pre-existing,
+            // not newly introduced).
+            $s = $db_conn->prepare("UPDATE tp_orders SET invoiced_inv_id=NULL, invoiced_at=NULL WHERE invoiced_inv_id=?");
+            $s->bind_param('s', $invid);
+            $s->execute(); $s->close();
+
             $db_conn->commit();
         } catch (\Throwable $e) {
             $db_conn->rollback();

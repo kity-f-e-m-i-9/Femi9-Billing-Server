@@ -134,17 +134,68 @@ if ($updatestatus === 'reject') {
 // ─────────────────────────────────────────────────────────────────────────────
 if ($updatestatus === 'accept') {
 
+    // Stock must come back to wherever it originally went out from — the
+    // same godown AND the same warehouse the original invoice used (2026-12-29,
+    // user correction: "enna godown la irunthu product pogutho anga than stock
+    // varum" — not a fixed destination). The godown part (to_usertype/to_userid)
+    // is already correct as inherited from the return header. The warehouse
+    // isn't on user_return_stock at all, so resolve it from the original
+    // invoice: user_return_stock.invnumber actually stores that invoice's
+    // inv_id (confirmed against real data), which joins straight to
+    // user_invoice.inv_id/warehouse_id. Older invoices predating warehouse
+    // tracking have a null warehouse_id there too — in that case just fall
+    // back to today's existing warehouse-less (null) behavior.
+    $returnToUsertype  = $to_usertype;
+    $returnToUserid    = $to_userid;
+    $returnWarehouseId = null;
+    $invStmt = $db_conn->prepare("SELECT warehouse_id FROM user_invoice WHERE inv_id = ? LIMIT 1");
+    $invStmt->bind_param('s', $returnHeader['invnumber']);
+    $invStmt->execute();
+    $origInvoice = $invStmt->get_result()->fetch_assoc();
+    $invStmt->close();
+    if ($origInvoice && !empty($origInvoice['warehouse_id'])) {
+        $returnWarehouseId = (int) $origInvoice['warehouse_id'];
+    }
+
     $db_conn->begin_transaction();
     try {
         foreach ($items as $item) {
             $prid = (int) $item['prid'];
             $qty  = (int) $item['qty'];
 
+            // acceptReturn() requires an existing stock row at the exact
+            // (product, user, warehouse) triple — unlike credit(), it never
+            // auto-creates one. A product may never have been stocked at
+            // this exact warehouse before; seed a zero row so routing the
+            // return to the original invoice's own warehouse doesn't fail
+            // the whole accept with a missing-row error.
+            if ($returnWarehouseId !== null) {
+                $seedCheck = $db_conn->prepare(
+                    "SELECT 1 FROM stock WHERE product_id = ? AND user_type = ? AND user_id = ? AND warehouse_id = ? LIMIT 1"
+                );
+                $seedCheck->bind_param('issi', $prid, $returnToUsertype, $returnToUserid, $returnWarehouseId);
+                $seedCheck->execute();
+                $exists = $seedCheck->get_result()->fetch_assoc();
+                $seedCheck->close();
+                if (!$exists) {
+                    $seedIns = $db_conn->prepare(
+                        "INSERT INTO stock
+                            (product_id, opening_qty, opening_date, input_qty, sales_qty,
+                             sent_qty, returnqty, closing_qty, user_type, user_id, warehouse_id, updated_at)
+                         VALUES (?, 0, CURDATE(), 0, 0, 0, 0, 0, ?, ?, ?, NOW())"
+                    );
+                    $seedIns->bind_param('issi', $prid, $returnToUsertype, $returnToUserid, $returnWarehouseId);
+                    $seedIns->execute();
+                    $seedIns->close();
+                }
+            }
+
             // Credit receiver's input_qty ↑ and closing_qty ↑ (goods physically returned)
             $acceptResult = $stockService->acceptReturn(
-                $prid, $to_usertype, $to_userid,
+                $prid, $returnToUsertype, $returnToUserid,
                 $qty, $returnid, $createdBy,
-                true // externalTransaction
+                true, // externalTransaction
+                $returnWarehouseId
             );
             if (empty($acceptResult['success'])) {
                 throw new \RuntimeException(
