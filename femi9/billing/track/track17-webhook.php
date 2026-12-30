@@ -35,31 +35,43 @@ function track17WebhookRespond($ok, $message) {
     exit;
 }
 
-if (!is_array($payload) || !isset($payload['data']) || !isset($payload['event'])) {
+if (!is_array($payload) || !isset($payload['data'])) {
     track17WebhookRespond(false, 'Invalid payload');
 }
 
-// Signature check per 17Track's docs: sha256("<event>/<data-json>/<secret>")
-// must equal the payload's own "sign". The secret is assumed to be the same
-// access key used as the 17token header elsewhere in this app
-// (TRACK17_API_KEY) — if 17Track actually uses a separate webhook-specific
-// secret, every request will fail this check and get logged below with
-// both hashes, which is exactly the evidence needed to fix the assumption
-// once a real webhook delivery is seen (only possible once this is live,
-// since 17Track can't reach a localhost URL).
-$secret = $_ENV['TRACK17_API_KEY'] ?? '';
-$dataRaw = json_encode($payload['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-$expectedSign = hash('sha256', $payload['event'] . '/' . $dataRaw . '/' . $secret);
-$givenSign = $payload['sign'] ?? '';
-$signOk = $givenSign !== '' && hash_equals($expectedSign, $givenSign);
+// Two accepted ways in: (A) a trusted relay carrying our own shared secret
+// in a header, since 17Track's own account-level webhook slot is already
+// used by another system (Lumi9) and that system's own handler re-POSTs
+// (relays) the data to us instead — a relayed request may not preserve
+// 17Track's exact raw JSON bytes, so the strict signature check below can't
+// be required of it; or (B) 17Track calling this URL directly in the
+// future, verified the normal way.
+$relayKey = $_ENV['TRACK17_WEBHOOK_RELAY_KEY'] ?? '';
+$givenRelayKey = $_SERVER['HTTP_X_WEBHOOK_RELAY_KEY'] ?? '';
+$relayOk = $relayKey !== '' && $givenRelayKey !== '' && hash_equals($relayKey, $givenRelayKey);
 
-if (!$signOk) {
-    @file_put_contents(
-        $logDir . '/track17-webhook.log',
-        '[' . date('Y-m-d H:i:s') . "] SIGNATURE MISMATCH expected=$expectedSign given=$givenSign\n",
-        FILE_APPEND
-    );
-    track17WebhookRespond(false, 'Signature mismatch');
+if (!$relayOk) {
+    // Signature check per 17Track's docs: sha256("<event>/<data-json>/<secret>")
+    // must equal the payload's own "sign". The secret is assumed to be the
+    // same access key used as the 17token header elsewhere in this app
+    // (TRACK17_API_KEY) — if 17Track actually uses a separate webhook-specific
+    // secret, every request will fail this check and get logged below with
+    // both hashes, which is exactly the evidence needed to fix the assumption
+    // once a real webhook delivery is seen.
+    $secret = $_ENV['TRACK17_API_KEY'] ?? '';
+    $dataRaw = json_encode($payload['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $expectedSign = hash('sha256', ($payload['event'] ?? '') . '/' . $dataRaw . '/' . $secret);
+    $givenSign = $payload['sign'] ?? '';
+    $signOk = $givenSign !== '' && hash_equals($expectedSign, $givenSign);
+
+    if (!$signOk) {
+        @file_put_contents(
+            $logDir . '/track17-webhook.log',
+            '[' . date('Y-m-d H:i:s') . "] SIGNATURE MISMATCH (and no valid relay key) expected=$expectedSign given=$givenSign\n",
+            FILE_APPEND
+        );
+        track17WebhookRespond(false, 'Signature mismatch');
+    }
 }
 
 $number = trim($payload['data']['number'] ?? '');
