@@ -148,12 +148,6 @@ if (!empty($poIds)) {
                                 <span class="text-muted" style="font-size:11.5px;"><?=date('d-M-Y h:i A', strtotime($r['created_at']))?></span>
                                 <?php if ($r['status'] === 'rejected' && $r['rejection_reason']): ?><br><span style="color:#991b1b;font-size:11.5px;"><?=htmlspecialchars($r['rejection_reason'])?></span><?php endif; ?>
                             </div>
-                            <?php if ($r['status'] === 'pending_review'): ?>
-                            <div class="trk-actions">
-                                <button type="button" class="trk-approve" onclick="trackApprove(<?=htmlspecialchars((string)($r['courier_payment_id']), ENT_QUOTES, 'ISO-8859-1', false)?>, <?=$r['detected_amount'] !== null ? $r['detected_amount'] : $r['required_amount']?>)">Accept</button>
-                                <button type="button" class="trk-reject" onclick="trackReject(<?=htmlspecialchars((string)($r['courier_payment_id']), ENT_QUOTES, 'ISO-8859-1', false)?>)">Reject</button>
-                            </div>
-                            <?php endif; ?>
                         </div>
                         <?php endforeach; endif; ?>
 
@@ -168,27 +162,5 @@ if (!empty($poIds)) {
     <script src="../../assets/plugins/pace/pace.min.js"></script>
     <script src="../../assets/js/main.min.js"></script>
     <script src="../../assets/js/custom.js"></script>
-    <script>
-    function trackApprove(id, suggestedAmount) {
-        var amt = prompt('Confirm the amount paid in this screenshot:', suggestedAmount);
-        if (amt === null) return;
-        $.post('received-action-ajax.php', { courier_payment_id: id, action: 'approve', confirmed_amount: amt })
-            .done(function (data) {
-                if (data.success) window.location.reload();
-                else alert(data.message || 'Action failed.');
-            })
-            .fail(function () { alert('Could not reach the server.'); });
-    }
-    function trackReject(id) {
-        var reason = prompt('Reason for rejecting this courier payment:', '');
-        if (reason === null) return;
-        $.post('received-action-ajax.php', { courier_payment_id: id, action: 'reject', reason: reason })
-            .done(function (data) {
-                if (data.success) window.location.reload();
-                else alert(data.message || 'Action failed.');
-            })
-            .fail(function () { alert('Could not reach the server.'); });
-    }
-    </script>
 </body>
 </html>

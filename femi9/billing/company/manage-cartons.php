@@ -223,7 +223,9 @@ foreach ($cartons as $c) {
                     <div class="ata-page-head">
                         <h1><i class="material-icons-outlined" style="font-size:22px;vertical-align:middle;margin-right:8px;color:var(--ata-tp-1);">inventory_2</i>Manage Cartons</h1>
                     </div>
-                    <p class="ata-intro">Standalone carton box stock — received and damaged only. Not linked to Convert Pieces &harr; Packs.</p>
+                    <p class="ata-intro">Standalone carton box stock — received and damaged only. Not linked to Convert Pieces &harr; Packs.
+                        <a href="export-carton-cover-product-stock-xlsx.php" class="btn btn-success btn-sm" style="float:right;"><i class="material-icons-outlined" style="font-size:16px;vertical-align:middle;">download</i> Export Carton/Cover/Stock (Excel)</a>
+                    </p>
 
                     <div class="ata-nav-tabs">
                         <a href="input-stock-bundles.php" class="ata-nav-tab"><i class="material-icons-outlined">add_box</i> Input Stock</a>

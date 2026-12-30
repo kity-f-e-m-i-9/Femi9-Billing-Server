@@ -292,9 +292,13 @@ function trkRenderTrackedCard($r, $productSummaries) {
         $('#trkModalDeliveryDate').val('');
         $('#trkModalRemarks').val('');
         $('#trkModalCarrierParam').val(tpPincode || '');
-        trkSetCarrierSelect(null, null);
         $('#trk17Result').hide().empty();
+        // select2 must init (lazy, first-open-only) AFTER the modal is
+        // visible — doing it while the modal is still display:none makes
+        // select2 compute a zero width at init time, breaking its dropdown
+        // permanently (it never re-measures on later opens).
         $('#trackingModal').modal('show');
+        trkSetCarrierSelect(null, null);
     }
 
     function openTrackingModal(invoiceId, invoiceNumber, existing) {
@@ -307,9 +311,9 @@ function trkRenderTrackedCard($r, $productSummaries) {
         $('#trkModalDeliveryDate').val(existing.expected_delivery_date || '');
         $('#trkModalRemarks').val(existing.remarks || '');
         $('#trkModalCarrierParam').val(existing.carrier_param || existing.tp_pincode || '');
-        trkSetCarrierSelect(existing.carrier_code || null, existing.courier_name || null);
         $('#trk17Result').hide().empty();
         $('#trackingModal').modal('show');
+        trkSetCarrierSelect(existing.carrier_code || null, existing.courier_name || null);
     }
 
     function saveTrackingModal() {

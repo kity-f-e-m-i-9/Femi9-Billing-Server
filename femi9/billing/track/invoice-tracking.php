@@ -141,9 +141,13 @@ $productSummaries = getInvoiceProductSummaries($db_conn, array_column($rows, 'id
         $('#trkModalDeliveryDate').val('');
         $('#trkModalRemarks').val('');
         $('#trkModalCarrierParam').val(tpPincode || '');
-        trkSetCarrierSelect(null, null);
         $('#trk17Result').hide().empty();
+        // select2 must init (lazy, first-open-only) AFTER the modal is
+        // visible — doing it while the modal is still display:none makes
+        // select2 compute a zero width at init time, breaking its dropdown
+        // permanently (it never re-measures on later opens).
         $('#trackingModal').modal('show');
+        trkSetCarrierSelect(null, null);
     }
 
     function saveTrackingModal() {
