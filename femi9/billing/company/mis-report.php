@@ -945,14 +945,31 @@ if ($scope === 'company') {
     // this table is really "<seller type> -> Customer") plus the
     // user_invoice rows where the company is specifically the issuer
     // (from_user_type='company', i.e. company billing SS/S/SD/D/Shop).
-    $ch_a = call_rows($db_conn,
-        "SELECT user_type ch, COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM invoice
-         WHERE user_type='company' AND sub_total>0 AND `date` BETWEEN ? AND ?
-         GROUP BY user_type", 'ss', [$from, $to]);
-    $ch_b = call_rows($db_conn,
-        "SELECT to_user_type ch, COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM user_invoice
-         WHERE from_user_type='company' AND sub_total>0 AND `date` BETWEEN ? AND ?
-         GROUP BY to_user_type", 'ss', [$from, $to]);
+    if ($pt_filter) {
+        // Mirrors the top KPI cards' pt_filter branch (line ~216 above) — joins
+        // down to the item-level products table so Channel Breakdown's totals
+        // stay in sync with the filtered Sales/Total Turnover figures instead
+        // of always showing every product regardless of the Product Type filter.
+        $ch_a = call_rows($db_conn,
+            "SELECT i.user_type ch, COUNT(DISTINCT i.inv_id) cnt, COALESCE(SUM(ii.subtotal),0) rev
+             FROM invoice_items ii JOIN invoice i ON i.inv_id = ii.inv_id JOIN products p ON p.id = ii.pr_id
+             WHERE i.user_type='company' AND i.sub_total>0 AND i.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'
+             GROUP BY i.user_type", 'ss', [$from, $to]);
+        $ch_b = call_rows($db_conn,
+            "SELECT ui.to_user_type ch, COUNT(DISTINCT ui.inv_id) cnt, COALESCE(SUM(uii.subtotal),0) rev
+             FROM user_invoice_items uii JOIN user_invoice ui ON ui.inv_id = uii.inv_id JOIN products p ON p.id = uii.pr_id
+             WHERE ui.from_user_type='company' AND ui.sub_total>0 AND ui.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'
+             GROUP BY ui.to_user_type", 'ss', [$from, $to]);
+    } else {
+        $ch_a = call_rows($db_conn,
+            "SELECT user_type ch, COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM invoice
+             WHERE user_type='company' AND sub_total>0 AND `date` BETWEEN ? AND ?
+             GROUP BY user_type", 'ss', [$from, $to]);
+        $ch_b = call_rows($db_conn,
+            "SELECT to_user_type ch, COUNT(*) cnt, COALESCE(SUM(total-courier_charges),0) rev FROM user_invoice
+             WHERE from_user_type='company' AND sub_total>0 AND `date` BETWEEN ? AND ?
+             GROUP BY to_user_type", 'ss', [$from, $to]);
+    }
     foreach (array_merge($ch_a, $ch_b) as $r) {
         $key = $r['ch'];
         if (!isset($channel_labels[$key])) continue; // skip stray/unlabelled types
@@ -984,13 +1001,28 @@ if ($scope === 'company') {
     // Without this, every row here was shown gross (pre-return) while the KPI
     // card was net, so the two disagreed by the full company-bound return
     // total ($returns_row — see the Overview KPI section).
-    $ch_returns = call_rows($db_conn,
-        "SELECT from_usertype ch, COALESCE(SUM(total),0) amount FROM (
-            SELECT returnid, from_usertype, MAX(total) total FROM user_return_stock
-            WHERE to_usertype='company' AND deleted_at IS NULL AND `date` BETWEEN ? AND ?
-            GROUP BY returnid, from_usertype
-         ) x GROUP BY from_usertype",
-        'ss', [$from, $to]);
+    if ($pt_filter) {
+        // Mirrors $returns_row's own pt_filter branch above — category only
+        // exists on the return's item lines (user_return_stock_items), so no
+        // returnid dedup is needed here (unlike the else-branch's whole-return
+        // `total`, which repeats per line and must be MAX()'d/deduped first).
+        $ch_returns = call_rows($db_conn,
+            "SELECT urs.from_usertype ch, COALESCE(SUM(ursi.subtotal),0) amount
+             FROM user_return_stock_items ursi
+             JOIN user_return_stock urs ON urs.returnid = ursi.returnid
+             JOIN products p ON p.id = ursi.prid
+             WHERE urs.to_usertype='company' AND urs.deleted_at IS NULL AND urs.`date` BETWEEN ? AND ? AND p.category='{$pt_lit}'
+             GROUP BY urs.from_usertype",
+            'ss', [$from, $to]);
+    } else {
+        $ch_returns = call_rows($db_conn,
+            "SELECT from_usertype ch, COALESCE(SUM(total),0) amount FROM (
+                SELECT returnid, from_usertype, MAX(total) total FROM user_return_stock
+                WHERE to_usertype='company' AND deleted_at IS NULL AND `date` BETWEEN ? AND ?
+                GROUP BY returnid, from_usertype
+             ) x GROUP BY from_usertype",
+            'ss', [$from, $to]);
+    }
     foreach ($ch_returns as $r) {
         // from_usertype='customer' is a direct customer return against a
         // company-issued invoice — the same population $ch_a groups under
@@ -3278,7 +3310,7 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
                             <div class="card">
                                 <div class="card-header"><h5 class="card-title">Channel Breakdown</h5></div>
                                 <div class="card-body" style="overflow-x:auto">
-                                    <p class="snote">Every channel below is included in the Total Turnover / Gross Profit figures above.</p>
+                                    <p class="snote">Every channel below is included in the Total Turnover / Gross Profit figures above. Click a channel's invoice count to see the individual invoices.</p>
                                     <table class="mt">
                                         <thead><tr><th>Channel</th><th>Invoices</th><th>Revenue</th><th>Share</th></tr></thead>
                                         <tbody>
@@ -3288,7 +3320,7 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
                                         ?>
                                             <tr>
                                                 <td><b><?php echo htmlspecialchars($label); ?></b></td>
-                                                <td><?php echo inr_format($row['cnt'], 0); ?></td>
+                                                <td><?php if ((int)$row['cnt'] > 0): ?><a href="#" class="cb-inv-link" data-channel="<?php echo htmlspecialchars($key); ?>" data-label="<?php echo htmlspecialchars($label); ?>" style="font-weight:600;text-decoration:underline;"><?php echo inr_format($row['cnt'], 0); ?></a><?php else: ?><?php echo inr_format($row['cnt'], 0); ?><?php endif; ?></td>
                                                 <td><span class="br">₹<?php echo inr_format($row['rev'], 2); ?></span></td>
                                                 <td><div style="display:flex;align-items:center;gap:5px">
                                                     <div class="pbar" style="width:70px"><div class="pf" style="width:<?php echo $pct; ?>%"></div></div>
@@ -3298,6 +3330,28 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
                                         <?php endforeach; ?>
                                         </tbody>
                                     </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Channel Breakdown drill-down: lists the individual invoices behind
+                         whichever channel's "Invoices" count was clicked above. -->
+                    <div class="modal fade" id="cbInvoicesModal" tabindex="-1" role="dialog" aria-hidden="true">
+                        <div class="modal-dialog modal-lg" role="document">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title" id="cbInvoicesModalTitle">Invoices</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body" style="max-height:65vh;overflow-y:auto">
+                                    <p class="snote">Lists each individual invoice's own value — unlike the Channel Breakdown row above, this is not reduced for any returns received back against that channel.</p>
+                                    <div id="cbInvoicesLoading" style="text-align:center;padding:30px 0;color:#888;">Loading…</div>
+                                    <table class="mt" id="cbInvoicesTable" style="display:none;width:100%">
+                                        <thead><tr><th>S.No</th><th>Name</th><th>Invoice Date</th><th>Invoice Number</th><th>Invoice Value</th></tr></thead>
+                                        <tbody id="cbInvoicesTbody"></tbody>
+                                    </table>
+                                    <div id="cbInvoicesEmpty" style="display:none;text-align:center;padding:30px 0;color:#888;">No invoices found for this channel in the selected period.</div>
                                 </div>
                             </div>
                         </div>
@@ -3972,6 +4026,79 @@ if ($is_neksomo_view && !defined('MIS_REPORT_SUPPRESS_HTML')) {
 <script>
 Chart.defaults.font.family = 'Poppins, sans-serif';
 Chart.defaults.font.size   = 12;
+
+// Channel Breakdown drill-down: clicking a channel's invoice count fetches
+// and shows that channel's individual invoices in a modal, carrying the
+// same date range / Product Type filter the page itself is showing.
+(function() {
+    var links = document.querySelectorAll('.cb-inv-link');
+    if (!links.length) return;
+    var cbFrom = <?php echo json_encode($from); ?>;
+    var cbTo = <?php echo json_encode($to); ?>;
+    var cbProductType = <?php echo json_encode($product_type); ?>;
+
+    function escHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+        });
+    }
+    function fmtMoney(n) {
+        n = Number(n) || 0;
+        return '₹' + n.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+    function fmtDate(d) {
+        if (!d) return '';
+        var parts = String(d).split('-');
+        return parts.length === 3 ? (parts[2] + '-' + parts[1] + '-' + parts[0]) : d;
+    }
+
+    links.forEach(function(link) {
+        link.addEventListener('click', function(e) {
+            e.preventDefault();
+            var channel = link.dataset.channel;
+            var label = link.dataset.label;
+            document.getElementById('cbInvoicesModalTitle').textContent = label + ' — Invoices';
+            document.getElementById('cbInvoicesLoading').style.display = '';
+            document.getElementById('cbInvoicesTable').style.display = 'none';
+            document.getElementById('cbInvoicesEmpty').style.display = 'none';
+            document.getElementById('cbInvoicesTbody').innerHTML = '';
+            $('#cbInvoicesModal').modal('show');
+
+            var qs = 'channel=' + encodeURIComponent(channel) +
+                '&from=' + encodeURIComponent(cbFrom) +
+                '&to=' + encodeURIComponent(cbTo) +
+                '&product_type=' + encodeURIComponent(cbProductType);
+            fetch('channel-invoices-list.php?' + qs)
+                .then(function(r) { return r.json(); })
+                .then(function(data) {
+                    document.getElementById('cbInvoicesLoading').style.display = 'none';
+                    var invoices = (data && data.invoices) || [];
+                    if (!invoices.length) {
+                        document.getElementById('cbInvoicesEmpty').style.display = '';
+                        return;
+                    }
+                    var tbody = document.getElementById('cbInvoicesTbody');
+                    var html = '';
+                    invoices.forEach(function(inv, i) {
+                        html += '<tr>' +
+                            '<td>' + (i + 1) + '</td>' +
+                            '<td>' + escHtml(inv.name) + '</td>' +
+                            '<td>' + escHtml(fmtDate(inv.date)) + '</td>' +
+                            '<td><a href="' + escHtml(inv.print_url) + '" target="_blank" rel="noopener" style="font-weight:600;text-decoration:underline;">' + escHtml(inv.inv_number) + '</a></td>' +
+                            '<td>' + fmtMoney(inv.value) + '</td>' +
+                            '</tr>';
+                    });
+                    tbody.innerHTML = html;
+                    document.getElementById('cbInvoicesTable').style.display = '';
+                })
+                .catch(function() {
+                    document.getElementById('cbInvoicesLoading').style.display = 'none';
+                    document.getElementById('cbInvoicesEmpty').textContent = 'Failed to load invoices. Please try again.';
+                    document.getElementById('cbInvoicesEmpty').style.display = '';
+                });
+        });
+    });
+})();
 
 // Tab switching
 document.querySelectorAll('.tab-item').forEach(function(t) {
