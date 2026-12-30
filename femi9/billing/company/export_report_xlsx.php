@@ -112,12 +112,14 @@ session_write_close();
 
 // --------- Load products (for dynamic columns) ----------
 $products = [];
-$stmt_products = $db_conn->prepare("SELECT id, productName FROM products WHERE (temp_id NOT LIKE 'NKS-%' OR temp_id IS NULL) ORDER BY id ASC");
+$product_category = []; // pid => 'diaper'/'napkin'/... used for the Diaper GST breakdown columns below
+$stmt_products = $db_conn->prepare("SELECT id, productName, category FROM products WHERE (temp_id NOT LIKE 'NKS-%' OR temp_id IS NULL) ORDER BY id ASC");
 if ($stmt_products) {
     $stmt_products->execute();
     $result_products = $stmt_products->get_result();
     while ($r = $result_products->fetch_assoc()) {
         $products[(int)$r['id']] = $r['productName'];
+        $product_category[(int)$r['id']] = $r['category'];
     }
     $stmt_products->close();
 }
@@ -817,6 +819,14 @@ try {
         $columns[] = $pname . ' Price';
     }
 
+    // Diaper products store a GST-inclusive price (5% GST, gst_type='inclusive') —
+    // these 3 columns split that invoice's diaper-only amount into its taxable
+    // value and the 2.5%+2.5% CGST/SGST making up the other 5%, as requested
+    // 2026-12-30. Napkin products are 0% GST so they don't affect this.
+    $columns[] = 'Diaper Taxable Value (Excl. GST)';
+    $columns[] = 'Diaper CGST (2.5%)';
+    $columns[] = 'Diaper SGST (2.5%)';
+
     // Write headers
     $colIndex = 1;
     foreach ($columns as $title) {
@@ -850,6 +860,9 @@ try {
     $grand_total = 0.0;
     $product_totals_qty = array_fill_keys(array_keys($products), 0.0);
     $product_totals_amount = array_fill_keys(array_keys($products), 0.0);
+    $diaper_grand_excl = 0.0;
+    $diaper_grand_cgst = 0.0;
+    $diaper_grand_sgst = 0.0;
 
     foreach ($invoices as $inv_id => $inv) {
         $sellerType = $inv['from_user_type'];
@@ -919,6 +932,25 @@ try {
             $cellValues[] = $price;
         }
 
+        // Diaper-only GST breakdown for this invoice (price is GST-inclusive at 5%)
+        $diaperInclAmount = 0.0;
+        foreach ($products as $pid => $pname) {
+            if (($product_category[$pid] ?? '') !== 'diaper') continue;
+            $qty = isset($product_data[$inv_id][$pid]) ? $product_data[$inv_id][$pid]['qty'] : 0.0;
+            $price = isset($product_data[$inv_id][$pid]) ? $product_data[$inv_id][$pid]['price'] : 0.0;
+            $diaperInclAmount += $qty * $price;
+        }
+        $diaperExclAmount = $diaperInclAmount / 1.05;
+        $diaperCgst = $diaperExclAmount * 0.025;
+        $diaperSgst = $diaperExclAmount * 0.025;
+        $diaper_grand_excl += $diaperExclAmount;
+        $diaper_grand_cgst += $diaperCgst;
+        $diaper_grand_sgst += $diaperSgst;
+
+        $cellValues[] = $diaperExclAmount;
+        $cellValues[] = $diaperCgst;
+        $cellValues[] = $diaperSgst;
+
         // Write row
         $colIndex = 1;
         foreach ($cellValues as $value) {
@@ -961,8 +993,16 @@ try {
             }
         }
 
+        // Format the 3 Diaper GST-breakdown columns ($colIdx is now sitting right
+        // after the last product column, i.e. the first of these 3)
+        for ($i = 0; $i < 3; $i++) {
+            $sheet->getStyle(Coordinate::stringFromColumnIndex($colIdx) . $row)->getNumberFormat()->setFormatCode('#,##0.00');
+            $sheet->getStyle(Coordinate::stringFromColumnIndex($colIdx) . $row)->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_RIGHT);
+            $colIdx++;
+        }
+
         $sheet->getRowDimension($row)->setRowHeight(20);
-        
+
         // Return sub-rows for this invoice
 if (!empty($returns_by_invoice[$inv_id])) {
     foreach ($returns_by_invoice[$inv_id] as $ret) {
@@ -1025,6 +1065,16 @@ if (!empty($returns_by_invoice[$inv_id])) {
         $col++;
     }
 
+    // Diaper GST-breakdown totals ($col is now sitting right after the last
+    // product column, i.e. the first of these 3)
+    xlsx_set($sheet, $col, $totalsRow, $diaper_grand_excl);
+    $diaperTotalsStartCol = $col;
+    $col++;
+    xlsx_set($sheet, $col, $totalsRow, $diaper_grand_cgst);
+    $col++;
+    xlsx_set($sheet, $col, $totalsRow, $diaper_grand_sgst);
+    $col++;
+
     // Style totals row
     $totalsRange = xlsx_range($sheet, 1, $totalsRow, $lastCol, $totalsRow);
     $totalsStyle = $sheet->getStyle($totalsRange);
@@ -1043,6 +1093,10 @@ if (!empty($returns_by_invoice[$inv_id])) {
         $colIdx++;
         $sheet->getStyle(Coordinate::stringFromColumnIndex($colIdx) . $totalsRow)->getNumberFormat()->setFormatCode('#,##0.00');
         $colIdx++;
+    }
+
+    for ($i = 0; $i < 3; $i++) {
+        $sheet->getStyle(Coordinate::stringFromColumnIndex($diaperTotalsStartCol + $i) . $totalsRow)->getNumberFormat()->setFormatCode('#,##0.00');
     }
 
     $sheet->getRowDimension($totalsRow)->setRowHeight(25);
