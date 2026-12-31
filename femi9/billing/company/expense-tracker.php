@@ -200,6 +200,9 @@ $i = 0;
         .stats-card p { margin:4px 0 0 0; color:#6b7280; font-size:13px; font-weight:500; }
         .upload-card { background:#fff; border-radius:10px; padding:20px; margin-bottom:20px; box-shadow:0 2px 8px rgba(0,0,0,0.06); border-left:4px solid #10b981; }
         .upload-card h6 { color:#10b981; font-weight:700; }
+        .qe-grid th { background:#f7f7f6; font-weight:600; color:#52514e; padding:6px 8px; text-align:left; border-bottom:1px solid #e1e0d9; font-size:11px; text-transform:uppercase; }
+        .qe-grid td { padding:4px 6px; }
+        .qe-remove-row { padding:2px 6px; }
     </style>
 </head>
 <body>
@@ -300,11 +303,65 @@ $i = 0;
                         </div>
                     </div>
 
+                    <!-- Quick Entry — type rows directly, like a small Excel sheet, no file needed -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="upload-card" style="border-left-color:#667eea;">
+                                <h6 style="color:#667eea;"><i class="material-icons" style="vertical-align:middle;">grid_on</i> Quick Entry — Type Expenses (No File Needed)</h6>
+                                <form method="POST" action="expense-tracker-quick-entry-action.php" id="quickEntryForm">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-md-4">
+                                            <label class="form-label">Company Profile</label>
+                                            <select name="company_id" class="form-control" required>
+                                                <?php foreach ($company_profiles as $cp): ?>
+                                                <option value="<?php echo htmlspecialchars((string)($cp['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>" <?php echo $filter_company == $cp['id'] ? 'selected' : ''; ?>>
+                                                    <?php echo htmlspecialchars($cp['gname']); ?>
+                                                </option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div style="overflow-x:auto;">
+                                        <table class="qe-grid" id="qeGrid" style="width:100%;border-collapse:collapse;">
+                                            <thead>
+                                                <tr>
+                                                    <th style="width:150px;">Date</th>
+                                                    <th>Particulars</th>
+                                                    <th style="width:160px;">Amount (₹)</th>
+                                                    <th style="width:40px;"></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="qeGridBody">
+                                                <?php for ($qi = 0; $qi < 6; $qi++): ?>
+                                                <tr>
+                                                    <td><input type="date" name="date[]" class="form-control form-control-sm" max="<?php echo date('Y-m-d'); ?>"></td>
+                                                    <td><input type="text" name="particulars[]" class="form-control form-control-sm" placeholder="What was this expense for?" maxlength="255"></td>
+                                                    <td><input type="number" name="amount[]" class="form-control form-control-sm" step="0.01" placeholder="e.g. 1500"></td>
+                                                    <td class="text-center"><button type="button" class="btn btn-sm text-danger qe-remove-row" title="Remove row"><i class="material-icons" style="font-size:18px;">close</i></button></td>
+                                                </tr>
+                                                <?php endfor; ?>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center mt-2">
+                                        <button type="button" class="btn btn-sm btn-light" id="qeAddRow">
+                                            <i class="material-icons" style="font-size:16px;vertical-align:-3px;">add</i> Add Row
+                                        </button>
+                                        <button type="submit" class="btn btn-success">
+                                            <i class="material-icons" style="vertical-align:middle;">save</i> Save All Rows
+                                        </button>
+                                    </div>
+                                    <small class="text-muted d-block mt-2">Type one expense per row — Date, what it was for, and the Amount — and click Save All Rows. Blank rows are ignored. Each row's own month is picked automatically, same as uploading a file; entries for the same month accumulate.</small>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Upload -->
                     <div class="row">
                         <div class="col-12">
                             <div class="upload-card">
-                                <?php if ($is_neksomo_upload): ?>
                                 <h6><i class="material-icons" style="vertical-align:middle;">upload_file</i> Upload Expense List (Date, Particulars, Amount)</h6>
                                 <form method="POST" action="expense-tracker-upload-datewise-action.php" enctype="multipart/form-data">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -329,9 +386,17 @@ $i = 0;
                                             </button>
                                         </div>
                                     </div>
-                                    <small class="text-muted d-block mt-2">No date range needed — each row's own Date column decides which month it's booked under. Expected columns: Date, Particulars (or Description/Narration), Amount. Rows spanning several months are automatically split into one entry per month.</small>
+                                    <small class="text-muted d-block mt-2">No date range needed — each row's own Date column decides which month it's booked under. Expected columns: Date, Particulars (or Description/Narration), Amount. Just type your expenses into an Excel/CSV sheet with these column headers and upload it here. Rows spanning several months are automatically split into one entry per month.</small>
                                 </form>
-                                <?php else: ?>
+                            </div>
+                        </div>
+                    </div>
+
+                    <?php if (!$is_neksomo_upload): ?>
+                    <!-- Tally upload — kept as an additional option for whoever already has a Tally export; not required for the simple Excel upload above. -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="upload-card">
                                 <h6><i class="material-icons" style="vertical-align:middle;">upload_file</i> Upload Tally Group Summary (Expenses)</h6>
                                 <form method="POST" action="expense-tracker-upload-action.php" enctype="multipart/form-data">
                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -366,12 +431,11 @@ $i = 0;
                                     </div>
                                     <small class="text-muted d-block mt-2">Export a "Group Summary" report from Tally (e.g. Indirect Expenses) as Excel and upload it here, matching whatever period the export covers (needn't be a full calendar month). Re-uploading for a period that falls in the same month adds to existing totals — it does not replace them.</small>
                                 </form>
-                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
+                    <?php endif; ?>
 
-                    <?php if ($is_neksomo_upload): ?>
                     <!-- Manual Entry -->
                     <div class="row">
                         <div class="col-12">
@@ -413,7 +477,6 @@ $i = 0;
                             </div>
                         </div>
                     </div>
-                    <?php endif; ?>
 
                     <!-- Uploaded Files -->
                     <div class="row">
@@ -574,6 +637,27 @@ $i = 0;
 <script src="../../assets/js/custom.js"></script>
 <script src="../../assets/js/pages/datatables.js"></script>
 <script>
+document.getElementById('qeAddRow').addEventListener('click', function () {
+    var body = document.getElementById('qeGridBody');
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td><input type="date" name="date[]" class="form-control form-control-sm" max="<?php echo date('Y-m-d'); ?>"></td>'
+        + '<td><input type="text" name="particulars[]" class="form-control form-control-sm" placeholder="What was this expense for?" maxlength="255"></td>'
+        + '<td><input type="number" name="amount[]" class="form-control form-control-sm" step="0.01" placeholder="e.g. 1500"></td>'
+        + '<td class="text-center"><button type="button" class="btn btn-sm text-danger qe-remove-row" title="Remove row"><i class="material-icons" style="font-size:18px;">close</i></button></td>';
+    body.appendChild(tr);
+});
+
+document.getElementById('qeGridBody').addEventListener('click', function (e) {
+    var btn = e.target.closest('.qe-remove-row');
+    if (!btn) return;
+    var body = document.getElementById('qeGridBody');
+    if (body.rows.length > 1) {
+        btn.closest('tr').remove();
+    } else {
+        btn.closest('tr').querySelectorAll('input').forEach(function (inp) { inp.value = ''; });
+    }
+});
+
 $(document).ready(function () {
     // Own DataTable init (not the shared datatable1-4 ids in
     // assets/js/pages/datatables.js) — #datatable3's scrollX:true config

@@ -655,11 +655,23 @@ $gross_profit = (float)cval($db_conn,
 $total_expenses = 0.0;
 $net_profit = null;
 if ($scope === 'company') {
+    // Day-accurate — a row's own date (populated by the simple
+    // Date/Particulars/Amount Excel upload) is matched against the exact
+    // From/To range picked here, not just whichever calendar month(s) it
+    // overlaps, same pattern used for the Neksomo expense calc further
+    // down this file. Older/undated rows (Tally Group Summary upload, no
+    // per-row date) still fall back to the coarser expense_month bucket
+    // so nothing already uploaded silently drops out of the total.
     $total_expenses = (float)cval($db_conn,
-        "SELECT COALESCE(SUM(net_amount),0) FROM expense_imports
-         WHERE company_id IN (SELECT id FROM company_godown WHERE gname LIKE '%Femi%' AND " . godown_finance_filter_sql($db_conn) . ")
-         AND expense_month BETWEEN DATE_FORMAT(?, '%Y-%m-01') AND DATE_FORMAT(?, '%Y-%m-01')",
-        'ss', [$from, $to]);
+        "SELECT COALESCE(SUM(eii.net_amount),0)
+         FROM expense_import_items eii
+         JOIN expense_imports ei ON ei.id = eii.import_id
+         WHERE ei.company_id IN (SELECT id FROM company_godown WHERE gname LIKE '%Femi%' AND " . godown_finance_filter_sql($db_conn) . ")
+           AND (
+                 (eii.date IS NOT NULL AND eii.date BETWEEN ? AND ?)
+              OR (eii.date IS NULL AND ei.expense_month BETWEEN DATE_FORMAT(?, '%Y-%m-01') AND DATE_FORMAT(?, '%Y-%m-01'))
+           )",
+        'ssss', [$from, $to, $from, $to]);
     $net_profit = $gross_profit - $total_expenses;
 }
 
@@ -1576,11 +1588,20 @@ if ($is_neksomo_view) {
             'ssss', [$from, $to, $from, $to]);
     } else {
         $pcs_expense_cond = $filter_entity > 0 ? "company_id = {$filter_entity}" : "company_id IN ({$entity_ids_subq})";
+        // Day-accurate, same pattern as the Neksomo branch above — a row's
+        // own date (from the simple Date/Particulars/Amount entry) is
+        // matched against the exact From/To range; undated rows (Tally
+        // Group Summary upload) fall back to the expense_month bucket.
         $grand_total_expense = (float) cval($db_conn,
-            "SELECT COALESCE(SUM(net_amount),0) FROM expense_imports
-             WHERE {$pcs_expense_cond}
-             AND expense_month BETWEEN DATE_FORMAT(?, '%Y-%m-01') AND DATE_FORMAT(?, '%Y-%m-01')",
-            'ss', [$from, $to]);
+            "SELECT COALESCE(SUM(eii.net_amount),0)
+             FROM expense_import_items eii
+             JOIN expense_imports ei ON ei.id = eii.import_id
+             WHERE ei.{$pcs_expense_cond}
+               AND (
+                     (eii.date IS NOT NULL AND eii.date BETWEEN ? AND ?)
+                  OR (eii.date IS NULL AND ei.expense_month BETWEEN DATE_FORMAT(?, '%Y-%m-01') AND DATE_FORMAT(?, '%Y-%m-01'))
+               )",
+            'ssss', [$from, $to, $from, $to]);
     }
 
     if ($filter_entity > 0) {
