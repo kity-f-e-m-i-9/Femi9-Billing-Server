@@ -1,4 +1,6 @@
-<?php require_once __DIR__ . '/../shared/db-helpers.php'; include("checksession.php"); include 'config.php'; error_reporting(0);
+<?php require_once __DIR__ . '/../shared/db-helpers.php'; include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "reports_product_orders", "view");
+include 'config.php'; error_reporting(0);
 if($result_LoGuserDtails['user_position']==0){
 	echo "<script>window.location='dashboard.php';</script>";exit;
 }

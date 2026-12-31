@@ -4,6 +4,7 @@
 // ms_orders activity. No manual entry: every add_order.php visit already
 // writes this data automatically.
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "daily_visit_report", "view");
 include("config.php");
 require_once __DIR__ . '/../shared/MsDailyVisitReport.php';
 error_reporting(0);

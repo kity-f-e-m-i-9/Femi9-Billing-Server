@@ -19,6 +19,7 @@
 // in one of those states (from before this change) still renders sensibly
 // instead of erroring.
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "daily_work_start", "view");
 require_once __DIR__ . '/include/AssignedLocations.php';
 require_once __DIR__ . '/../shared/TpWorkStart.php';
 error_reporting(0);

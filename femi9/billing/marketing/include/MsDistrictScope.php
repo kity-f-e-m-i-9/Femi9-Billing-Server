@@ -292,13 +292,14 @@ function getMsNodeTargetAndFirkaStats($db_conn, array $locationIds): array {
     return $stats;
 }
 
-// ID-rooted twin of getMsVacantFirkas() — rooted directly at the given
-// location ids (District OR Division depth) instead of district-name
-// lookup. $scopeLabel (e.g. "Erode" or "Erode / Division 2") is used as the
-// row label in place of a re-derived district name, since the root here
-// might not be a district at all.
-function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel = ''): array {
-    if (empty($locationIds)) return [];
+// Diaper-only twin of getMsNodeTargetAndFirkaStats()'s 'district_total_target'
+// — same recursive node-tree walk, same is_tp_filter_enabled/is_active
+// gating, just summing diaper_target_amount instead of target_amount.
+// 2026-12-24, user-requested (per-district Napkin+Diaper Target/Achieved
+// breakdown on an ASM/SM's "My District Managers" detail card).
+function getMsNodeDiaperTargetAmount($db_conn, array $locationIds): float {
+    if (empty($locationIds)) return 0.0;
+
     $ids = array_map('intval', $locationIds);
     $ph = implode(',', array_fill(0, count($ids), '?'));
     $types = str_repeat('i', count($ids));
@@ -309,7 +310,71 @@ function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel 
             UNION ALL
             SELECT n.id FROM partner_location_nodes n JOIN node_tree nt ON n.parent_id = nt.id
          )
-         SELECT pln.name AS firka_name, pln.target_amount
+         SELECT COALESCE(SUM(pln.diaper_target_amount),0) AS total_target
+         FROM partner_location_nodes pln
+         JOIN partner_location_layers pll ON pll.depth = pln.depth
+         WHERE pln.id IN (SELECT id FROM node_tree) AND pll.is_tp_filter_enabled = 1 AND pln.is_active = 1"
+    );
+    $stmt->bind_param($types, ...$ids);
+    $stmt->execute();
+    $total = (float)($stmt->get_result()->fetch_assoc()['total_target'] ?? 0);
+    $stmt->close();
+    return $total;
+}
+
+// ID-rooted twin of getMsVacantFirkas() — rooted directly at the given
+// location ids (District OR Division depth) instead of district-name
+// lookup. $scopeLabel (e.g. "Erode" or "Erode / Division 2") is only used as
+// the drill-down modal's own header text by the caller — each row's own
+// 'district_name' here is the NAME OF WHICHEVER $locationIds ROOT IT
+// DESCENDS FROM (root_name below), not $scopeLabel, so a multi-district
+// scope (an ASM/SM covering several districts) gets each vacant Firka
+// labelled with its own real district instead of every row showing the
+// same combined "District A, District B, +N more" string — which, besides
+// being wrong to read, also broke the modal's own per-district filter
+// dropdown (it compares each row's district_name against one district name
+// at a time, so a pre-2026-12-24 row never matched any single district).
+// Confirmed 2026-12-24, user-reported (ASM Samuthrapandi M's "Vacant
+// Firkas" modal: filtering to just "KANNIYAKUMARI" showed 0 rows even
+// though the unfiltered list visibly contained Kanniyakumari firkas).
+function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel = ''): array {
+    if (empty($locationIds)) return [];
+    $ids = array_map('intval', $locationIds);
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $types = str_repeat('i', count($ids));
+
+    // $locationIds can legitimately contain BOTH a node and one of its own
+    // descendants at once — e.g. an ASM assigned District "Chengalpattu" as
+    // their own scope, plus one of their DMs separately assigned the
+    // narrower "Chengalpattu Division" node inside that same district (see
+    // dashboard.php's own comment on $teamScopeIds: a DM's own scope is
+    // often narrower than, not equal to, their manager's). array_unique()
+    // on the id list (done by the caller) can't catch this since the two
+    // ids are genuinely different nodes — so every Firka under the narrower
+    // node is reachable from BOTH roots in the recursive walk below.
+    // GROUP BY used to only key on pln's own columns (not root_name), which
+    // collapsed these duplicate paths back into one row — but that also
+    // meant every row got the SAME single root_name, which is what caused
+    // the original "every row shows the full combined scope label" bug this
+    // function was first fixed for (2026-12-24). Keying GROUP BY on
+    // (pln.id, root_name) fixed the per-row label but un-collapsed this
+    // duplicate-path case into double-counted rows (confirmed 2026-12-25,
+    // user-reported: a top-of-hierarchy SM's export showed ~571 vacant
+    // Firkas/~83L, company-wide "Vacant Business Opportunity" tile showed
+    // only 407/59.55L for the whole company). Fix: GROUP BY pln.id only
+    // again (one row per real Firka, however many scope roots reach it),
+    // and pick ONE root_name per Firka via GROUP_CONCAT ordered by root
+    // depth descending — i.e. prefer the MOST SPECIFIC (narrowest) scope
+    // root that reaches it, since that's the actual owning DM/division's
+    // own assignment, not their manager's broader one.
+    $stmt = $db_conn->prepare(
+        "WITH RECURSIVE node_tree AS (
+            SELECT id, name AS root_name, depth AS root_depth FROM partner_location_nodes WHERE id IN ($ph)
+            UNION ALL
+            SELECT n.id, nt.root_name, nt.root_depth FROM partner_location_nodes n JOIN node_tree nt ON n.parent_id = nt.id
+         )
+         SELECT pln.name AS firka_name, pln.target_amount,
+                SUBSTRING_INDEX(GROUP_CONCAT(nt.root_name ORDER BY nt.root_depth DESC SEPARATOR '\u0001'), '\u0001', 1) AS district_name
          FROM partner_location_nodes pln
          JOIN node_tree nt ON nt.id = pln.id
          JOIN partner_location_layers pll ON pll.depth = pln.depth
@@ -323,9 +388,6 @@ function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel 
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-
-    foreach ($rows as &$r) { $r['district_name'] = $scopeLabel; }
-    unset($r);
 
     return $rows;
 }
