@@ -418,6 +418,21 @@ body { font-family: 'Poppins', sans-serif; }
 select:focus, input[type=number]:focus { background:#fff; }
 </style>
 
+<script>
+// Declared unconditionally (not just inside the Edit-invoice branch below,
+// where it used to live) — the Add-invoice flow's own loadShopsByDistrict()
+// (further down this file) reads this same global, and on a brand new
+// invoice (no ?InvoiceID=, so the Edit branch's <script> never renders) it
+// was simply undefined. Referencing an undefined global throws inside that
+// function's addGroup() forEach, which its own outer .catch() swallows with
+// no console output at all — so Add's Shop Name dropdown silently stayed
+// empty on every district change, with a fully successful fetch/JSON parse
+// underneath it. Found 2026-12-22 via a TP-reported "no shop ever shows"
+// report, confirmed by replaying the fetch + DOM-population logic by hand
+// in the console (it worked once TP_SHOW_INV_MOBILE was simply omitted).
+var TP_SHOW_INV_MOBILE = <?php echo $_tpShowInvMobile ? 'true' : 'false'; ?>;
+</script>
+
 <?php if (isset($_REQUEST['InvoiceID'])) {
 
     $Invoice_ID_encode = $_REQUEST['InvoiceID'];
@@ -560,7 +575,7 @@ $keepSavedDate = !tpInvoiceDateAllowed($editInvoiceDateVal)
     && tpInvoiceIsSubmitted($db_conn, $Invoice_ID, (int)$Login_user_IDvl);
 ?>
 <?php if ($keepSavedDate): ?>
-<input type="hidden" name="date" value="<?php echo htmlspecialchars($editInvoiceDateVal); ?>">
+<input id="editInvoiceDate" type="hidden" name="date" value="<?php echo htmlspecialchars($editInvoiceDateVal); ?>">
 <input type="text" class="form-control" readonly value="<?php echo date("d-m-Y", strtotime($editInvoiceDateVal)); ?>">
 <?php else: ?>
 <input id="editInvoiceDate" type="date" name="date" value="<?php echo $editInvoiceDateVal; ?>" required class="form-control">
@@ -867,6 +882,18 @@ function showInvoiceDuplicateReal(str) {
 <!-- Submit form -->
 <script>
 function validateForm() {
+    // Carries whatever date is currently showing in the "Invoice Date"
+    // field further up this page (edited there, in the separate
+    // shop-invoice-action2.php form) into THIS form's own submit — without
+    // this, changing the date up top only ever took effect if "Save
+    // Date/Customer" was clicked first; hitting this form's own Submit
+    // button straight after editing the date silently kept the old date.
+    // 2026-12-28, user-reported.
+    var dateHidden = document.getElementById('finalUpdateDateHidden');
+    var dateInput  = document.getElementById('editInvoiceDate');
+    if (dateHidden && dateInput && dateInput.value) {
+        dateHidden.value = dateInput.value;
+    }
     const amountInput = document.getElementById('receivableamount');
     const amount = parseFloat(amountInput.value);
     const errorSpan = document.getElementById('error');
@@ -881,6 +908,7 @@ function validateForm() {
 </script>
 
 <form action="shop-invoice-submit.php" method="post" enctype="multipart/form-data" onsubmit="return validateForm()">
+<input type="hidden" name="update_invoice_date" id="finalUpdateDateHidden" value="">
 
 <div class="invoice-summary-card">
 <div class="row g-4">
@@ -888,11 +916,30 @@ function validateForm() {
 <div class="invoice-info">
 <p style="margin:0 0 4px;color:#64748b;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.3px;">Invoice Number</p>
 <?php if ($needs_inv_number): ?>
-<input type="text" name="invnumber" id="realInvNumber" onkeyup="showInvoiceDuplicateReal(this.value)"
+<?php
+require_once __DIR__ . '/include/InvoiceNumberSuggest.php';
+// Continues THIS shop's own last invoice number (not the TP's numbering
+// across all shops) — same per-shop convention as the brand-new-invoice
+// form's suggestion further down this page. The shop is already fixed
+// here (editing an existing invoice), so no AJAX round-trip is needed.
+$suggested_inv_number_real = tp_suggest_next_invoice_number($db_conn, $Login_user_TYPEvl, $Login_user_IDvl, 'user_invoice', 'from_user_type', 'from_user_id', $invidprefix, $CustomerID);
+// This shop may never have been invoiced by this TP before (no number to
+// continue from) — fall back to the TP's own general numbering series
+// (same one the brand-new-invoice form suggests) instead of leaving the
+// field blank. 2026-12-28, user-reported.
+if ($suggested_inv_number_real === '') {
+    $suggested_inv_number_real = tp_suggest_next_invoice_number($db_conn, $Login_user_TYPEvl, $Login_user_IDvl, 'user_invoice', 'from_user_type', 'from_user_id', $invidprefix);
+}
+?>
+<input type="text" name="invnumber" id="realInvNumber" data-auto-suggested="<?php echo htmlspecialchars($suggested_inv_number_real, ENT_QUOTES, 'UTF-8'); ?>" onkeyup="showInvoiceDuplicateReal(this.value)"
        onkeypress="restrictSpecialChars(event);"
        autofocus required class="form-control" style="background:#fffbea;"
+       value="<?php echo htmlspecialchars($suggested_inv_number_real, ENT_QUOTES, 'UTF-8'); ?>"
        placeholder="Enter a unique invoice number">
 <span id="txtHintInvoiceReal"></span>
+<?php if ($suggested_inv_number_real !== ''): ?>
+<script>showInvoiceDuplicateReal(<?php echo json_encode($suggested_inv_number_real); ?>);</script>
+<?php endif; ?>
 <?php else: ?>
 <p style="font-weight:700;color:#1e293b;font-size:16px;margin-bottom:14px;">
 <?php if ($get_action == "edit") { ?>
@@ -903,9 +950,30 @@ function validateForm() {
 </p>
 <?php endif; ?>
 <p style="margin:0 0 4px;color:#64748b;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.3px;">Invoice Date</p>
-<p style="font-weight:700;color:#1e293b;font-size:15px;"><?php echo date("d/M/Y", strtotime($result_InvoieDetails['date'])); ?></p>
+<p style="font-weight:700;color:#1e293b;font-size:15px;" id="finalInvoiceDateDisplay"><?php echo date("d/M/Y", strtotime($result_InvoieDetails['date'])); ?></p>
 </div>
 </div>
+
+<script>
+// Keeps the date shown here in sync with the editable "Invoice Date" field
+// further up the page — that field is server-rendered once at page load, so
+// without this it kept showing the OLD date even after picking a new one,
+// until the page was reloaded. 2026-12-28, user-reported.
+(function () {
+    var dateInput = document.getElementById('editInvoiceDate');
+    var display = document.getElementById('finalInvoiceDateDisplay');
+    if (!dateInput || !display) { return; }
+    function syncDisplay() {
+        if (!dateInput.value) { return; }
+        var parts = dateInput.value.split('-');
+        if (parts.length !== 3) { return; }
+        var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        display.textContent = parts[2] + '/' + months[parseInt(parts[1], 10) - 1] + '/' + parts[0];
+    }
+    dateInput.addEventListener('change', syncDisplay);
+    dateInput.addEventListener('input', syncDisplay);
+})();
+</script>
 
 <?php
 $unround_value = $TotalAMount123 + $result_InvoieDetails['courier_charges'];
@@ -1070,7 +1138,7 @@ function showInvoiceDuplicate(str) {
 <div class="row g-3">
 <div class="col-md-4">
 <label class="form-label">Invoice Number *</label>
-<input type="text" id="inv_number" onkeyup="showInvoiceDuplicate(this.value)" name="inv_number" value="<?php echo htmlspecialchars($suggested_inv_number, ENT_QUOTES, 'UTF-8'); ?>" autofocus required onkeypress="restrictSpecialChars(event)" class="form-control">
+<input type="text" id="inv_number" data-auto-suggested="<?php echo htmlspecialchars($suggested_inv_number, ENT_QUOTES, 'UTF-8'); ?>" onkeyup="showInvoiceDuplicate(this.value)" name="inv_number" value="<?php echo htmlspecialchars($suggested_inv_number, ENT_QUOTES, 'UTF-8'); ?>" autofocus required onkeypress="restrictSpecialChars(event)" class="form-control">
 <span id="txtHintInvoice"></span>
 <?php if ($suggested_inv_number !== ''): ?>
 <script>showInvoiceDuplicate(<?php echo json_encode($suggested_inv_number); ?>);</script>
@@ -1136,6 +1204,26 @@ function loadShopsByDistrict(districtId) {
         })
         .catch(function() { sel.disabled = false; });
 }
+// Once a shop is actually picked, refine the invoice number suggestion to
+// continue THAT shop's own last invoice number (the server-side render only
+// knows the TP-wide suggestion at that point, since no shop is chosen yet).
+// Only overwrites the field if the TP hasn't already typed something else in
+// themselves. 2026-12-23, user-requested.
+$('#customerSelect').on('change', function() {
+    var shopId = this.value;
+    var invField = document.getElementById('inv_number');
+    var prevSuggested = invField.getAttribute('data-auto-suggested') || '';
+    if (!shopId || (invField.value !== '' && invField.value !== prevSuggested)) { return; }
+    fetch('get-next-invoice-number.php?shop_id=' + encodeURIComponent(shopId))
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (!data.suggested) { return; }
+            invField.value = data.suggested;
+            invField.setAttribute('data-auto-suggested', data.suggested);
+            showInvoiceDuplicate(data.suggested);
+        })
+        .catch(function() {});
+});
 </script>
 </div>
 <div class="col-md-4">

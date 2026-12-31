@@ -65,10 +65,11 @@ function gbcMyZonePointsMap(mysqli $db_conn, string $from, string $to): array {
 // target 30,000 / invoice 13,500 -> 45% — highest % is #1), not raw Sales
 // Points — same formula added to the TP's own Top 5 Napkin card. Diaper
 // ranking is explicitly untouched ("ithu napkin ku mattum thaan").
-function gbcMyZoneTargetMap(mysqli $db_conn, array $tpIds): array {
+function gbcMyZoneTargetMap(mysqli $db_conn, array $tpIds, string $from, string $to): array {
     $map = [];
     $idList = implode(',', array_map('intval', $tpIds));
     if ($idList === '') { return $map; }
+    $monthsCovered = gbcMonthsCovered($from, $to);
     $res = $db_conn->query("
         SELECT tpl.territory_partner_id AS tp_id, COALESCE(SUM(leaf.target_amount), 0) AS monthly_target
         FROM territory_partner_locations tpl
@@ -76,7 +77,11 @@ function gbcMyZoneTargetMap(mysqli $db_conn, array $tpIds): array {
         WHERE tpl.territory_partner_id IN ($idList)
         GROUP BY tpl.territory_partner_id
     ");
-    while ($row = $res->fetch_assoc()) { $map[(int)$row['tp_id']] = (float)$row['monthly_target']; }
+    // % of Target must be measured against the TOTAL target for however many
+    // months the selected date range spans, not just one month's target —
+    // a 4-month filter needs 4x the monthly target, else % comes out wildly
+    // inflated (e.g. 1,618% for a 4-month range against a 1-month target).
+    while ($row = $res->fetch_assoc()) { $map[(int)$row['tp_id']] = (float)$row['monthly_target'] * $monthsCovered; }
     return $map;
 }
 
@@ -102,7 +107,7 @@ if ($myZoneId !== null) {
         while ($row = $res->fetch_assoc()) { $tpDetails[(int)$row['id']] = $row; }
     }
 
-    $targetMap = gbcMyZoneTargetMap($db_conn, $myZoneTpIds);
+    $targetMap = gbcMyZoneTargetMap($db_conn, $myZoneTpIds, $from, $to);
 
     foreach ($myZoneTpIds as $tpId) {
         $tpId = (int)$tpId;

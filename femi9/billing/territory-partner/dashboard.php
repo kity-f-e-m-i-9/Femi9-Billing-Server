@@ -203,6 +203,9 @@ mysqli_stmt_execute($targetStmt);
 $totalTarget = (float)(mysqli_stmt_get_result($targetStmt)->fetch_assoc()['total'] ?? 0);
 mysqli_stmt_close($targetStmt);
 
+require_once __DIR__ . '/../shared/TpTargetAchievement.php';
+$tpTargetPopup = tpCheckTargetAchievementPopup($db_conn, (int)$Login_user_IDvl, $totalTarget);
+
 // Total products sold (units) from TP-created invoices (customer + shop)
 $custProdStmt = mysqli_prepare($db_conn,
     "SELECT COALESCE(SUM(ii.qty), 0) AS total
@@ -561,6 +564,11 @@ try {
     <link href="../../assets/css/custom.css" rel="stylesheet">
     <link rel="icon" type="image/png" href="../../assets/images/neptune.png">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+    <!-- Only the CSS was ever linked here — window.Swal was undefined on
+         this page, so every Swal.fire() below (the GBC level-up celebration
+         AND the target-achievement popup) silently did nothing. 2026-12-28,
+         found while debugging the target popup not appearing. -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <link rel="manifest" href="manifest.json">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -645,6 +653,7 @@ try {
                card looks oversized next to the other once they stack. */
             .gbc-hero-zone-card { padding:16px 16px; }
             .gbc-hero-zone-title { font-size:10.5px; margin-bottom:9px; }
+            .gbc-hero-zone-title small { font-size:15px; }
             .gbc-hero-zone-row { padding:9px 11px; margin-bottom:8px; }
             .gbc-hero-zone-label { font-size:12px; }
             .gbc-hero-zone-detail { font-size:10.5px; }
@@ -1054,7 +1063,7 @@ try {
             position:relative;
         }
         .gbc-hero-zone-title { font-size:11.5px; letter-spacing:1px; text-transform:uppercase; opacity:.85; margin-bottom:12px; font-weight:700; }
-        .gbc-hero-zone-title small { text-transform:none; letter-spacing:0; opacity:.85; font-weight:500; }
+        .gbc-hero-zone-title small { text-transform:none; letter-spacing:0; opacity:1; font-weight:700; font-size:17px; }
         .gbc-hero-zone-row { background:rgba(255,255,255,0.14); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
         .gbc-hero-zone-row:last-child { margin-bottom:0; }
         .gbc-hero-zone-row.current { background:rgba(255,255,255,0.28); box-shadow:0 2px 10px rgba(0,0,0,0.18); }
@@ -1308,12 +1317,14 @@ try {
                                             //   explanation of which part of their purchase actually "counts" for
                                             //   points, since the card's own headline Combined figure (used for
                                             //   level-gating elsewhere) is the plain raw napkin+diaper total.
+                                            // 2027-01-01 fix: each month's own correctly-computed target (a
+                                            // Firka only counts from the month it was actually assigned to
+                                            // this TP, not retroactively) — same breakdown gbcComputeTpProgress()
+                                            // itself now uses for the real Cash Back/level calculation, so this
+                                            // tooltip can never drift from what actually counts.
                                             $gbcMonthList = [];
-                                            $gbcMonthCursor = strtotime(date('Y-m-01', strtotime(GBC_PROGRAM_FROM)));
-                                            $gbcMonthEnd = strtotime(date('Y-m-01', strtotime(GBC_PROGRAM_TO)));
-                                            while ($gbcMonthCursor <= $gbcMonthEnd) {
-                                                $gbcMonthList[] = ['label' => date('M Y', $gbcMonthCursor), 'amount' => $totalTarget];
-                                                $gbcMonthCursor = strtotime('+1 month', $gbcMonthCursor);
+                                            foreach ($gbcProgress['monthly_breakdown'] as $ym => $amount) {
+                                                $gbcMonthList[] = ['label' => date('M Y', strtotime($ym . '-01')), 'amount' => $amount];
                                             }
                                             // 2026-12-09 ask: an invoice Company has marked "Reward Points:
                                             // Disabled" (tp_invoices.rwpoints_enable=0) still counts toward
@@ -1669,17 +1680,17 @@ try {
                                                     }
                                                 }
                                                 $__zlRows = [
-                                                    ['label' => 'Femi9 (Napkin)', 'is_pct' => true,  'value' => $gbcZoneInfo['my_femi9_pct'], 'secondary' => $gbcZoneInfo['my_femi9_pts'], 'rank' => $gbcZoneInfo['my_femi9_rank'], 'leader_value' => $gbcZoneInfo['femi9_leader_pct'], 'bg' => null, 'font' => $__gbcZoneFont],
-                                                    ['label' => 'Lumi9 (Diaper)',  'is_pct' => false, 'value' => $gbcZoneInfo['my_lumi9_pts'], 'secondary' => null, 'rank' => $gbcZoneInfo['my_lumi9_rank'], 'leader_value' => $gbcZoneInfo['lumi9_leader_pts'], 'bg' => $__gbcZoneFont, 'font' => $__gbcZoneTheme[0]],
+                                                    ['label' => 'Femi9 (Napkin)', 'cat' => 'napkin', 'is_pct' => true,  'value' => $gbcZoneInfo['my_femi9_pct'], 'secondary' => $gbcZoneInfo['my_femi9_pts'], 'rank' => $gbcZoneInfo['my_femi9_rank'], 'leader_value' => $gbcZoneInfo['femi9_leader_pct'], 'bg' => null, 'font' => $__gbcZoneFont],
+                                                    ['label' => 'Lumi9 (Diaper)',  'cat' => 'diaper', 'is_pct' => false, 'value' => $gbcZoneInfo['my_lumi9_pts'], 'secondary' => null, 'rank' => $gbcZoneInfo['my_lumi9_rank'], 'leader_value' => $gbcZoneInfo['lumi9_leader_pts'], 'bg' => $__gbcZoneFont, 'font' => $__gbcZoneTheme[0]],
                                                 ];
                                             ?>
                                             <?php foreach ($__zlRows as $__zl):
-                                                $__zlStyle = 'border-left:4px solid ' . $__zl['font'] . ';';
+                                                $__zlStyle = 'border-left:4px solid ' . $__zl['font'] . ';cursor:pointer;';
                                                 if ($__zl['bg']) { $__zlStyle .= ' background:' . $__zl['bg'] . ';'; }
                                                 $__zlGap = max(0.0, $__zl['leader_value'] - $__zl['value']);
                                             ?>
-                                            <div class="gbc-hero-zone-row" style="<?=$__zlStyle?>">
-                                                <div class="gbc-hero-zone-label" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>"><?=htmlspecialchars($__zl['label'])?></div>
+                                            <div class="gbc-hero-zone-row gbc-product-breakdown-trigger" data-cat="<?=$__zl['cat']?>" data-label="<?=htmlspecialchars($__zl['label'])?>" style="<?=$__zlStyle?>">
+                                                <div class="gbc-hero-zone-label" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>"><?=htmlspecialchars($__zl['label'])?> <i class="material-icons-outlined" style="font-size:14px;vertical-align:middle;opacity:.7;">touch_app</i></div>
                                                 <div class="gbc-hero-zone-detail" style="<?=$__zl['bg'] ? 'color:'.$__zl['font'].';' : ''?>">
                                                     <?php if ($__zl['rank'] !== null): ?>
                                                         <?php if ($__zl['is_pct']): ?>
@@ -1700,6 +1711,88 @@ try {
                                             </div>
                                             <?php endforeach; ?>
                                         </div>
+
+                                        <!-- Product-wise qty/amount behind the Femi9/Lumi9 figures above — tap
+                                             either row to open. Mobile has no real "hover", so this is tap-to-
+                                             open (with a touch_app icon hinting it's interactive) rather than a
+                                             true CSS :hover, which wouldn't work reliably on the phones most TPs
+                                             use this dashboard on. -->
+                                        <div class="modal fade" id="gbcProductBreakdownModal" tabindex="-1" role="dialog">
+                                            <div class="modal-dialog modal-dialog-centered" role="document">
+                                                <div class="modal-content">
+                                                    <div class="modal-header">
+                                                        <h5 class="modal-title" id="gbcProductBreakdownTitle">Product-wise</h5>
+                                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                    </div>
+                                                    <div class="modal-body" style="max-height:60vh;overflow-y:auto;">
+                                                        <div id="gbcProductBreakdownLoading" class="text-muted text-center" style="padding:20px 0;">Loading…</div>
+                                                        <table class="table table-sm table-bordered" id="gbcProductBreakdownTable" style="display:none;">
+                                                            <thead><tr><th>Product</th><th class="text-right">Qty</th><th class="text-right">Amount</th></tr></thead>
+                                                            <tbody id="gbcProductBreakdownBody"></tbody>
+                                                            <tfoot>
+                                                                <tr style="font-weight:700;">
+                                                                    <td>Total</td>
+                                                                    <td class="text-right" id="gbcProductBreakdownTotalQty"></td>
+                                                                    <td class="text-right" id="gbcProductBreakdownTotalAmt"></td>
+                                                                </tr>
+                                                            </tfoot>
+                                                        </table>
+                                                        <div id="gbcProductBreakdownEmpty" class="text-muted text-center" style="display:none;padding:20px 0;">No qualifying sales in this period yet.</div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <script>
+                                        // jQuery itself only loads near the bottom of this page (its own
+                                        // <script src> tag, well after this inline block) — deferring to
+                                        // DOMContentLoaded (which fires only once every earlier blocking
+                                        // <script src> tag, jQuery included, has already run) avoids a
+                                        // "$ is not defined" error that would otherwise silently drop this
+                                        // whole click handler.
+                                        document.addEventListener('DOMContentLoaded', function () {
+                                        $(document).on('click', '.gbc-product-breakdown-trigger', function () {
+                                            var cat = $(this).data('cat');
+                                            var label = $(this).data('label');
+                                            $('#gbcProductBreakdownTitle').text(label + ' — Product-wise');
+                                            $('#gbcProductBreakdownLoading').show();
+                                            $('#gbcProductBreakdownTable, #gbcProductBreakdownEmpty').hide();
+                                            // This page is on Bootstrap 5.0.0-beta3 (vanilla JS Modal,
+                                            // data-bs-dismiss) — not jQuery's old .modal('show') plugin, which
+                                            // this version doesn't register at all (why the close button/backdrop
+                                            // did nothing the first time this shipped). getOrCreateInstance()
+                                            // only exists from Bootstrap 5.2 onward — this beta build doesn't have
+                                            // it either (silently broke the open too, the second time) — `new
+                                            // bootstrap.Modal(...).show()` is the one call this version actually
+                                            // has, exactly like the other two modals on this same page (search
+                                            // "new bootstrap.Modal" above).
+                                            var _gbcModalEl = document.getElementById('gbcProductBreakdownModal');
+                                            if (window.bootstrap) {
+                                                new bootstrap.Modal(_gbcModalEl).show();
+                                            }
+                                            $.getJSON('gbc-zone-product-breakdown.php?cat=' + encodeURIComponent(cat), function (res) {
+                                                $('#gbcProductBreakdownLoading').hide();
+                                                if (res.error || !res.rows || !res.rows.length) {
+                                                    $('#gbcProductBreakdownEmpty').show();
+                                                    return;
+                                                }
+                                                var $body = $('#gbcProductBreakdownBody').empty();
+                                                res.rows.forEach(function (r) {
+                                                    $body.append(
+                                                        '<tr><td>' + $('<div>').text(r.name).html() + '</td>' +
+                                                        '<td class="text-right">' + Number(r.qty).toLocaleString('en-IN') + (r.unit ? ' ' + $('<div>').text(r.unit).html() : '') + '</td>' +
+                                                        '<td class="text-right">\u20B9' + Number(r.amt).toLocaleString('en-IN', {maximumFractionDigits: 0}) + '</td></tr>'
+                                                    );
+                                                });
+                                                $('#gbcProductBreakdownTotalQty').text(Number(res.total_qty).toLocaleString('en-IN'));
+                                                $('#gbcProductBreakdownTotalAmt').text('\u20B9' + Number(res.total_amt).toLocaleString('en-IN', {maximumFractionDigits: 0}));
+                                                $('#gbcProductBreakdownTable').show();
+                                            }).fail(function () {
+                                                $('#gbcProductBreakdownLoading').hide();
+                                                $('#gbcProductBreakdownEmpty').text('Could not load — try again.').show();
+                                            });
+                                        });
+                                        });
+                                        </script>
                                         <?php
                                             // 2026-12-08 follow-up ("intha TOP 5 napkin odathu kattuthu, aduthu
                                             // diaper odathu TOP 5 carousel la kattanum" — two slides, Napkin
@@ -2092,6 +2185,11 @@ try {
 
                                         // 2026-12-10 ask: Stage Requirements card is hidden by default now —
                                         // clicking the GBC Chapter 5 hero card above toggles it open/closed.
+                                        // The auto-scroll-to-card that used to run here (removed 2026-12-28,
+                                        // user-reported "click panna keela ethukku move aguthu puriyala" — the
+                                        // sudden jump down, often landing right under the still-animating
+                                        // crown-fly floater from a roadmap-node click, read as a confusing,
+                                        // unexplained scroll) — the card now just opens/closes in place.
                                         function gbcToggleStageReqs() {
                                             var card = document.getElementById('gbcReqsCard');
                                             var hint = document.getElementById('gbcHeroClickHint');
@@ -2099,9 +2197,6 @@ try {
                                             var isHidden = (card.style.display === 'none' || !card.style.display);
                                             card.style.display = isHidden ? '' : 'none';
                                             if (hint) hint.innerHTML = isHidden ? '&#9650; Tap to hide Stage Requirements' : '&#9660; Tap to view Stage Requirements';
-                                            if (isHidden) {
-                                                setTimeout(function () { card.scrollIntoView({behavior:'smooth', block:'start'}); }, 50);
-                                            }
                                         }
 
                                         </script>
@@ -2402,131 +2497,181 @@ try {
                              so a restricted Role sees the same cards it would see links
                              for in the sidebar, nothing more. -->
                         <style>
-                            .tp-qa-card { margin-top: 0; }
-                            .tp-qa-group-title {
-                                font-size: 13px; font-weight: 700; text-transform: uppercase;
-                                letter-spacing: .04em; color: #6c757d; margin: 18px 0 8px;
+                            .tp-qa-card {
+                                margin-top: 0; border: none; border-radius: 18px; overflow: hidden;
+                                box-shadow: 0 2px 10px rgba(17,24,39,.05), 0 10px 30px rgba(17,24,39,.04);
                             }
-                            .tp-qa-group-title:first-child { margin-top: 0; }
+                            .tp-qa-card .card-header {
+                                background: linear-gradient(135deg, #6a5bf5 0%, #9f6bff 55%, #c66bff 100%);
+                                border: none; padding: 20px 26px;
+                            }
+                            .tp-qa-card .card-header .card-title {
+                                margin: 0; color: #fff; font-weight: 800; letter-spacing: .01em;
+                                display: flex; align-items: center;
+                            }
+                            .tp-qa-card .card-header .card-title i { color: #fff; }
+                            .tp-qa-card .card-header .badge-style-light {
+                                background: rgba(255,255,255,.22); color: #fff; font-weight: 600;
+                                border: 1px solid rgba(255,255,255,.3);
+                            }
+                            .tp-qa-card .card-body { padding: 26px 26px 10px; background: #fbfbfe; }
+
+                            .tp-qa-group { margin-bottom: 28px; }
+                            .tp-qa-group-title {
+                                font-size: 12.5px; font-weight: 800; text-transform: uppercase;
+                                letter-spacing: .07em; color: #475569; margin: 0 0 14px;
+                                display: flex; align-items: center; gap: 9px;
+                            }
+                            .tp-qa-group-title::before {
+                                content: ''; width: 9px; height: 9px; border-radius: 50%;
+                                background: var(--grp-c, #7b61ff); flex: none;
+                                box-shadow: 0 0 0 4px var(--grp-bg, rgba(123,97,255,.14));
+                            }
                             .tp-qa-grid {
                                 display: grid;
-                                grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-                                gap: 12px;
+                                grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+                                gap: 14px;
                             }
                             .tp-qa-tile {
                                 display: flex; flex-direction: column; align-items: center;
                                 justify-content: center; text-align: center;
-                                padding: 16px 8px; border-radius: 10px;
-                                background: #f8f9fc; border: 1px solid #eef0f5;
-                                text-decoration: none; color: #333; min-height: 96px;
-                                transition: transform .12s ease, box-shadow .12s ease, background .12s ease;
+                                padding: 20px 10px 16px; border-radius: 16px;
+                                background: #ffffff; border: 1px solid #eef0f5;
+                                text-decoration: none; color: #1f2937; min-height: 112px;
+                                transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
                             }
                             .tp-qa-tile:hover {
-                                transform: translateY(-2px);
-                                box-shadow: 0 4px 14px rgba(0,0,0,.08);
-                                background: #ffffff; color: #333; text-decoration: none;
+                                transform: translateY(-4px);
+                                box-shadow: 0 14px 28px -8px var(--grp-bg, rgba(123,97,255,.35)), 0 4px 10px rgba(17,24,39,.06);
+                                border-color: var(--grp-c, #7b61ff);
+                                color: #1f2937; text-decoration: none;
                             }
-                            .tp-qa-tile i { font-size: 26px; margin-bottom: 6px; color: #7b61ff; }
-                            .tp-qa-tile span { font-size: 12.5px; font-weight: 600; line-height: 1.3; }
+                            .tp-qa-icon-wrap {
+                                width: 48px; height: 48px; border-radius: 13px;
+                                display: flex; align-items: center; justify-content: center;
+                                margin-bottom: 10px; background: var(--grp-bg, #efeafe);
+                                transition: transform .15s ease;
+                            }
+                            .tp-qa-tile:hover .tp-qa-icon-wrap { transform: scale(1.1) rotate(-4deg); }
+                            .tp-qa-icon-wrap i { font-size: 23px; color: var(--grp-c, #7b61ff); }
+                            .tp-qa-label { font-size: 12.5px; font-weight: 700; line-height: 1.3; color: #334155; }
                         </style>
                         <div class="row">
                             <div class="col-xl-12">
                                 <div class="card tp-qa-card">
                                     <div class="card-header">
                                         <h5 class="card-title">
-                                            <i class="material-icons-outlined" style="vertical-align:middle;margin-right:6px;">apps</i>
+                                            <i class="material-icons-outlined" style="vertical-align:middle;margin-right:8px;">apps</i>
                                             All Features
-                                            <span class="badge badge-info badge-style-light">Same as your sidebar</span>
+                                            <span class="badge badge-style-light" style="margin-left:10px;">Same as your sidebar</span>
                                         </h5>
                                     </div>
                                     <div class="card-body">
                                         <?php if (tpMenuCan('gbc') || tpMenuCan('mis_report') || tpMenuCan('invoice_report')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#2563eb;--grp-bg:#eaf1ff;">
                                         <div class="tp-qa-group-title">Reports</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (tpMenuCan('gbc')): ?><a class="tp-qa-tile" href="gbc-chapter5.php"><i class="material-icons-two-tone">military_tech</i><span>GBC Chapter 5</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('mis_report')): ?><a class="tp-qa-tile" href="mis-report.php"><i class="material-icons-two-tone">assessment</i><span>MIS Report</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('invoice_report')): ?><a class="tp-qa-tile" href="invoice-report.php"><i class="material-icons-two-tone">receipt_long</i><span>Invoice Report</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('gstr1')): ?><a class="tp-qa-tile" href="gstr1.php"><i class="material-icons-two-tone">analytics</i><span>GSTR1</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('gstr3b')): ?><a class="tp-qa-tile" href="gstr3b.php"><i class="material-icons-two-tone">analytics</i><span>GSTR3B</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('gbc')): ?><a class="tp-qa-tile" href="gbc-chapter5.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">military_tech</i></span><span class="tp-qa-label">GBC Chapter 5</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('mis_report')): ?><a class="tp-qa-tile" href="mis-report.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">assessment</i></span><span class="tp-qa-label">MIS Report</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('invoice_report')): ?><a class="tp-qa-tile" href="invoice-report.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">receipt_long</i></span><span class="tp-qa-label">Invoice Report</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('gstr1')): ?><a class="tp-qa-tile" href="gstr1.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">request_quote</i></span><span class="tp-qa-label">GSTR1</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('gstr3b')): ?><a class="tp-qa-tile" href="gstr3b.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">fact_check</i></span><span class="tp-qa-label">GSTR3B</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('manage_orders')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#4f46e5;--grp-bg:#eef0ff;">
                                         <div class="tp-qa-group-title">DM Orders</div>
                                         <div class="tp-qa-grid">
-                                            <a class="tp-qa-tile" href="manage-orders.php"><i class="material-icons-two-tone">assignment_turned_in</i><span>Manage Orders</span></a>
+                                            <a class="tp-qa-tile" href="manage-orders.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">assignment_turned_in</i></span><span class="tp-qa-label">Manage Orders</span></a>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('purchase_order_add') || tpMenuCan('purchase_order_manage') || tpMenuCan('emergency_requests') || tpMenuCan('advance_payment_add') || tpMenuCan('advance_payment_manage')): ?>
                                         <?php require_once __DIR__ . '/include/PurchaseOrderBlock.php'; ?>
+                                        <div class="tp-qa-group" style="--grp-c:#ea8a00;--grp-bg:#fff3e0;">
                                         <div class="tp-qa-group-title">Product Order</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (!tpPurchaseOrderBlocked() && tpMenuCan('purchase_order_add')): ?><a class="tp-qa-tile" href="add-purchase-order.php"><i class="material-icons-two-tone">shopping_cart</i><span>Purchase Order</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('purchase_order_manage')): ?><a class="tp-qa-tile" href="manage-purchase-orders.php"><i class="material-icons-two-tone">shopping_cart</i><span>My Purchase Orders</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('emergency_requests')): ?><a class="tp-qa-tile" href="my-emergency-requests.php"><i class="material-icons-two-tone">shopping_cart</i><span>My Emergency Requests</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('advance_payment_add')): ?><a class="tp-qa-tile" href="add-advance-payment.php"><i class="material-icons-two-tone">shopping_cart</i><span>Advance Payment</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('advance_payment_manage')): ?><a class="tp-qa-tile" href="manage-advance-payments.php"><i class="material-icons-two-tone">shopping_cart</i><span>My Advance Payments</span></a><?php endif; ?>
+                                            <?php if (!tpPurchaseOrderBlocked() && tpMenuCan('purchase_order_add')): ?><a class="tp-qa-tile" href="add-purchase-order.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">shopping_cart</i></span><span class="tp-qa-label">Purchase Order</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('purchase_order_manage')): ?><a class="tp-qa-tile" href="manage-purchase-orders.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">list_alt</i></span><span class="tp-qa-label">My Purchase Orders</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('emergency_requests')): ?><a class="tp-qa-tile" href="my-emergency-requests.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">priority_high</i></span><span class="tp-qa-label">My Emergency Requests</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('advance_payment_add')): ?><a class="tp-qa-tile" href="add-advance-payment.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">payments</i></span><span class="tp-qa-label">Advance Payment</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('advance_payment_manage')): ?><a class="tp-qa-tile" href="manage-advance-payments.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">account_balance_wallet</i></span><span class="tp-qa-label">My Advance Payments</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('reward_points_pur') || tpMenuCan('reward_points_sls') || tpMenuCan('zone_leaderboard') || tpMenuCan('wallet_history') || tpMenuCan('referrals')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#8b5cf6;--grp-bg:#f3edff;">
                                         <div class="tp-qa-group-title">Points &amp; Wallet</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (tpMenuCan('reward_points_pur')): ?><a class="tp-qa-tile" href="reward-points.php"><i class="material-icons-two-tone">analytics</i><span>Reward Points: Pur</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('reward_points_sls')): ?><a class="tp-qa-tile" href="reward-points-sls.php"><i class="material-icons-two-tone">analytics</i><span>Reward Points: Sls</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('zone_leaderboard')): ?><a class="tp-qa-tile" href="my-zone-leaderboard.php"><i class="material-icons-two-tone">military_tech</i><span>Zone: Competitor Points</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('wallet_history')): ?><a class="tp-qa-tile" href="wallet-history.php"><i class="material-icons-outlined">wallet</i><span>Wallet History</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('referrals')): ?><a class="tp-qa-tile" href="my-referrals.php"><i class="material-icons-outlined">groups</i><span>My Referrals</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('reward_points_pur')): ?><a class="tp-qa-tile" href="reward-points.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">workspace_premium</i></span><span class="tp-qa-label">Reward Points: Pur</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('reward_points_sls')): ?><a class="tp-qa-tile" href="reward-points-sls.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">emoji_events</i></span><span class="tp-qa-label">Reward Points: Sls</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('zone_leaderboard')): ?><a class="tp-qa-tile" href="my-zone-leaderboard.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">military_tech</i></span><span class="tp-qa-label">Zone: Competitor Points</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('wallet_history')): ?><a class="tp-qa-tile" href="wallet-history.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">wallet</i></span><span class="tp-qa-label">Wallet History</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('referrals')): ?><a class="tp-qa-tile" href="my-referrals.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">groups</i></span><span class="tp-qa-label">My Referrals</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('shop_add') || tpMenuCan('shop_manage') || ($_tp_can_invoice && tpMenuCan('shop_invoice_add')) || tpMenuCan('shop_invoice_manage') || tpMenuCan('shop_report')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#10b981;--grp-bg:#e6fbf3;">
                                         <div class="tp-qa-group-title">Shop (Retailers)</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (tpMenuCan('shop_add')): ?><a class="tp-qa-tile" href="shop-add.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Add Shop</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('shop_manage')): ?><a class="tp-qa-tile" href="shop-manage.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Manage Shop</span></a><?php endif; ?>
-                                            <?php if ($_tp_can_invoice && tpMenuCan('shop_invoice_add')): ?><a class="tp-qa-tile" href="shop-invoice-add.php?invuser=shop"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Add Shop Invoice</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('shop_invoice_manage')): ?><a class="tp-qa-tile" href="shop-manage-invoice.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Manage Shop Invoice</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('shop_report')): ?><a class="tp-qa-tile" href="shop-report.php"><i class="material-icons-two-tone">sentiment_satisfied_alt</i><span>Shop Report</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('shop_add')): ?><a class="tp-qa-tile" href="shop-add.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">add_business</i></span><span class="tp-qa-label">Add Shop</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('shop_manage')): ?><a class="tp-qa-tile" href="shop-manage.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">storefront</i></span><span class="tp-qa-label">Manage Shop</span></a><?php endif; ?>
+                                            <?php if ($_tp_can_invoice && tpMenuCan('shop_invoice_add')): ?><a class="tp-qa-tile" href="shop-invoice-add.php?invuser=shop"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">note_add</i></span><span class="tp-qa-label">Add Shop Invoice</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('shop_invoice_manage')): ?><a class="tp-qa-tile" href="shop-manage-invoice.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">receipt_long</i></span><span class="tp-qa-label">Manage Shop Invoice</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('shop_report')): ?><a class="tp-qa-tile" href="shop-report.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">insights</i></span><span class="tp-qa-label">Shop Report</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('customer_add') || tpMenuCan('customer_manage') || ($_tp_can_invoice && tpMenuCan('customer_invoice_add')) || tpMenuCan('customer_invoice_manage')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#f43f5e;--grp-bg:#ffeef1;">
                                         <div class="tp-qa-group-title">Customer</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (tpMenuCan('customer_add')): ?><a class="tp-qa-tile" href="customer-add.php"><i class="material-icons-two-tone">star</i><span>Add Customer</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('customer_manage')): ?><a class="tp-qa-tile" href="customer-manage.php"><i class="material-icons-two-tone">star</i><span>Manage Customer</span></a><?php endif; ?>
-                                            <?php if ($_tp_can_invoice && tpMenuCan('customer_invoice_add')): ?><a class="tp-qa-tile" href="customer-invoice-add.php?invuser=customer"><i class="material-icons-two-tone">star</i><span>Add Customer Invoice</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('customer_invoice_manage')): ?><a class="tp-qa-tile" href="customer-manage-invoice.php"><i class="material-icons-two-tone">star</i><span>Manage Customer Invoice</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('customer_add')): ?><a class="tp-qa-tile" href="customer-add.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">person_add</i></span><span class="tp-qa-label">Add Customer</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('customer_manage')): ?><a class="tp-qa-tile" href="customer-manage.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">people</i></span><span class="tp-qa-label">Manage Customer</span></a><?php endif; ?>
+                                            <?php if ($_tp_can_invoice && tpMenuCan('customer_invoice_add')): ?><a class="tp-qa-tile" href="customer-invoice-add.php?invuser=customer"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">post_add</i></span><span class="tp-qa-label">Add Customer Invoice</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('customer_invoice_manage')): ?><a class="tp-qa-tile" href="customer-manage-invoice.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">fact_check</i></span><span class="tp-qa-label">Manage Customer Invoice</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('overall_stock') || tpMenuCan('demofree_add') || tpMenuCan('demofree_manage') || tpMenuCan('manage_return') || tpMenuCan('debit_note')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#0d9488;--grp-bg:#e3fbf8;">
                                         <div class="tp-qa-group-title">Stock &amp; Returns</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (tpMenuCan('overall_stock')): ?><a class="tp-qa-tile" href="overall-stock.php"><i class="material-icons-two-tone">done</i><span>Overall Stock</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('demofree_add')): ?><a class="tp-qa-tile" href="demofree-new.php"><i class="material-icons-two-tone">done</i><span>Add Demo/Free/Damage</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('demofree_manage')): ?><a class="tp-qa-tile" href="demofree-manage.php"><i class="material-icons-two-tone">done</i><span>Manage Demo/Free/Damage</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('manage_return')): ?><a class="tp-qa-tile" href="manage-return.php"><i class="material-icons-two-tone">done</i><span>Manage Return</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('debit_note')): ?><a class="tp-qa-tile" href="debit-note.php"><i class="material-icons-two-tone">done</i><span>Debit Note</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('overall_stock')): ?><a class="tp-qa-tile" href="overall-stock.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">inventory_2</i></span><span class="tp-qa-label">Overall Stock</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('demofree_add')): ?><a class="tp-qa-tile" href="demofree-new.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">add_box</i></span><span class="tp-qa-label">Add Demo/Free/Damage</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('demofree_manage')): ?><a class="tp-qa-tile" href="demofree-manage.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">inventory</i></span><span class="tp-qa-label">Manage Demo/Free/Damage</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('manage_return')): ?><a class="tp-qa-tile" href="manage-return.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">assignment_return</i></span><span class="tp-qa-label">Manage Return</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('debit_note')): ?><a class="tp-qa-tile" href="debit-note.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">description</i></span><span class="tp-qa-label">Debit Note</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('district_note_add') || tpMenuCan('district_note_manage')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#d97706;--grp-bg:#fff6e5;">
                                         <div class="tp-qa-group-title">District Notes</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (tpMenuCan('district_note_add')): ?><a class="tp-qa-tile" href="add-district-note.php"><i class="material-icons-two-tone">sticky_note_2</i><span>Add Note</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('district_note_manage')): ?><a class="tp-qa-tile" href="manage-district-notes.php"><i class="material-icons-two-tone">sticky_note_2</i><span>Manage Notes</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('district_note_add')): ?><a class="tp-qa-tile" href="add-district-note.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">sticky_note_2</i></span><span class="tp-qa-label">Add Note</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('district_note_manage')): ?><a class="tp-qa-tile" href="manage-district-notes.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">edit_note</i></span><span class="tp-qa-label">Manage Notes</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
 
                                         <?php if (tpMenuCan('agreement') || tpMenuCan('account_manager') || tpMenuCan('my_profile')): ?>
+                                        <div class="tp-qa-group" style="--grp-c:#475569;--grp-bg:#eef2f6;">
                                         <div class="tp-qa-group-title">Account</div>
                                         <div class="tp-qa-grid">
-                                            <?php if (tpMenuCan('agreement')): ?><a class="tp-qa-tile" href="agreement.php"><i class="material-icons-two-tone">description</i><span>Agreement</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('account_manager')): ?><a class="tp-qa-tile" href="account-manager.php"><i class="material-icons-two-tone">info</i><span>Account Manager</span></a><?php endif; ?>
-                                            <?php if (tpMenuCan('my_profile')): ?><a class="tp-qa-tile" href="my-profile.php"><i class="material-icons-two-tone">person</i><span>My Profile</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('agreement')): ?><a class="tp-qa-tile" href="agreement.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">description</i></span><span class="tp-qa-label">Agreement</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('account_manager')): ?><a class="tp-qa-tile" href="account-manager.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">info</i></span><span class="tp-qa-label">Account Manager</span></a><?php endif; ?>
+                                            <?php if (tpMenuCan('my_profile')): ?><a class="tp-qa-tile" href="my-profile.php"><span class="tp-qa-icon-wrap"><i class="material-icons-outlined">person</i></span><span class="tp-qa-label">My Profile</span></a><?php endif; ?>
+                                        </div>
                                         </div>
                                         <?php endif; ?>
                                     </div>
@@ -2564,6 +2709,56 @@ try {
         document.addEventListener('DOMContentLoaded', function () {
             var _tpTomorrowEl = document.getElementById('tpTomorrowReminderModal');
             if (_tpTomorrowEl && window.bootstrap) { new bootstrap.Modal(_tpTomorrowEl).show(); }
+        });
+    </script>
+    <?php endif; ?>
+
+    <?php if ($tpTargetPopup): ?>
+    <!-- "Congrats, you completed your target!" popup — fires only on the
+         single calendar day right after the TP's advance-paid amount first
+         crosses their Firka target_amount, capped at 3 dashboard loads that
+         day (tpCheckTargetAchievementPopup() enforces both server-side).
+         2026-12-28, user-requested. -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+    <style>
+        .tp-target-popup { border-radius: 18px !important; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+        .tp-target-popup .swal2-html-container { margin: 0.5em 1.2em 1em; }
+        @keyframes tpTrophyBob { 0%,100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-6px) rotate(3deg); } }
+        @keyframes tpGlow { 0%,100% { text-shadow: 0 0 18px rgba(251,191,36,0.55); } 50% { text-shadow: 0 0 32px rgba(251,191,36,0.9); } }
+    </style>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            // Gold/amber/dark palette matching the GBC Chapter 5 card's own
+            // dark-navy-and-gold look, instead of canvas-confetti's pastel
+            // default colors. 2026-12-28, user-requested ("dark color-la,
+            // paakka nalla irukanum").
+            var tpGoldColors = ['#fbbf24', '#f59e0b', '#d97706', '#fde68a', '#eab308'];
+            if (window.confetti) {
+                confetti({ particleCount: 150, spread: 100, origin: { y: 0 }, startVelocity: 50, gravity: 0.9, ticks: 260, colors: tpGoldColors });
+                setTimeout(function () {
+                    confetti({ particleCount: 90, angle: 60, spread: 70, origin: { x: 0, y: 0 }, colors: tpGoldColors });
+                    confetti({ particleCount: 90, angle: 120, spread: 70, origin: { x: 1, y: 0 }, colors: tpGoldColors });
+                }, 250);
+            }
+            if (window.Swal) {
+                Swal.fire({
+                    html:
+                        '<div style="font-size:54px;line-height:1;animation:tpTrophyBob 1.6s ease-in-out infinite;">🏆</div>' +
+                        '<div style="font-size:24px;font-weight:800;color:#fbbf24;margin:14px 0 4px;animation:tpGlow 1.8s ease-in-out infinite;">Target Achieved!</div>' +
+                        '<div style="font-size:14px;color:#cbd5e1;margin-bottom:16px;">You have completed your Firka target 🎯</div>' +
+                        '<div style="background:rgba(255,255,255,0.06);border:1px solid rgba(251,191,36,0.35);border-radius:12px;padding:14px 16px;text-align:left;">' +
+                            '<div style="display:flex;justify-content:space-between;font-size:13px;color:#94a3b8;margin-bottom:6px;"><span>Your Target</span><span style="color:#e2e8f0;font-weight:700;">&#8377;<?=number_format($tpTargetPopup['target_amount'], 0)?></span></div>' +
+                            '<div style="display:flex;justify-content:space-between;font-size:13px;color:#94a3b8;"><span>Advance Paid</span><span style="color:#4ade80;font-weight:700;">&#8377;<?=number_format($tpTargetPopup['achieved_amount'], 0)?></span></div>' +
+                        '</div>',
+                    showConfirmButton: true,
+                    confirmButtonText: 'Thank You! 🎉',
+                    confirmButtonColor: '#f59e0b',
+                    background: 'linear-gradient(145deg, #1e293b 0%, #0f172a 100%)',
+                    color: '#f1f5f9',
+                    customClass: { popup: 'tp-target-popup' },
+                    backdrop: 'rgba(0,0,0,0.75)'
+                });
+            }
         });
     </script>
     <?php endif; ?>

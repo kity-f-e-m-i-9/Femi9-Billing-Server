@@ -48,12 +48,14 @@ $stmt = mysqli_prepare($db_conn,
     "SELECT o.id, o.order_id, o.order_date, o.new_order, o.noorder_reason, o.marketing_tool,
             o.pr_id, o.qty, o.invoiced_inv_id, o.assigned_by_ms_id, o.voided_at, o.void_reason,
             s.name shop_name, s.latitude shop_lat, s.longitude shop_lng, s.mobile_number shop_mobile,
-            p.productName, dm.ms_name, mo.dm_lat, mo.dm_lng, ui.inv_number
+            p.productName, dm.ms_name,
+            (SELECT MAX(latitude) FROM ms_orders mo WHERE mo.order_id = o.order_id) dm_lat,
+            (SELECT MAX(longitude) FROM ms_orders mo WHERE mo.order_id = o.order_id) dm_lng,
+            ui.inv_number
      FROM tp_orders o
      LEFT JOIN shop s ON s.id=o.shop_id
      LEFT JOIN products p ON p.id=o.pr_id
      LEFT JOIN marketing_staff dm ON dm.id=o.assigned_by_ms_id
-     LEFT JOIN (SELECT order_id, MAX(latitude) dm_lat, MAX(longitude) dm_lng FROM ms_orders GROUP BY order_id) mo ON mo.order_id=o.order_id
      LEFT JOIN user_invoice ui ON ui.inv_id=o.invoiced_inv_id COLLATE utf8mb4_general_ci
      WHERE o.tp_id=? AND o.order_date BETWEEN ? AND ?
      ORDER BY o.order_date DESC, o.id DESC"

@@ -63,8 +63,9 @@ function getShopInvoiceRemovedAmountByInvId(mysqli $db_conn, array $invIds): arr
     $idList = "'" . implode("','", array_map(fn($v) => $db_conn->real_escape_string($v), $invIds)) . "'";
     $res = $db_conn->query("
         SELECT inv_id, SUM(GREATEST(COALESCE(amount_before,0) - COALESCE(amount_after,0), 0)) AS removed
-        FROM shop_invoice_change_log
+        FROM shop_invoice_change_log l
         WHERE inv_id IN ($idList) AND change_type IN ('removed','qty_changed','voided')
+          AND EXISTS (SELECT 1 FROM receipt r WHERE r.inv_id = l.inv_id)
         GROUP BY inv_id
     ");
     if ($res) {
@@ -96,9 +97,10 @@ function getShopInvoiceRemovedAmountByUser(mysqli $db_conn, string $changedByUse
     }
     $res = $db_conn->query("
         SELECT changed_by_user_id, SUM(GREATEST(COALESCE(amount_before,0) - COALESCE(amount_after,0), 0)) AS removed
-        FROM shop_invoice_change_log
+        FROM shop_invoice_change_log l
         WHERE changed_by_user_type = '$typeEsc' AND changed_by_user_id IN ($idList)
           AND change_type IN ('removed','qty_changed','voided')$dateClause
+          AND EXISTS (SELECT 1 FROM receipt r WHERE r.inv_id = l.inv_id)
         GROUP BY changed_by_user_id
     ");
     if ($res) {
@@ -194,6 +196,7 @@ function getShopInvoiceRemovedAmountByUserAndCategory(mysqli $db_conn, string $c
         WHERE l.changed_by_user_type = '$typeEsc' AND l.changed_by_user_id IN ($idList)
           AND l.change_type IN ('removed','qty_changed') AND l.pr_id IS NOT NULL
           $dateClause
+          AND EXISTS (SELECT 1 FROM receipt r WHERE r.inv_id = l.inv_id)
         GROUP BY p.category
     ");
     if ($res) {
@@ -208,6 +211,7 @@ function getShopInvoiceRemovedAmountByUserAndCategory(mysqli $db_conn, string $c
         WHERE l.changed_by_user_type = '$typeEsc' AND l.changed_by_user_id IN ($idList)
           AND l.change_type = 'voided'
           $dateClause
+          AND EXISTS (SELECT 1 FROM receipt r WHERE r.inv_id = l.inv_id)
     ");
     $voidedRows = [];
     if ($res2) { while ($r = $res2->fetch_assoc()) { $voidedRows[] = $r; } }

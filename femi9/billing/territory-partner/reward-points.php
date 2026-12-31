@@ -186,6 +186,9 @@ if ($tpIdString !== null) {
 // Same formula as the company-side reward_points_tp.php view: only 0%-GST
 // product lines count, and only from the team member's invoices that
 // themselves have rwpoints_enable=1.
+// 2026-12-23, user-requested: the 2% cutoff-date restriction is re-enabled —
+// a 2%-referral member only counts toward Team Points if registered on/after
+// TP_TEAM_POINTS_2PCT_START_DATE, same as before 2026-12-22's temporary disable.
 require_once __DIR__ . '/../company/include/TpRewardPointsData.php';
 $teamPointsQuery = "
     SELECT COALESCE(SUM(tii.amount) / 100, 0) AS team_points

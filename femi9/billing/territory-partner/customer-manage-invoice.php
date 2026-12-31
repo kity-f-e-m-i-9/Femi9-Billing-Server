@@ -87,12 +87,51 @@ $i          = $start_from;
                             </thead>
                             <tbody>
 <?php
-$fetch_invoices = mysqli_query($db_conn,
-    "SELECT * FROM invoice WHERE user_id='".db_esc($Login_user_IDvl)."' AND user_type='".db_esc($Login_user_TYPEvl)."' ORDER BY id DESC");
-while ($result_inv = mysqli_fetch_array($fetch_invoices)) {
+// Batched lookups (replaces 4 queries run PER invoice row below — customer,
+// receipt total, delivery note, return count — with one query each across
+// every invoice at once, same shape fetched/joined in PHP). Fixed 2026-12-23:
+// a TP with hundreds of customer invoices (up to 323 seen on the live data)
+// was running 1000+ tiny queries on every page load, growing every month;
+// same batching pattern already applied to company/ms_prorders.php.
+$invoices = mysqli_fetch_all(mysqli_query($db_conn,
+    "SELECT * FROM invoice WHERE user_id='".db_esc($Login_user_IDvl)."' AND user_type='".db_esc($Login_user_TYPEvl)."' ORDER BY id DESC"),
+    MYSQLI_ASSOC);
+
+$custIds = []; $invIds = []; $invNumbers = [];
+foreach ($invoices as $inv) {
+    if ((int)$inv['customer_id'] !== 0) { $custIds[] = (int)$inv['customer_id']; }
+    $invIds[] = $inv['inv_id'];
+    $invNumbers[] = $inv['inv_id'];
+}
+$custIds = array_values(array_unique($custIds));
+$invIds = array_values(array_unique($invIds));
+
+$custById = [];
+if (!empty($custIds)) {
+    $idList = implode(',', $custIds);
+    $res = mysqli_query($db_conn, "SELECT * FROM $tablename WHERE id IN ($idList)");
+    while ($row = mysqli_fetch_assoc($res)) { $custById[(int)$row['id']] = $row; }
+}
+
+$receiptByInv = [];
+$dlnoteByInv = [];
+$returnCountByInv = [];
+if (!empty($invIds)) {
+    $idList = "'" . implode("','", array_map([$db_conn, 'real_escape_string'], $invIds)) . "'";
+    $res = mysqli_query($db_conn, "SELECT inv_id, SUM(received) AS total_received FROM receipt WHERE inv_id IN ($idList) GROUP BY inv_id");
+    while ($row = mysqli_fetch_assoc($res)) { $receiptByInv[$row['inv_id']] = (float)$row['total_received']; }
+
+    $res = mysqli_query($db_conn, "SELECT * FROM delivery_note WHERE inv_id IN ($idList)");
+    while ($row = mysqli_fetch_assoc($res)) { if (!isset($dlnoteByInv[$row['inv_id']])) { $dlnoteByInv[$row['inv_id']] = $row; } }
+
+    $res = mysqli_query($db_conn, "SELECT invnumber, COUNT(*) AS cnt FROM user_return_stock_items WHERE invnumber IN ($idList) GROUP BY invnumber");
+    while ($row = mysqli_fetch_assoc($res)) { $returnCountByInv[$row['invnumber']] = (int)$row['cnt']; }
+}
+
+foreach ($invoices as $result_inv) {
     $CuSTID = $result_inv['customer_id'];
     if ($CuSTID != 0) {
-        $resCust = mysqli_fetch_array(mysqli_query($db_conn, "SELECT * FROM $tablename WHERE id='".db_esc($CuSTID)."' LIMIT 1"));
+        $resCust = $custById[(int)$CuSTID] ?? null;
         $Cust_Name  = htmlspecialchars($resCust['name']   ?? '---');
         $Cust_Mbile = htmlspecialchars($resCust['mobile'] ?? '');
     } else {
@@ -103,8 +142,7 @@ while ($result_inv = mysqli_fetch_array($fetch_invoices)) {
     $INVID_encode = base64_encode($result_inv["inv_id"]);
 
     $totalamount         = (float)$result_inv["total"];
-    $Total_Receipt_amount = (float)(mysqli_fetch_array(mysqli_query($db_conn,
-        "SELECT SUM(received) FROM receipt WHERE inv_id='" . $result_inv["inv_id"] . "'"))[0]);
+    $Total_Receipt_amount = (float)($receiptByInv[$result_inv["inv_id"]] ?? 0);
     if ($Total_Receipt_amount == 0) {
         $msgpayment = "<span class='badge badge-style-bordered badge-danger'>Not Paid</span>";
     } elseif ($Total_Receipt_amount > 0 && $totalamount == $Total_Receipt_amount) {
@@ -113,8 +151,7 @@ while ($result_inv = mysqli_fetch_array($fetch_invoices)) {
         $msgpayment = "<span class='badge badge-style-bordered badge-warning'>Partially Paid</span>";
     }
 
-    $dlres = mysqli_fetch_array(mysqli_query($db_conn,
-        "SELECT * FROM delivery_note WHERE inv_id='" . $result_inv["inv_id"] . "' LIMIT 1"));
+    $dlres = $dlnoteByInv[$result_inv["inv_id"]] ?? [];
 ?>
                                 <tr>
                                     <td><?php echo ++$i; ?></td>
@@ -157,8 +194,7 @@ while ($result_inv = mysqli_fetch_array($fetch_invoices)) {
                                     <!-- Customer + Update badge -->
                                     <td><?php echo $Cust_Name; ?><br/>M:&nbsp;<?php echo $Cust_Mbile; ?>
                                     <?php
-                                    $cnt_ret = mysqli_num_rows(mysqli_query($db_conn,
-                                        "SELECT * FROM user_return_stock_items WHERE invnumber='" . $result_inv["inv_id"] . "'"));
+                                    $cnt_ret = $returnCountByInv[$result_inv["inv_id"]] ?? 0;
                                     if ($cnt_ret == 0) {
                                         echo "<a href='update_customer3.php?invuser=$getinvuser&&InvoiceID=" . htmlspecialchars((string)($result_inv["inv_id"]), ENT_QUOTES, 'ISO-8859-1', false) . "' style='text-decoration:none;'><span class='badge badge-style-bordered badge-primary'>Update</span></a>";
                                     } else {
@@ -216,5 +252,14 @@ while ($result_inv = mysqli_fetch_array($fetch_invoices)) {
 <script src="../../assets/js/main.min.js"></script>
 <script src="../../assets/js/custom.js"></script>
 <script src="../../assets/js/pages/datatables.js"></script>
+<?php $gsearch = trim((string)($_GET['gsearch'] ?? '')); if ($gsearch !== ''): ?>
+<script>
+// Pre-fills this page's own DataTable search box when arriving from the
+// header's Global Search modal — this page has no server-side ?q= search
+// of its own (unlike shop-manage-invoice.php), so this reuses the
+// DataTables instance datatables.js already initializes above.
+$(function () { $('#datatable1').DataTable().search(<?php echo json_encode($gsearch); ?>).draw(); });
+</script>
+<?php endif; ?>
 </body>
 </html>
