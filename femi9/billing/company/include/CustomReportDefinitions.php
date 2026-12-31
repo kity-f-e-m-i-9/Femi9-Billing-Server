@@ -581,6 +581,58 @@ function companyCustomReportModuleGroups(): array {
                         'shop_invoice_total' => ['label' => 'Shop Invoice Total', 'expr' => 'COALESCE(si.invoice_total, 0)', 'type' => 'number'],
                     ],
                 ],
+                // 2026-12-31: folds company/tp-target-achievers-report.php's
+                // standalone page into Custom Report, per user request ("ithu
+                // vera onnu venam, custom report la kondu va") — same formula
+                // as that page: Target Amount = SUM(target_amount) across
+                // every Firka assigned to the TP (own copy of the 'target'
+                // module's join, not shared, same reasoning as
+                // 'monthly_summary' above), judged against Shop Invoice
+                // amount (TP -> Shop) in the picked date range, Napkin/Diaper
+                // split via user_invoice_items.products.category. "Met
+                // Target?" is a plain Yes/No column here — unlike the old
+                // page, this flat one-row-per-TP table doesn't filter out
+                // non-achievers (Custom Report has no per-row HAVING concept);
+                // user sorts/filters "Met Target?" or "% Achieved" themselves.
+                // The old page's per-shop-invoice drill-down modal isn't
+                // replicated — the existing 'TP Shop Invoices (All TPs)'
+                // single-entity report (top of this file) already gives that,
+                // filterable by TP + date range.
+                'tp_shopwise_target_achiever' => [
+                    'label' => 'TP Shop-wise Target Achiever (Target vs Napkin/Diaper Shop Invoiced)',
+                    'date_pairs' => 1,
+                    'join' => "
+                        LEFT JOIN (
+                            SELECT tpl.territory_partner_id, SUM(pln.target_amount) AS target_amt
+                            FROM territory_partner_locations tpl
+                            JOIN partner_location_nodes pln ON pln.id = tpl.location_id AND pln.depth = 6
+                            GROUP BY tpl.territory_partner_id
+                        ) tsa_tgt ON tsa_tgt.territory_partner_id = tp.id
+                        LEFT JOIN (
+                            SELECT ui.from_user_id AS tp_id,
+                                   SUM(ui.total) AS achieved_amt,
+                                   SUM((SELECT COALESCE(SUM(uii.total), 0) FROM user_invoice_items uii
+                                        JOIN products p ON p.id = uii.pr_id
+                                        WHERE uii.inv_id = ui.inv_id AND p.category = 'napkin')) AS napkin_amt,
+                                   SUM((SELECT COALESCE(SUM(uii.total), 0) FROM user_invoice_items uii
+                                        JOIN products p ON p.id = uii.pr_id
+                                        WHERE uii.inv_id = ui.inv_id AND p.category = 'diaper')) AS diaper_amt
+                            FROM user_invoice ui
+                            WHERE ui.from_user_type = 'territory_partner' AND ui.to_user_type = 'shop'
+                              AND ui.sub_total > 0
+                              AND ui.date >= COALESCE(?, '1900-01-01') AND ui.date <= COALESCE(?, '2999-12-31')
+                            GROUP BY ui.from_user_id
+                        ) tsa_inv ON tsa_inv.tp_id = tp.id",
+                    'fields' => [
+                        'tsa_target_amount'   => ['label' => 'Target Amount',                       'expr' => 'COALESCE(tsa_tgt.target_amt, 0)', 'type' => 'number'],
+                        'tsa_napkin_invoiced' => ['label' => 'Napkin Invoiced (Shop)',               'expr' => 'COALESCE(tsa_inv.napkin_amt, 0)', 'type' => 'number'],
+                        'tsa_napkin_points'   => ['label' => 'Napkin Points (0.1%)',                 'expr' => 'ROUND(COALESCE(tsa_inv.napkin_amt, 0) * 0.001, 2)', 'type' => 'number'],
+                        'tsa_diaper_invoiced' => ['label' => 'Diaper Invoiced (Shop)',               'expr' => 'COALESCE(tsa_inv.diaper_amt, 0)', 'type' => 'number'],
+                        'tsa_total_invoiced'  => ['label' => 'Total Invoiced (Shop)',                'expr' => 'COALESCE(tsa_inv.achieved_amt, 0)', 'type' => 'number'],
+                        'tsa_pct_achieved'    => ['label' => '% Achieved',                           'expr' => "IF(COALESCE(tsa_tgt.target_amt,0) > 0, ROUND(COALESCE(tsa_inv.achieved_amt,0) / tsa_tgt.target_amt * 100, 1), 0)", 'type' => 'number'],
+                        'tsa_met_target'      => ['label' => 'Met Target?',                          'expr' => "IF(COALESCE(tsa_tgt.target_amt,0) > 0 AND COALESCE(tsa_inv.achieved_amt,0) >= tsa_tgt.target_amt, 'Yes', 'No')", 'type' => 'string'],
+                    ],
+                ],
                 'dm_orders' => [
                     'label' => 'DM Orders Assigned to this TP (incl. Napkin/Diaper split)',
                     'date_pairs' => 1,

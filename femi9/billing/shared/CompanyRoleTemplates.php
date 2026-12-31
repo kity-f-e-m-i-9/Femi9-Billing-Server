@@ -98,7 +98,7 @@ function companyRolePermissionGroups(): array
         'Territory Partner' => [
             ['key' => 'territory_partner', 'label' => 'Territory Partner', 'type' => 'ved',
                 'extra' => ['login_as' => 'Login As', 'toggle_status' => 'Active/Inactive'],
-                'submenu' => ['Add Territory Partner', 'Manage Territory Partner', 'Manage Agreements (TP)', 'TP Stock', 'Add TP Input Stock', 'Purchase Order', 'TP Emergency Stock Requests', 'TP Invoices', 'TP Return Invoice', 'TP Advance Payments', 'TP Advance Payment Submissions', 'TP Zone wise Advance Payments', 'TP Paid vs Billed by Zone', 'TP Target Achievers Report', 'Active TP Status Check', 'PO Screenshot Review', 'Shop Invoice Permission Requests', 'TP Bonus Calculator', 'Manage TP Bonus Points', 'TP Wallet Referral Calculator', 'Manage Zones']],
+                'submenu' => ['Add Territory Partner', 'Manage Territory Partner', 'Manage Agreements (TP)', 'TP Stock', 'Add TP Input Stock', 'Purchase Order', 'TP Emergency Stock Requests', 'TP Invoices', 'TP Return Invoice', 'TP Advance Payments', 'TP Advance Payment Submissions', 'TP Zone wise Advance Payments', 'TP Paid vs Billed by Zone', 'TP Month-wise Target Report', 'Active TP Status Check', 'PO Screenshot Review', 'Shop Invoice Permission Requests', 'TP Bonus Calculator', 'Manage TP Bonus Points', 'TP Wallet Referral Calculator', 'Manage Zones']],
         ],
         'Stock Transfers' => [
             ['key' => 'stock_transfers', 'label' => 'Stock Transfers', 'type' => 'view',

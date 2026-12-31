@@ -441,7 +441,6 @@ function cpv(string $slug): bool
 							<li>
 								<a href="#">Reports<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
 								<ul class="sub-menu">
-									<li><a href="tp-target-achievers-report">TP Target Achievers Report</a></li>
 									<li><a href="tp-monthwise-target-report">TP Month-wise Target Report</a></li>
 									<li><a href="tp-active-status-check">Active TP Status Check</a></li>
 								</ul>
@@ -986,7 +985,6 @@ function cpv(string $slug): bool
 							<li><a href="manage-tp-advance-submissions">TP Advance Payment Submissions</a></li>
 							<li><a href="tp-zone-advance-payments">TP Zone wise Advance Payments</a></li>
 							<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
-							<li><a href="tp-target-achievers-report">TP Target Achievers Report</a></li>
 							<li><a href="tp-monthwise-target-report">TP Month-wise Target Report</a></li>
 							<li><a href="tp-active-status-check">Active TP Status Check</a></li>
 							<li><a href="tp-po-screenshot-review">PO Screenshot Review</a></li>
