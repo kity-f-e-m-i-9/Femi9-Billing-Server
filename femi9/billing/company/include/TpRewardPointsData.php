@@ -36,6 +36,8 @@ function parseTpTargetAmountRange(string $key): ?array {
 // recent their invoices are. Once a member qualifies, every month's
 // purchases from them count going forward, same as a 10% referral (which
 // has never had this cutoff at all).
+// 2026-12-23, user-requested: re-enabled after a brief 2026-12-22 disable —
+// the two queries below apply this cutoff again.
 const TP_TEAM_POINTS_2PCT_START_DATE = '2026-08-01';
 
 // Per-member detail behind one referrer's Team Points total — same filters
@@ -81,9 +83,9 @@ function getTpTeamPointsBreakdown(int $referrer_id, string $current_from_date, s
     ");
     $stmt->execute([
         ':referrer_id'      => $referrer_id,
+        ':pct2_start_date'  => TP_TEAM_POINTS_2PCT_START_DATE,
         ':from_date'        => $current_from_date,
         ':to_date'          => $current_to_date,
-        ':pct2_start_date'  => TP_TEAM_POINTS_2PCT_START_DATE,
     ]);
 
     $members = [];
@@ -311,9 +313,9 @@ function getTpRewardPointsData(string $current_from_date, string $current_to_dat
         GROUP BY referrer.id
     ");
     $stmt->execute([
+        ':pct2_start_date' => TP_TEAM_POINTS_2PCT_START_DATE,
         ':from_date'       => $current_from_date,
         ':to_date'         => $current_to_date,
-        ':pct2_start_date' => TP_TEAM_POINTS_2PCT_START_DATE,
     ]);
     $team_data = [];
     foreach ($stmt->fetchAll() as $row) {

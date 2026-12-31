@@ -2,6 +2,13 @@
 include("checksession.php");
 require_once("include/PermissionCheck.php"); requirePermission('territory_partner_delete');
 error_reporting(0);
+// 2026-12-23: per-Role Delete control for a Sales BDM, on top of
+// requirePermission()'s blanket salesbdm allow above — see
+// manage-territory-partner.php's own comment for why.
+if (($Login_user_TYPEvl ?? '') === 'salesbdm') {
+    require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+    requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'delete');
+}
 
 // Soft delete — hard-deleting territory_partners had no DB-level cascade to
 // the many tables that reference it (invoices, advance payments, purchase

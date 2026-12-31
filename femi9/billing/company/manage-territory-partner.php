@@ -2,8 +2,21 @@
 include("checksession.php");
 require_once("include/PermissionCheck.php"); requirePermission('territory_partner');
 error_reporting(0);
-$canEditTp   = hasPermission('territory_partner_edit');
-$canDeleteTp = hasPermission('territory_partner_delete');
+require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+// 2026-12-23, user-requested: per-Role View/Add/Edit/Delete control for a
+// Sales BDM on this shared company/*.php page, via the Portal Roles system
+// (previously this page only had the blanket admin_log-based allow for ALL
+// BDM logins — see PermissionCheck.php's salesbdm special-case). This is on
+// top of, not instead of, the existing own-district scoping (BdmTpScope.php)
+// used elsewhere on this page.
+if (($Login_user_TYPEvl ?? '') === 'salesbdm') {
+    requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'view');
+    $canEditTp   = hasPortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'edit');
+    $canDeleteTp = hasPortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'delete');
+} else {
+    $canEditTp   = hasPermission('territory_partner_edit');
+    $canDeleteTp = hasPermission('territory_partner_delete');
+}
 $canLoginAsTp = hasPermission('territory_partner_login_as');
 $canToggleTp  = hasPermission('territory_partner_toggle_status');
 require_once __DIR__ . '/../shared/EncryptionService.php';
@@ -273,6 +286,11 @@ $i = 0;
                                     </tr></table>
                                 </h1>
                             </div>
+                        </div>
+                        <div class="col-auto">
+                            <a href="export-tp-target-list-xlsx.php" class="btn btn-sm btn-outline-primary">
+                                <i class="material-icons-outlined" style="vertical-align:middle;font-size:16px;">download</i> Export TP / Firka / Target (Excel)
+                            </a>
                         </div>
                     </div>
 

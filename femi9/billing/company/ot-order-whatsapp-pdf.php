@@ -23,6 +23,7 @@ function render_godown_options($all_godowns) {
     foreach ($all_godowns as $g) {
         $addrParts = array_filter([$g['address_line1'] ?? '', $g['address_line2'] ?? '']);
         $fullAddr = trim(implode("\n", $addrParts));
+        $fullAddr = trim($g['gname'] . "\n" . $fullAddr);
         if (!empty($g['gstin'])) { $fullAddr .= "\nGSTIN: " . $g['gstin']; }
         if (!empty($g['contact'])) { $fullAddr .= "\nContact: " . $g['contact']; }
         echo '<option value="' . (int)$g['id'] . '" data-address="' . htmlspecialchars($fullAddr, ENT_QUOTES, 'UTF-8') . '">'

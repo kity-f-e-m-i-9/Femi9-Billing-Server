@@ -2,6 +2,13 @@
 include("checksession.php");
 require_once("include/PermissionCheck.php"); requirePermission('territory_partner_edit');
 error_reporting(0);
+// 2026-12-23: per-Role Add control for a Sales BDM, on top of
+// requirePermission()'s blanket salesbdm allow above — see
+// manage-territory-partner.php's own comment for why.
+if (($Login_user_TYPEvl ?? '') === 'salesbdm') {
+    require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+    requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'add');
+}
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));

@@ -17,6 +17,12 @@ if ($_isBdm) {
     require_once __DIR__ . '/../salesbdm/include/BdmTpScope.php';
     $_myTpIds = getBdmAssignedTpIds($db_conn, (int)$salesBdmID, true);
     if (!in_array($tp_db_id, $_myTpIds, true)) { header("Location: manage-territory-partner"); exit; }
+
+    // 2026-12-23: per-Role Edit control, on top of requirePermission()'s
+    // blanket salesbdm allow above — see manage-territory-partner.php's own
+    // comment for why.
+    require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+    requirePortalPageAccess($db_conn, 'salesbdm', (int)$salesBdmID, 'territory_partner_manage', 'edit');
 }
 
 // Referral percentage options — distinct values already saved across both partner tables

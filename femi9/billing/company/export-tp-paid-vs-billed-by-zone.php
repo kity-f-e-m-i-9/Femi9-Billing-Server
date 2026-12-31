@@ -32,49 +32,55 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) { $from = '2026-06-01'; }
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to))   { $to   = '2026-11-30'; }
 
 ensurePartnerZonesTables($db_conn);
-$zones = getAllZonesWithCounts($db_conn);
 
-function fetchTpRowForExport(mysqli $db_conn, int $tpId, string $from, string $to): array {
-    $tp = $db_conn->query("SELECT name, mobile, COALESCE(NULLIF(assigned_district,''), branch_district) AS district FROM territory_partners WHERE id = $tpId")->fetch_assoc();
+// 2026-12-26, user-reported perf bug ("5 zone irukkuna 5 times load
+// aggudhu"): same N+1 fix as tp-paid-vs-billed-by-zone.php (the screen
+// version of this export) — 3 queries total instead of one getZoneTpIds()
+// round-trip per zone plus 4 more per TP found inside it.
+$tpZoneMap = getAllTpZoneMap($db_conn, false);
 
-    $paidRow = $db_conn->query("
-        SELECT COALESCE(SUM(amount), 0) AS amt
-        FROM tp_advance_payments
-        WHERE territory_partner_id = $tpId AND deleted_at IS NULL
-          AND payment_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc();
-    $paid = (float)$paidRow['amt'];
+$paidByTp = [];
+$paidStmt = $db_conn->prepare("
+    SELECT territory_partner_id, COALESCE(SUM(amount), 0) AS paid, COALESCE(SUM(balance_amount), 0) AS balance
+    FROM tp_advance_payments
+    WHERE deleted_at IS NULL AND payment_date BETWEEN ? AND ?
+    GROUP BY territory_partner_id
+");
+$paidStmt->bind_param('ss', $from, $to);
+$paidStmt->execute();
+foreach ($paidStmt->get_result() as $r) {
+    $paidByTp[(int)$r['territory_partner_id']] = ['paid' => (float)$r['paid'], 'balance' => (float)$r['balance']];
+}
+$paidStmt->close();
 
-    $billedRow = $db_conn->query("
-        SELECT COALESCE(SUM(total_amount), 0) AS amt
-        FROM tp_invoices
-        WHERE territory_partner_id = $tpId
-          AND invoice_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc();
-    $billed = (float)$billedRow['amt'];
+$billedByTp = [];
+$billedStmt = $db_conn->prepare("
+    SELECT territory_partner_id, COALESCE(SUM(total_amount), 0) AS billed
+    FROM tp_invoices
+    WHERE invoice_date BETWEEN ? AND ?
+    GROUP BY territory_partner_id
+");
+$billedStmt->bind_param('ss', $from, $to);
+$billedStmt->execute();
+foreach ($billedStmt->get_result() as $r) {
+    $billedByTp[(int)$r['territory_partner_id']] = (float)$r['billed'];
+}
+$billedStmt->close();
 
-    // Balance = this TP's own remaining/unused advance wallet balance, same
-    // figure manage-tp-advance-payments.php's "Total Balance" card shows for
-    // the identical TP + date-range filter — NOT "Billed - Paid" (a
-    // different, unrelated number). 2026-11-27, user-reported mismatch
-    // against the live TP Advance Payments page.
-    $balanceRow = $db_conn->query("
-        SELECT COALESCE(SUM(balance_amount), 0) AS amt
-        FROM tp_advance_payments
-        WHERE territory_partner_id = $tpId AND deleted_at IS NULL
-          AND payment_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc();
-    $balance = (float)$balanceRow['amt'];
-
-    return [
+// Group the already-resolved map by zone, same bucketing writeZoneSheetForExport() expects.
+$rowsByZone = [];
+foreach ($tpZoneMap as $tpId => $tp) {
+    $rowsByZone[$tp['zone_name']][] = [
         'name'     => $tp['name'] ?? ('TP #' . $tpId),
         'mobile'   => $tp['mobile'] ?? '',
         'district' => $tp['district'] ?? '',
-        'paid'     => $paid,
-        'billed'   => $billed,
-        'balance'  => $balance,
+        'paid'     => $paidByTp[$tpId]['paid'] ?? 0.0,
+        'billed'   => $billedByTp[$tpId] ?? 0.0,
+        'balance'  => $paidByTp[$tpId]['balance'] ?? 0.0,
     ];
 }
+$zones = [];
+foreach ($db_conn->query("SELECT id, name FROM partner_zones ORDER BY name ASC") as $z) { $zones[] = $z; }
 
 function writeZoneSheetForExport(Spreadsheet $spreadsheet, string $zoneName, array $rows, int $sheetIdx, string $paidHeaderLabel): void {
     $sheet = $spreadsheet->createSheet($sheetIdx);
@@ -139,29 +145,17 @@ $paidHeaderLabel = ('Paid Amount (' . date('d-M-Y', strtotime($from)) . ' to ' .
 $spreadsheet = new Spreadsheet();
 $spreadsheet->removeSheetByIndex(0);
 
-$seenTpIds = [];
 $sheetIdx = 0;
 foreach ($zones as $z) {
-    $zoneId = (int)$z['id'];
-    $tpIds = getZoneTpIds($db_conn, $zoneId, false);
-    if (empty($tpIds)) continue;
-    $rows = [];
-    foreach ($tpIds as $tpId) {
-        $seenTpIds[(int)$tpId] = true;
-        $rows[] = fetchTpRowForExport($db_conn, (int)$tpId, $from, $to);
-    }
+    $rows = $rowsByZone[$z['name']] ?? [];
+    if (empty($rows)) continue;
     usort($rows, fn($a, $b) => strcmp($a['name'], $b['name']));
     writeZoneSheetForExport($spreadsheet, $z['name'], $rows, $sheetIdx, $paidHeaderLabel);
     $sheetIdx++;
 }
 
 // Active TPs not covered by any zone — own sheet, so nobody is silently dropped.
-$allActive = $db_conn->query("SELECT id FROM territory_partners WHERE is_active = 1 AND deleted_at IS NULL")->fetch_all(MYSQLI_ASSOC);
-$unmapped = [];
-foreach ($allActive as $r) {
-    $id = (int)$r['id'];
-    if (!isset($seenTpIds[$id])) { $unmapped[] = fetchTpRowForExport($db_conn, $id, $from, $to); }
-}
+$unmapped = $rowsByZone['No Zone Assigned'] ?? [];
 if (!empty($unmapped)) {
     usort($unmapped, fn($a, $b) => strcmp($a['name'], $b['name']));
     writeZoneSheetForExport($spreadsheet, 'No Zone Assigned', $unmapped, $sheetIdx, $paidHeaderLabel);
