@@ -394,6 +394,7 @@ function cpv(string $slug): bool
 							<li><a href="tp-zone-advance-payments">TP Zone wise Advance Payments</a></li>
 							<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
 							<li><a href="tp-target-achievers-report">TP Target Achievers Report</a></li>
+							<li><a href="tp-monthwise-target-report">TP Month-wise Target Report</a></li>
 							<li><a href="tp-active-status-check">Active TP Status Check</a></li>
 							<li><a href="tp-po-screenshot-review">PO Screenshot Review</a></li>
 							<li><a href="shop-invoice-permission-requests">Shop Invoice Permission Requests</a></li>
@@ -952,6 +953,7 @@ function cpv(string $slug): bool
 							<li><a href="tp-zone-advance-payments">TP Zone wise Advance Payments</a></li>
 							<li><a href="tp-paid-vs-billed-by-zone">TP Paid vs Billed by Zone</a></li>
 							<li><a href="tp-target-achievers-report">TP Target Achievers Report</a></li>
+							<li><a href="tp-monthwise-target-report">TP Month-wise Target Report</a></li>
 							<li><a href="tp-active-status-check">Active TP Status Check</a></li>
 							<li><a href="tp-po-screenshot-review">PO Screenshot Review</a></li>
 							<li><a href="shop-invoice-permission-requests">Shop Invoice Permission Requests</a></li>

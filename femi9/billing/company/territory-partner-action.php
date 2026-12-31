@@ -165,15 +165,8 @@ if ($action === 'insert-territory-partner') {
 
         // Assign locations
         if (!empty($location_ids)) {
-            $stmt_loc = $db_conn->prepare("
-                INSERT IGNORE INTO territory_partner_locations (territory_partner_id, location_id)
-                VALUES (?, ?)
-            ");
-            foreach ($location_ids as $lid) {
-                $stmt_loc->bind_param("ii", $new_id, $lid);
-                $stmt_loc->execute();
-            }
-            $stmt_loc->close();
+            require_once __DIR__ . '/../shared/TpFirkaAssignmentLog.php';
+            syncTpFirkaAssignments($db_conn, $new_id, $location_ids, $created_by);
         }
 
         // New TP's role_id is left NULL on purpose — getPortalLoginRoleId()
@@ -321,23 +314,30 @@ if ($action === 'update-territory-partner') {
             if (file_exists($old_path)) @unlink($old_path);
         }
 
-        // Re-sync locations: delete all current, re-insert the submitted list
-        $stmt_del = $db_conn->prepare("DELETE FROM territory_partner_locations WHERE territory_partner_id = ?");
-        $stmt_del->bind_param("i", $tp_db_id);
-        $stmt_del->execute();
-        $stmt_del->close();
-
-        if (!empty($location_ids)) {
-            $stmt_loc = $db_conn->prepare("
-                INSERT IGNORE INTO territory_partner_locations (territory_partner_id, location_id)
-                VALUES (?, ?)
-            ");
-            foreach ($location_ids as $lid) {
-                $stmt_loc->bind_param("ii", $tp_db_id, $lid);
-                $stmt_loc->execute();
+        // Re-sync locations — only touches what actually changed (see
+        // shared/TpFirkaAssignmentLog.php's header comment for the bug this
+        // replaced: blind delete-all-then-reinsert-all was resetting every
+        // held Firka's assigned_at to "now" on every save, even an edit
+        // that never touched the Firka list at all). For a Sales BDM edit,
+        // $location_ids is already filtered to their own districts (line
+        // ~237 above) — $removalScope repeats that same filter against the
+        // TP's EXISTING Firkas, so a Firka in a district outside this BDM's
+        // own scope is never treated as "removed" just because their form
+        // never showed it.
+        require_once __DIR__ . '/../shared/TpFirkaAssignmentLog.php';
+        $removalScope = null;
+        if ($_isBdm) {
+            $_existingLocRes = $db_conn->prepare("SELECT location_id FROM territory_partner_locations WHERE territory_partner_id = ?");
+            $_existingLocRes->bind_param('i', $tp_db_id);
+            $_existingLocRes->execute();
+            $removalScope = [];
+            foreach ($_existingLocRes->get_result()->fetch_all(MYSQLI_ASSOC) as $_row) {
+                $_lid = (int)$_row['location_id'];
+                if (isLocationInBdmDistricts($db_conn, (int)$salesBdmID, $_lid)) { $removalScope[] = $_lid; }
             }
-            $stmt_loc->close();
+            $_existingLocRes->close();
         }
+        syncTpFirkaAssignments($db_conn, $tp_db_id, $location_ids, $created_by, $removalScope);
 
         // Role (shared/PortalRolePermissions.php) — kept as its own tiny,
         // separate UPDATE rather than folded into the big column list above,

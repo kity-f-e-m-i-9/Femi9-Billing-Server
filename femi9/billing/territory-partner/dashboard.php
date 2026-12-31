@@ -1308,12 +1308,15 @@ try {
                                             //   explanation of which part of their purchase actually "counts" for
                                             //   points, since the card's own headline Combined figure (used for
                                             //   level-gating elsewhere) is the plain raw napkin+diaper total.
+                                            // 2027-01-01 fix: each month's own figure now comes from the TP's
+                                            // real Firka assignment HISTORY ($gbcProgress['monthly_breakdown'],
+                                            // see shared/GbcQualifier.php's gbcComputeTpProgress()) instead of
+                                            // a flat $totalTarget repeated for every month — a Firka taken or
+                                            // removed mid-program no longer shows the wrong figure for months
+                                            // before/after it was actually held.
                                             $gbcMonthList = [];
-                                            $gbcMonthCursor = strtotime(date('Y-m-01', strtotime(GBC_PROGRAM_FROM)));
-                                            $gbcMonthEnd = strtotime(date('Y-m-01', strtotime(GBC_PROGRAM_TO)));
-                                            while ($gbcMonthCursor <= $gbcMonthEnd) {
-                                                $gbcMonthList[] = ['label' => date('M Y', $gbcMonthCursor), 'amount' => $totalTarget];
-                                                $gbcMonthCursor = strtotime('+1 month', $gbcMonthCursor);
+                                            foreach (($gbcProgress['monthly_breakdown'] ?? []) as $__gbcYm => $__gbcAmt) {
+                                                $gbcMonthList[] = ['label' => date('M Y', strtotime($__gbcYm . '-01')), 'amount' => $__gbcAmt];
                                             }
                                             // 2026-12-09 ask: an invoice Company has marked "Reward Points:
                                             // Disabled" (tp_invoices.rwpoints_enable=0) still counts toward

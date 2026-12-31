@@ -85,10 +85,17 @@ $__allTpIds = array_keys($tps);
 $__napkinMap = gbcTpPurchaseByTypeBatchMap($db_conn, $__allTpIds, 'napkin', $from_date, $to_date);
 $__diaperMap = gbcTpPurchaseByTypeBatchMap($db_conn, $__allTpIds, 'diaper', $from_date, $to_date);
 
+// 2027-01-01: target is now the TP's real assignment-HISTORY-aware figure
+// (shared/TpFirkaAssignmentLog.php's tpFirkaMonthlyBreakdown()) rather than
+// a flat monthly_target x months — a Firka taken mid-program no longer
+// inflates earlier months' target. Not batched (one small query set per TP,
+// same cost already accepted on company/tp-monthwise-target-report.php) —
+// acceptable alongside the batched purchase maps above.
 foreach ($tps as $tpId => $t) {
     $napkinPurchase = $__napkinMap[$tpId]['net'] ?? 0.0;
     $diaperPurchase = $__diaperMap[$tpId]['net'] ?? 0.0;
-    $p = gbcComputeTpProgressFromPurchases($napkinPurchase, $diaperPurchase, $t['monthly_target'], $months);
+    $target = gbcTpAssignmentAwareTarget($db_conn, $tpId, $from_date, $to_date);
+    $p = gbcComputeTpProgressFromPurchases($napkinPurchase, $diaperPurchase, $target, $months);
     $categoryCounts[$p['category']]++;
 
     if ($selected_category !== '' && $p['category'] !== $selected_category) { continue; }

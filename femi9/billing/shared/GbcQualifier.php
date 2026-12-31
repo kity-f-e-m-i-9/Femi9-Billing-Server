@@ -16,6 +16,8 @@
 //     Icon, using the published % bands (125/150/180/210/250/300) measured
 //     from this baseline: levelPct = (combined/target*100) - 50.
 
+require_once __DIR__ . '/TpFirkaAssignmentLog.php';
+
 const GBC_PROGRAM_FROM = '2026-12-01';
 const GBC_PROGRAM_TO   = '2027-03-31';
 
@@ -251,6 +253,36 @@ function gbcTpMonthlyTarget(mysqli $db_conn, int $tpId): float {
     return (float)($row['monthly_target'] ?? 0);
 }
 
+// 2027-01-01 fix (explicit user request, after confirming it should affect
+// the real Cash Back calculation, not just a display tooltip), refined the
+// same day to use the real Firka assignment HISTORY log rather than only
+// the TP's current Firka set — a Firka removed mid-program must still
+// count for every earlier month it was genuinely held, exactly as a newly
+// added one must never count for a month before it existed for this TP.
+// shared/TpFirkaAssignmentLog.php's tpFirkaMonthlyBreakdown() is the single
+// implementation of this (also used by company/tp-monthwise-target-report.
+// php) so the two can never drift apart.
+function gbcTpMonthlyTargetBreakdown(mysqli $db_conn, int $tpId, string $from, string $to): array {
+    $months = [];
+    $cursor = strtotime(date('Y-m-01', strtotime($from)));
+    $endTs  = strtotime(date('Y-m-01', strtotime($to)));
+    while ($cursor <= $endTs) {
+        $months[] = ['ym' => date('Y-m', $cursor)];
+        $cursor = strtotime('+1 month', $cursor);
+    }
+    $full = tpFirkaMonthlyBreakdown($db_conn, $tpId, $months);
+    $totals = [];
+    foreach ($full as $ym => $data) { $totals[$ym] = $data['total']; }
+    return $totals;
+}
+
+// Total target over [$from, $to] — sum of gbcTpMonthlyTargetBreakdown()'s
+// own per-month amounts, the history-aware replacement for the old
+// "current monthly target x number of months" flat multiplication.
+function gbcTpAssignmentAwareTarget(mysqli $db_conn, int $tpId, string $from, string $to): float {
+    return array_sum(gbcTpMonthlyTargetBreakdown($db_conn, $tpId, $from, $to));
+}
+
 // Purchase FROM the Company/CP (tp_invoices), by product_type, over the
 // chosen span — same convention as export-tp-cumulative-target-xlsx.php's
 // tpTotalPurchase() (counts regardless of Company-godown vs CP source).
@@ -423,28 +455,38 @@ function gbcResolveCategory(float $napkinPurchase, float $diaperPurchase, float 
 
 // Full progress snapshot for one TP over one span — target/purchases/
 // category plus "what's left to reach the next level," used by the TP's own
-// dashboard gamified widget. $monthlyTarget is the TP's own Firka-summed
-// monthly target (gbcTpMonthlyTarget()); passed in rather than re-queried so
-// callers that already have it (e.g. a page-wide TP loop) don't re-fetch it.
+// dashboard gamified widget. $monthlyTarget (the TP's CURRENT Firka-summed
+// monthly target, gbcTpMonthlyTarget()) is kept as a parameter for backward
+// compatibility with existing callers, but is no longer used to compute the
+// program target — see gbcTpAssignmentAwareTarget()'s own comment (2027-01-01
+// fix): each Firka only counts toward a given month once it was actually
+// assigned to this TP, so a Firka taken mid-program doesn't inflate earlier
+// months' target retroactively.
 function gbcComputeTpProgress(mysqli $db_conn, int $tpId, float $monthlyTarget, string $from, string $to): array {
     $months = gbcMonthsCovered($from, $to);
-    $target = $monthlyTarget * $months;
+    $target = gbcTpAssignmentAwareTarget($db_conn, $tpId, $from, $to);
     $napkinPurchase = gbcTpPurchaseByType($db_conn, $tpId, 'napkin', $from, $to);
     $diaperPurchase = gbcTpPurchaseByType($db_conn, $tpId, 'diaper', $from, $to);
-    return gbcComputeTpProgressFromPurchases($napkinPurchase, $diaperPurchase, $monthlyTarget, $months);
+    $progress = gbcComputeTpProgressFromPurchases($napkinPurchase, $diaperPurchase, $target, $months);
+    $progress['monthly_breakdown'] = gbcTpMonthlyTargetBreakdown($db_conn, $tpId, $from, $to);
+    return $progress;
 }
 
 // Same computation as gbcComputeTpProgress() above, but given the TP's own
-// net Napkin/Diaper purchase already computed elsewhere — no DB access at
-// all. Split out so a caller looping over MANY TPs (company/gbc-qualifier.php
-// — previously called gbcComputeTpProgress() per TP, 6 queries each, ~1500
-// total round-trips for ~250 TPs) can batch-fetch every TP's purchase figures
-// in a handful of GROUP BY queries up front, then run this pure function per
-// TP with zero extra DB calls. $months is gbcMonthsCovered($from, $to),
-// passed in rather than recomputed per TP since it's the same for every TP
-// in one report's date range.
-function gbcComputeTpProgressFromPurchases(float $napkinPurchase, float $diaperPurchase, float $monthlyTarget, int $months): array {
-    $target = $monthlyTarget * $months;
+// net Napkin/Diaper purchase AND own already-resolved $target already
+// computed elsewhere — no DB access at all. Split out so a caller looping
+// over MANY TPs (company/gbc-qualifier.php — previously called
+// gbcComputeTpProgress() per TP, 6 queries each, ~1500 total round-trips for
+// ~250 TPs) can batch-fetch every TP's purchase figures in a handful of
+// GROUP BY queries up front, then run this pure function per TP with zero
+// extra DB calls. $months is gbcMonthsCovered($from, $to), passed in rather
+// than recomputed per TP since it's the same for every TP in one report's
+// date range. 2027-01-01: $target is now passed in directly (the caller's
+// own already-resolved, assignment-history-aware figure — see
+// gbcTpAssignmentAwareTarget()) rather than computed here as a flat
+// $monthlyTarget * $months, so this pure function stays agnostic to how the
+// target was derived.
+function gbcComputeTpProgressFromPurchases(float $napkinPurchase, float $diaperPurchase, float $target, int $months): array {
     $combined = $napkinPurchase + $diaperPurchase;
     $combinedPct = $target > 0 ? round($combined / $target * 100, 1) : 0.0;
     $levelPct = round($combinedPct - 50, 1);
