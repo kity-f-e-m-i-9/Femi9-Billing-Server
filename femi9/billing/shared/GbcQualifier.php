@@ -16,6 +16,8 @@
 //     Icon, using the published % bands (125/150/180/210/250/300) measured
 //     from this baseline: levelPct = (combined/target*100) - 50.
 
+require_once __DIR__ . '/TpFirkaAssignmentLog.php';
+
 const GBC_PROGRAM_FROM = '2026-12-01';
 const GBC_PROGRAM_TO   = '2027-03-31';
 
@@ -242,6 +244,36 @@ function gbcTpMonthlyTarget(mysqli $db_conn, int $tpId): float {
     return (float)($row['monthly_target'] ?? 0);
 }
 
+// 2027-01-01 fix (explicit user request, after confirming it should affect
+// the real Cash Back calculation, not just a display tooltip), refined the
+// same day to use the real Firka assignment HISTORY log rather than only
+// the TP's current Firka set — a Firka removed mid-program must still
+// count for every earlier month it was genuinely held, exactly as a newly
+// added one must never count for a month before it existed for this TP.
+// shared/TpFirkaAssignmentLog.php's tpFirkaMonthlyBreakdown() is the single
+// implementation of this (also used by company/tp-monthwise-target-report.
+// php) so the two can never drift apart.
+function gbcTpMonthlyTargetBreakdown(mysqli $db_conn, int $tpId, string $from, string $to): array {
+    $months = [];
+    $cursor = strtotime(date('Y-m-01', strtotime($from)));
+    $endTs  = strtotime(date('Y-m-01', strtotime($to)));
+    while ($cursor <= $endTs) {
+        $months[] = ['ym' => date('Y-m', $cursor)];
+        $cursor = strtotime('+1 month', $cursor);
+    }
+    $full = tpFirkaMonthlyBreakdown($db_conn, $tpId, $months);
+    $totals = [];
+    foreach ($full as $ym => $data) { $totals[$ym] = $data['total']; }
+    return $totals;
+}
+
+// Total target over [$from, $to] — sum of gbcTpMonthlyTargetBreakdown()'s
+// own per-month amounts, the history-aware replacement for the old
+// "current monthly target x number of months" flat multiplication.
+function gbcTpAssignmentAwareTarget(mysqli $db_conn, int $tpId, string $from, string $to): float {
+    return array_sum(gbcTpMonthlyTargetBreakdown($db_conn, $tpId, $from, $to));
+}
+
 // Purchase FROM the Company/CP (tp_invoices), by product_type, over the
 // chosen span — same convention as export-tp-cumulative-target-xlsx.php's
 // tpTotalPurchase() (counts regardless of Company-godown vs CP source).
@@ -341,12 +373,16 @@ function gbcResolveCategory(float $napkinPurchase, float $diaperPurchase, float 
 
 // Full progress snapshot for one TP over one span — target/purchases/
 // category plus "what's left to reach the next level," used by the TP's own
-// dashboard gamified widget. $monthlyTarget is the TP's own Firka-summed
-// monthly target (gbcTpMonthlyTarget()); passed in rather than re-queried so
-// callers that already have it (e.g. a page-wide TP loop) don't re-fetch it.
+// dashboard gamified widget. $monthlyTarget (the TP's CURRENT Firka-summed
+// monthly target, gbcTpMonthlyTarget()) is kept as a parameter for backward
+// compatibility with existing callers, but is no longer used to compute the
+// program target — see gbcTpAssignmentAwareTarget()'s own comment (2027-01-01
+// fix): each Firka only counts toward a given month once it was actually
+// assigned to this TP, so a Firka taken mid-program doesn't inflate earlier
+// months' target retroactively.
 function gbcComputeTpProgress(mysqli $db_conn, int $tpId, float $monthlyTarget, string $from, string $to): array {
     $months = gbcMonthsCovered($from, $to);
-    $target = $monthlyTarget * $months;
+    $target = gbcTpAssignmentAwareTarget($db_conn, $tpId, $from, $to);
     $napkinPurchase = gbcTpPurchaseByType($db_conn, $tpId, 'napkin', $from, $to);
     $diaperPurchase = gbcTpPurchaseByType($db_conn, $tpId, 'diaper', $from, $to);
     $combined = $napkinPurchase + $diaperPurchase;
@@ -377,6 +413,7 @@ function gbcComputeTpProgress(mysqli $db_conn, int $tpId, float $monthlyTarget, 
     return [
         'months'                     => $months,
         'target'                     => $target,
+        'monthly_breakdown'          => gbcTpMonthlyTargetBreakdown($db_conn, $tpId, $from, $to),
         'napkin_purchase'            => $napkinPurchase,
         'diaper_purchase'            => $diaperPurchase,
         'diaper_requirement'         => $diaperRequirement,
