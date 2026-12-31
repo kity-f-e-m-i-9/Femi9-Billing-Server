@@ -1,5 +1,6 @@
 <?php
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "salesbdm", (int)$Login_user_IDvl, "courier_amount_requests", "view");
 include("config.php");
 require_once("include/BdmTpScope.php");
 require_once __DIR__ . '/../shared/TpCourierAmountRequest.php';

@@ -4,6 +4,7 @@
 // shared so the two never drift on formula changes), just scoped down to
 // only this BDM's own assigned Territory Partners.
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "salesbdm", (int)$Login_user_IDvl, "reward_points_tp", "view");
 include("config.php");
 require_once("include/BdmTpScope.php");
 require_once __DIR__ . '/../company/include/TpRewardPointsData.php';

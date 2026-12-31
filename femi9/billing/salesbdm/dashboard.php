@@ -1,5 +1,6 @@
 <?php
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "salesbdm", (int)$Login_user_IDvl, "dashboard", "view");
 include("config.php");
 // Accounts created with the shared default password must change it before using the portal.
 require_once __DIR__ . '/../shared/PasswordService.php';

@@ -1,5 +1,6 @@
 <?php
 include("checksession.php"); // sets $result_LoGuserDtails from sales_bdm_staff (existing pattern)
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "salesbdm", (int)$Login_user_IDvl, "dashboard_crm", "view");
 include("config.php");
 require_once __DIR__ . '/../includes/EspoDb.php';
 require_once __DIR__ . '/../includes/EspoMetrics.php';

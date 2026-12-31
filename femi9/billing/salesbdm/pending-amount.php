@@ -15,6 +15,7 @@
 // mixed into the Company figures — per explicit correction from the user
 // after a TP's SS-routed advance was inflating this page's main balance.
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "salesbdm", (int)$Login_user_IDvl, "pending_amount", "view");
 include("config.php");
 require_once("include/BdmTpScope.php");
 require_once __DIR__ . '/../shared/TpProductType.php';
