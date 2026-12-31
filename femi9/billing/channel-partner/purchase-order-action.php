@@ -16,6 +16,26 @@ $productType = tpResolveProductType($_POST['product_type'] ?? null);
 
 cpEnsurePurchaseOrderTables($db_conn);
 
+// Lumi Diaper PO is off by default per-CP (company/manage-channel-partner.php) —
+// re-checked here too, not just hidden from the chooser screen, in case of a
+// direct ?type=diaper submission.
+if ($productType === 'diaper') {
+    $_diaperPoCol = $db_conn->query("SHOW COLUMNS FROM channel_partners LIKE 'diaper_po_enabled'");
+    if ($_diaperPoCol && $_diaperPoCol->num_rows === 0) {
+        $db_conn->query("ALTER TABLE channel_partners ADD COLUMN diaper_po_enabled TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active");
+    }
+    $stmtDpo = $db_conn->prepare("SELECT diaper_po_enabled FROM channel_partners WHERE id = ?");
+    $stmtDpo->bind_param("i", $cp_id);
+    $stmtDpo->execute();
+    $cpDiaperPoEnabled = (bool)($stmtDpo->get_result()->fetch_assoc()['diaper_po_enabled'] ?? 0);
+    $stmtDpo->close();
+    if (!$cpDiaperPoEnabled) {
+        $_SESSION['errorMessage'] = 'Lumi Diaper Purchase Order is not enabled for your account.';
+        header("Location: add-purchase-order.php");
+        exit;
+    }
+}
+
 $pr_ids = $_POST['pr_id'] ?? [];
 $qtys   = $_POST['qty']   ?? [];
 

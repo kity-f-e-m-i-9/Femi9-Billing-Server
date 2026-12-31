@@ -20,6 +20,24 @@ if ($requestedType === 'napkin' || $requestedType === 'diaper') {
     $productType = $requestedType;
 }
 
+// Lumi Diaper PO is hidden from the chooser by default — turned on per-CP
+// only when that CP has specifically asked for it (company/manage-channel-partner.php).
+$_diaperPoCol = $db_conn->query("SHOW COLUMNS FROM channel_partners LIKE 'diaper_po_enabled'");
+if ($_diaperPoCol && $_diaperPoCol->num_rows === 0) {
+    $db_conn->query("ALTER TABLE channel_partners ADD COLUMN diaper_po_enabled TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active");
+}
+$cpDiaperPoEnabled = false;
+$stmtDpo = $db_conn->prepare("SELECT diaper_po_enabled FROM channel_partners WHERE id = ?");
+$stmtDpo->bind_param("i", $Login_user_IDvl);
+$stmtDpo->execute();
+$cpDiaperPoEnabled = (bool)($stmtDpo->get_result()->fetch_assoc()['diaper_po_enabled'] ?? 0);
+$stmtDpo->close();
+
+if ($requestedType === 'diaper' && !$cpDiaperPoEnabled) {
+    $requestedType = null;
+    $productType = null;
+}
+
 if ($productType === null) {
 ?>
 <!DOCTYPE html>
@@ -82,11 +100,13 @@ if ($productType === null) {
                                 <div class="name">Napkin</div>
                                 <div class="desc">Femi9 Sanitary Napkin products</div>
                             </a>
+                            <?php if ($cpDiaperPoEnabled): ?>
                             <a href="?type=diaper" class="apo-type-card">
                                 <i class="material-icons-outlined">inventory_2</i>
                                 <div class="name">Lumi Diaper</div>
                                 <div class="desc">Lumi Baby Diaper products</div>
                             </a>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
