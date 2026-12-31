@@ -2,10 +2,12 @@
 include("checksession.php");
 include("config.php");
 require_once __DIR__ . '/include/InvoiceTracking.php';
+require_once __DIR__ . '/include/CpInvoiceTracking.php';
 require_once __DIR__ . '/../shared/TpProductType.php';
 error_reporting(0);
 
 ensureInvoiceTrackingTables($db_conn);
+ensureCpInvoiceTrackingTables($db_conn);
 
 date_default_timezone_set("Asia/Kolkata");
 $title = "Today Invoice Tracking Details";
@@ -31,8 +33,39 @@ $stmt->bind_param('ss', $from_date, $to_date);
 $stmt->execute();
 $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $stmt->close();
+foreach ($rows as &$r) { $r['entity_type'] = 'tp'; }
+unset($r);
 
 $productSummaries = getInvoiceProductSummaries($db_conn, array_column($rows, 'id'));
+
+// Same list, for CP (Channel Partner) invoices — mirrors the TP query above
+// but against cp_invoices/cp_invoice_tracking (see CpInvoiceTracking.php);
+// shown interleaved below, tagged entity_type so each card's buttons post to
+// the right ajax endpoints/table.
+$cpStmt = $db_conn->prepare("
+    SELECT inv.id, inv.invoice_number, inv.product_type, inv.total_amount, inv.invoice_date,
+           cp.cp_id AS tp_code, cp.name AS tp_name, cp.branch_district AS assigned_district,
+           COALESCE(NULLIF(cp.delivery_pincode, ''), cp.branch_pincode) AS tp_pincode
+    FROM cp_invoices inv
+    JOIN channel_partners cp ON cp.id = inv.channel_partner_id
+    LEFT JOIN cp_invoice_tracking trk ON trk.cp_invoice_id = inv.id
+    WHERE inv.invoice_date BETWEEN ? AND ? AND trk.id IS NULL
+    ORDER BY inv.invoice_date DESC, inv.id DESC
+");
+$cpStmt->bind_param('ss', $from_date, $to_date);
+$cpStmt->execute();
+$cpRows = $cpStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$cpStmt->close();
+foreach ($cpRows as &$r) { $r['entity_type'] = 'cp'; }
+unset($r);
+
+$cpProductSummaries = getCpInvoiceProductSummaries($db_conn, array_column($cpRows, 'id'));
+
+$rows = array_merge($rows, $cpRows);
+usort($rows, fn($a, $b) => strtotime($b['invoice_date']) <=> strtotime($a['invoice_date']));
+// Kept as two separate id-keyed maps, not merged — a TP invoice id and a CP
+// invoice id can collide (both auto-increment from 1 in their own tables),
+// so each row below picks its summary via its own entity_type instead.
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -98,6 +131,7 @@ $productSummaries = getInvoiceProductSummaries($db_conn, array_column($rows, 'id
                         <div class="trk-card">
                             <div class="info">
                                 <b><?=htmlspecialchars($r['tp_code'])?></b> — <?=htmlspecialchars($r['tp_name'])?>
+                                <span class="trk-badge" style="background:<?=$r['entity_type'] === 'cp' ? '#dbeafe' : '#f1f5f9'?>;color:<?=$r['entity_type'] === 'cp' ? '#1d4ed8' : '#475569'?>;"><?=$r['entity_type'] === 'cp' ? 'Channel Partner' : 'Territory Partner'?></span>
                                 <span class="trk-badge <?=htmlspecialchars((string)($r['product_type']), ENT_QUOTES, 'ISO-8859-1', false)?>"><?=htmlspecialchars(tpProductTypeLabel($r['product_type']))?></span>
                                 <br>
                                 Invoice: <b><?=htmlspecialchars($r['invoice_number'])?></b>
@@ -109,9 +143,9 @@ $productSummaries = getInvoiceProductSummaries($db_conn, array_column($rows, 'id
                                 </span>
 
                             </div>
-                            <?php $ps = $productSummaries[$r['id']] ?? null; ?>
+                            <?php $ps = ($r['entity_type'] === 'cp' ? ($cpProductSummaries[$r['id']] ?? null) : ($productSummaries[$r['id']] ?? null)); ?>
                             <button type="button" class="trk-details-btn" onclick='openProductDetailsModal(<?=htmlspecialchars(json_encode($r['invoice_number']), ENT_QUOTES)?>, <?=htmlspecialchars(json_encode($ps), ENT_QUOTES)?>)'>Product Details</button>
-                            <button type="button" class="trk-update-btn" onclick="openTrackingModal(<?=(int)$r['id']?>, '<?=htmlspecialchars($r['invoice_number'], ENT_QUOTES)?>', '<?=htmlspecialchars($r['tp_pincode'] ?? '', ENT_QUOTES)?>')">Update Tracking</button>
+                            <button type="button" class="trk-update-btn" onclick="openTrackingModal(<?=(int)$r['id']?>, '<?=htmlspecialchars($r['invoice_number'], ENT_QUOTES)?>', '<?=htmlspecialchars($r['tp_pincode'] ?? '', ENT_QUOTES)?>', '<?=$r['entity_type']?>')">Update Tracking</button>
                         </div>
                         <?php endforeach; endif; ?>
 
@@ -132,8 +166,9 @@ $productSummaries = getInvoiceProductSummaries($db_conn, array_column($rows, 'id
     <script src="../../assets/js/main.min.js"></script>
     <script src="../../assets/js/custom.js"></script>
     <script>
-    function openTrackingModal(invoiceId, invoiceNumber, tpPincode) {
+    function openTrackingModal(invoiceId, invoiceNumber, tpPincode, entityType) {
         $('#trkModalInvoiceId').val(invoiceId);
+        $('#trkModalEntityType').val(entityType || 'tp');
         $('#trkModalInvoiceNumber').text(invoiceNumber);
         $('#trkModalTag').val(invoiceNumber);
         $('#trkModalCourier').val('');
@@ -151,8 +186,9 @@ $productSummaries = getInvoiceProductSummaries($db_conn, array_column($rows, 'id
     }
 
     function saveTrackingModal() {
+        var entityType = $('#trkModalEntityType').val() || 'tp';
         var data = {
-            tp_invoice_id: $('#trkModalInvoiceId').val(),
+            entity_type: entityType,
             courier_name: $('#trkModalCourier').val(),
             carrier_code: $('#trkModalCarrierCode').val(),
             carrier_param: $('#trkModalCarrierParam').val(),
@@ -160,6 +196,8 @@ $productSummaries = getInvoiceProductSummaries($db_conn, array_column($rows, 'id
             expected_delivery_date: $('#trkModalDeliveryDate').val(),
             remarks: $('#trkModalRemarks').val()
         };
+        if (entityType === 'cp') { data.cp_invoice_id = $('#trkModalInvoiceId').val(); }
+        else { data.tp_invoice_id = $('#trkModalInvoiceId').val(); }
         if (!data.courier_name && !data.tracking_number) {
             alert('Enter at least a courier name or tracking number.');
             return;

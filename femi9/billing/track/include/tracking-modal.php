@@ -11,6 +11,7 @@
             </div>
             <div class="modal-body">
                 <input type="hidden" id="trkModalInvoiceId">
+                <input type="hidden" id="trkModalEntityType" value="tp">
                 <input type="hidden" id="trkModalCarrierCode">
                 <div class="mb-3">
                     <label class="form-label">Tag (sent to 17Track)</label>
@@ -126,14 +127,18 @@ function checkTrack17Status() {
     var $btn = $('#trk17CheckBtn');
     $btn.prop('disabled', true).text('Checking…');
     $out.show().html('<span class="text-muted">Checking with courier…</span>');
-    $.post('track17-check-ajax.php', {
+    var entityType = $('#trkModalEntityType').val() || 'tp';
+    var trk17Payload = {
         tracking_number: num,
         courier_name: $('#trkModalCourier').val().trim(),
         carrier_code: $('#trkModalCarrierCode').val(),
         tag: $('#trkModalTag').val(),
         carrier_param: $('#trkModalCarrierParam').val().trim(),
-        tp_invoice_id: $('#trkModalInvoiceId').val()
-    })
+        entity_type: entityType
+    };
+    if (entityType === 'cp') { trk17Payload.cp_invoice_id = $('#trkModalInvoiceId').val(); }
+    else { trk17Payload.tp_invoice_id = $('#trkModalInvoiceId').val(); }
+    $.post('track17-check-ajax.php', trk17Payload)
         .done(function (res) {
             if (!res.success) {
                 $out.html('<span class="text-danger">' + trk17Esc(res.message || 'Could not check this number.') + '</span>');

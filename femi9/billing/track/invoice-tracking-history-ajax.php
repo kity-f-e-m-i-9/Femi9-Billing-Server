@@ -2,16 +2,18 @@
 include("checksession.php");
 include("config.php");
 require_once __DIR__ . '/include/InvoiceTracking.php';
+require_once __DIR__ . '/include/CpInvoiceTracking.php';
 header('Content-Type: application/json');
 error_reporting(0);
 
 $trackingId = (int)($_GET['tracking_id'] ?? 0);
+$entityType = ($_GET['entity_type'] ?? 'tp') === 'cp' ? 'cp' : 'tp';
 if (!$trackingId) {
     echo json_encode(['success' => false]); exit;
 }
 
-$labels = invoiceTrackingFieldLabels();
-$rows = getInvoiceTrackingHistory($db_conn, $trackingId);
+$labels = $entityType === 'cp' ? cpInvoiceTrackingFieldLabels() : invoiceTrackingFieldLabels();
+$rows = $entityType === 'cp' ? getCpInvoiceTrackingHistory($db_conn, $trackingId) : getInvoiceTrackingHistory($db_conn, $trackingId);
 foreach ($rows as &$r) {
     $r['field_label'] = $labels[$r['field_name']] ?? $r['field_name'];
     $r['changed_at'] = date('d-M-Y h:i A', strtotime($r['changed_at']));

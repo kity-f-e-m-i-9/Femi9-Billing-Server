@@ -131,6 +131,17 @@ function tmtPageUrl(int $p, string $period_start, string $search, array $distric
         .tmt-new-badge { font-size:10px; background:#16a34a; color:#fff; border-radius:4px; padding:0 4px; margin-left:3px; }
         .tmt-month-link { color:#1e293b; text-decoration:none; border-bottom:1px dashed #94a3b8; font-weight:600; }
         .tmt-month-link:hover, .tmt-month-link:focus { color:#2563eb; border-bottom-color:#2563eb; }
+        .tmt-period-box {
+            background: linear-gradient(135deg, #eef2ff 0%, #f5f7ff 100%);
+            border: 1px solid #e0e7ff; border-radius: 10px;
+            padding: 12px 20px; margin-bottom: 20px;
+            display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap;
+        }
+        .tmt-period-box .tmt-period-label {
+            font-size: 11px; font-weight: 700; color: #6366f1;
+            text-transform: uppercase; letter-spacing: .5px; margin-right: 4px;
+        }
+        .tmt-period-box .tmt-period-value { font-weight: 700; font-size: 16px; color: #312e81; white-space: nowrap; }
         @media (max-width: 768px) {
             .tmt-table th, .tmt-table td { font-size: 12px; padding: 8px 4px; }
             .card-header .d-flex { flex-direction: column; gap: 10px; }
@@ -164,17 +175,17 @@ function tmtPageUrl(int $p, string $period_start, string $search, array $distric
                             <div class="card-body">
                                 <form method="GET" id="tmtFilterForm">
                                     <input type="hidden" name="page" value="1">
+                                    <input type="hidden" name="period_start" value="<?=htmlspecialchars($period_start)?>">
+
+                                    <div class="tmt-period-box">
+                                        <span class="tmt-period-label">GBC Event Period</span>
+                                        <a class="btn btn-outline-secondary btn-sm" href="<?=htmlspecialchars(tmtPageUrl(1, $prevPeriodStart, $search, $selectedDistricts, $perPage))?>">&laquo; Prev 4</a>
+                                        <span class="tmt-period-value"><?=htmlspecialchars($months[0]['label'])?> - <?=htmlspecialchars($months[count($months)-1]['label'])?></span>
+                                        <a class="btn btn-outline-secondary btn-sm" href="<?=htmlspecialchars(tmtPageUrl(1, $nextPeriodStart, $search, $selectedDistricts, $perPage))?>">Next 4 &raquo;</a>
+                                    </div>
+
                                     <div class="row mb-3 align-items-end">
-                                        <div class="col-md-4 col-sm-12 mb-2 text-center">
-                                            <label class="form-label d-block text-muted" style="font-size:11px;text-transform:uppercase;">GBC Event Period</label>
-                                            <div class="d-flex align-items-center justify-content-center gap-2">
-                                                <a class="btn btn-outline-secondary btn-sm" href="<?=htmlspecialchars(tmtPageUrl(1, $prevPeriodStart, $search, $selectedDistricts, $perPage))?>">&laquo; Prev 4</a>
-                                                <span style="font-weight:700;font-size:15px;white-space:nowrap;"><?=htmlspecialchars($months[0]['label'])?> - <?=htmlspecialchars($months[count($months)-1]['label'])?></span>
-                                                <a class="btn btn-outline-secondary btn-sm" href="<?=htmlspecialchars(tmtPageUrl(1, $nextPeriodStart, $search, $selectedDistricts, $perPage))?>">Next 4 &raquo;</a>
-                                            </div>
-                                            <input type="hidden" name="period_start" value="<?=htmlspecialchars($period_start)?>">
-                                        </div>
-                                        <div class="col-md-4 col-sm-6 mb-2">
+                                        <div class="col-md-6 col-sm-6 mb-2">
                                             <label class="form-label">District</label>
                                             <select name="district[]" id="district_filter" class="form-control" multiple="multiple" style="width:100%;">
                                                 <?php foreach ($allDistricts as $d): ?>
@@ -182,7 +193,7 @@ function tmtPageUrl(int $p, string $period_start, string $search, array $distric
                                                 <?php endforeach; ?>
                                             </select>
                                         </div>
-                                        <div class="col-md-4 col-sm-6 mb-2">
+                                        <div class="col-md-6 col-sm-6 mb-2">
                                             <label class="form-label">Search (Name / Code / District / Firka)</label>
                                             <input type="text" name="search" value="<?=htmlspecialchars($search)?>" class="form-control" placeholder="Search...">
                                         </div>

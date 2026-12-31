@@ -135,15 +135,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             <form method="POST" id="cpForm">
                                 <div class="mb-3">
                                     <label class="form-label" style="font-size:13px;font-weight:500;">Current Password</label>
-                                    <input type="password" name="oldpassword" class="form-control" required autocomplete="current-password">
+                                    <div class="input-group">
+                                        <input type="password" name="oldpassword" id="oldpw" class="form-control" required autocomplete="current-password">
+                                        <button type="button" class="btn btn-outline-secondary pw-toggle" data-target="oldpw" tabindex="-1"><i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;">visibility</i></button>
+                                    </div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label" style="font-size:13px;font-weight:500;">New Password</label>
-                                    <input type="password" name="newpassword" id="newpw" class="form-control" required autocomplete="new-password">
+                                    <div class="input-group">
+                                        <input type="password" name="newpassword" id="newpw" class="form-control" required autocomplete="new-password">
+                                        <button type="button" class="btn btn-outline-secondary pw-toggle" data-target="newpw" tabindex="-1"><i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;">visibility</i></button>
+                                    </div>
                                 </div>
                                 <div class="mb-4">
                                     <label class="form-label" style="font-size:13px;font-weight:500;">Confirm New Password</label>
-                                    <input type="password" name="confirmpassword" id="confpw" class="form-control" required autocomplete="new-password">
+                                    <div class="input-group">
+                                        <input type="password" name="confirmpassword" id="confpw" class="form-control" required autocomplete="new-password">
+                                        <button type="button" class="btn btn-outline-secondary pw-toggle" data-target="confpw" tabindex="-1"><i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;">visibility</i></button>
+                                    </div>
                                 </div>
                                 <div class="d-flex gap-2">
                                     <button type="submit" class="btn btn-primary">Update Password</button>
@@ -164,6 +173,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
 <script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
 <script>
+document.querySelectorAll('.pw-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var input = document.getElementById(btn.getAttribute('data-target'));
+        var icon = btn.querySelector('i');
+        if (input.type === 'password') {
+            input.type = 'text';
+            icon.textContent = 'visibility_off';
+        } else {
+            input.type = 'password';
+            icon.textContent = 'visibility';
+        }
+    });
+});
+
 document.getElementById('cpForm').addEventListener('submit', function (e) {
     const np = document.getElementById('newpw').value;
     const cp = document.getElementById('confpw').value;
