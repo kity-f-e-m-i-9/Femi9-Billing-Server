@@ -332,8 +332,15 @@ try {
         // $legTwoQty's sizing) simply sits in LLP until that separate button
         // is clicked; OT picks up whatever Shop would otherwise have claimed
         // here, same lowest-priority-last ordering as before.
+        // SS (Superstockist drafts) walks alongside OT in this same loop,
+        // same lowest-priority tier — UNLIKE Shop, SS is NOT excluded here:
+        // its eventual "Confirm" click (company/user-manage-invoice.php)
+        // checks CURRENT stock at confirm time, same as OT's own confirm
+        // step, so transferred_qty bookkeeping here is purely an internal
+        // "don't double-count already-satisfied demand" optimization, not
+        // something the Confirm step itself depends on (2026-12-29).
         $remaining = $legTwoQty;
-        foreach (['tp', 'cp', 'ot'] as $sourceType) {
+        foreach (['tp', 'cp', 'ot', 'ss'] as $sourceType) {
             foreach ($contributingOrders[$sourceType] as $order) {
                 if ($remaining <= 0) { break 2; } // nothing left to credit to any further order, any source
                 if (isset($excludedSourceIds[$order['source_id']])) { continue; }
@@ -341,7 +348,7 @@ try {
                 if ($orderQty <= 0) continue;
                 $creditQty = min($orderQty, $remaining);
                 $remaining -= $creditQty;
-                $sourceRef = substr($order['source_id'], strlen($sourceType) + 1); // strip "tp:"/"cp:"/"ot:" prefix
+                $sourceRef = substr($order['source_id'], strlen($sourceType) + 1); // strip "tp:"/"cp:"/"ot:"/"ss:" prefix
                 record_auto_transfer_partial($db_conn, $sourceType, $sourceRef, $creditQty, $createdBy, $tempid2);
             }
         }

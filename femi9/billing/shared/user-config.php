@@ -25,6 +25,29 @@ function ensureTrackUsersTable(mysqli $db): void
     ");
 }
 
+// Self-migrating — Stock Keeper is a standalone login (own folder, own
+// CheckLogin.php, not part of the central mobile-login lookup), same
+// pattern as track_users above. Its own product catalog/stock is
+// deliberately isolated from the shared `products`/`stock` tables so
+// nothing added here is ever visible to TP/CP/Marketing/etc.
+function ensureStockKeeperUsersTable(mysqli $db): void
+{
+    $db->query("
+        CREATE TABLE IF NOT EXISTS stock_keeper_users (
+          id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          name VARCHAR(255) NOT NULL,
+          mobile VARCHAR(15) NOT NULL,
+          password VARCHAR(255) NOT NULL,
+          email VARCHAR(255) NULL,
+          account_status VARCHAR(20) NOT NULL DEFAULT 'active',
+          last_login TIMESTAMP NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          UNIQUE KEY uk_stock_keeper_users_mobile (mobile)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+    ");
+}
+
 function getUserConfig($userType) {
     $configs = [
         'super_stockiest' => [
@@ -189,8 +212,22 @@ function getUserConfig($userType) {
             'name_field'          => 'name',
             'email_field'         => null,
         ],
+
+        'stock_keeper' => [
+            'table'               => 'stock_keeper_users',
+            'display_name'        => 'Stock Keeper',
+            'folder'              => 'stock-keeper',
+            'id_field'            => 'id',
+            'username_field'      => 'mobile',
+            'mobile_field'        => 'mobile',
+            'password_field'      => 'password',
+            'status_field'        => 'account_status',
+            'status_active_value' => 'active',
+            'name_field'          => 'name',
+            'email_field'         => 'email',
+        ],
     ];
-    
+
     return $configs[$userType] ?? null;
 }
 

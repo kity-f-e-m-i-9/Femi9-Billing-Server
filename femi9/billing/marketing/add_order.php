@@ -3,6 +3,9 @@ error_reporting(E_ALL);
 ini_set('display_errors', '1');
 
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php";
+$__msOrderPageKey = (($_GET['actorder'] ?? '') === 'femi9noorder12aedrftgop2we4mncl') ? 'order_no' : 'order_get';
+requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, $__msOrderPageKey, "view");
 include("config.php");
 require_once("include/AssignedLocations.php");
 

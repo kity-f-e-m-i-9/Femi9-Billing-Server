@@ -1,5 +1,6 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php';
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "assigned_tp_reward_points", "view");
 include("config.php");
 require_once __DIR__ . '/include/AssignedLocations.php';
 require_once __DIR__ . '/include/MsDistrictScope.php';

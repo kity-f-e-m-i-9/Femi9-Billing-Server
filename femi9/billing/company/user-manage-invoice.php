@@ -165,8 +165,10 @@ $errorMessage = $_SESSION['errorMessage'];
                                 <div class="page-description">
 								
 								<?php if(isset($_REQUEST['updatedSuccess'])){?><div class="alert alert-info">Changes saved success.</div><?php }?>
-								
+
 								<?php if(isset($_REQUEST['deletedDone'])){?><div class="alert alert-warning">Deleted ! one Invoice details deleted success.</div><?php }?>
+
+								<?php if(isset($_REQUEST['DraftSaved'])){?><div class="alert alert-success">Draft saved. Nothing has been deducted yet — click Confirm below when ready to finalize (deducts stock &amp; advance balance).</div><?php }?>
 								
 								
 								<?php 
@@ -233,10 +235,21 @@ $i= $start_from;
 									</style>
 									
 	
+									<?php if ($getinvuser === 'super_stockiest'): ?>
+									<div id="ssBulkConfirmBar" style="display:none;margin-bottom:12px;">
+										<button type="button" id="ssConfirmSelectedBtn" class="btn btn-sm btn-warning">
+											<i class="material-icons-outlined" style="font-size:16px;vertical-align:middle;">check_circle</i>
+											Confirm Selected (<span id="ssSelectedCount">0</span>)
+										</button>
+									</div>
+									<?php endif; ?>
 									<div id="overflowon">
                                         <table id="datatable1" class="display" style="width:100%;">
                                             <thead>
                                                 <tr>
+                                                    <?php if ($getinvuser === 'super_stockiest'): ?>
+                                                    <th><input type="checkbox" id="ssSelectAll" title="Select all drafts"></th>
+                                                    <?php endif; ?>
                                                     <th>S.No</th>
                                                     <th>Invoice Number</th>
 													<th><?=$lablenamedisplay;?></th>
@@ -254,35 +267,99 @@ $i= $start_from;
 											<tbody>
 										<?php $select_product_list="select * from user_invoice where from_user_type=? and to_user_type=? and date between ? and ? order by id desc";
 										$fetch_product_list=db_q($db_conn,$select_product_list,[$Login_user_TYPEvl,$getinvuser,$from_date,$to_date]);
-										while($result_product_list=mysqli_fetch_array($fetch_product_list))
+
+										// Pre-compute item-level subtotals for every draft SS invoice in ONE query
+										// instead of one query per row inside the loop below (avoids an N+1 scan).
+										$__ss_draft_subtotals = [];
+										if ($getinvuser === 'super_stockiest') {
+											$__ss_sub_all = $db_conn->prepare(
+												"SELECT uii.inv_id, COALESCE(SUM(uii.subtotal),0) AS st
+												 FROM user_invoice_items uii
+												 INNER JOIN user_invoice ui ON ui.inv_id = uii.inv_id
+												 WHERE ui.from_user_type = ? AND ui.to_user_type = ? AND ui.status = 'draft'
+												 GROUP BY uii.inv_id"
+											);
+											$__ss_sub_all->bind_param("ss", $Login_user_TYPEvl, $getinvuser);
+											$__ss_sub_all->execute();
+											$__ss_sub_res = $__ss_sub_all->get_result();
+											while ($__row = $__ss_sub_res->fetch_assoc()) {
+												$__ss_draft_subtotals[$__row['inv_id']] = (float)$__row['st'];
+											}
+											$__ss_sub_all->close();
+										}
+
+										// Buffer the page's rows (bounded to $num_rec_per_page) so the 3 lookups
+										// below can run once each, in bulk, instead of once per row (the previous
+										// per-row $select_Customers / $select_count_return / $selectcountreceipt
+										// queries were an N+1 pattern — up to 30 rows x 3 queries per page load).
+										$__all_rows = mysqli_fetch_all($fetch_product_list, MYSQLI_ASSOC);
+										$__cust_ids = array_values(array_unique(array_column($__all_rows, 'to_user_id')));
+										$__inv_ids  = array_values(array_unique(array_column($__all_rows, 'inv_id')));
+
+										$__customers_map = [];
+										if ($__cust_ids) {
+											$__ph = implode(',', array_fill(0, count($__cust_ids), '?'));
+											$__stmt = $db_conn->prepare("SELECT * FROM $tablename WHERE temp_id IN ($__ph)");
+											$__stmt->bind_param(str_repeat('s', count($__cust_ids)), ...$__cust_ids);
+											$__stmt->execute();
+											$__res = $__stmt->get_result();
+											while ($__row = $__res->fetch_assoc()) { $__customers_map[$__row['temp_id']] = $__row; }
+											$__stmt->close();
+										}
+
+										$__return_counts_map = [];
+										$__receipt_sums_map = [];
+										if ($__inv_ids) {
+											$__ph = implode(',', array_fill(0, count($__inv_ids), '?'));
+											$__types = str_repeat('s', count($__inv_ids));
+
+											$__stmt = $db_conn->prepare("SELECT invnumber, COUNT(*) AS c FROM user_return_stock_items WHERE invnumber IN ($__ph) GROUP BY invnumber");
+											$__stmt->bind_param($__types, ...$__inv_ids);
+											$__stmt->execute();
+											$__res = $__stmt->get_result();
+											while ($__row = $__res->fetch_assoc()) { $__return_counts_map[$__row['invnumber']] = (int)$__row['c']; }
+											$__stmt->close();
+
+											$__stmt = $db_conn->prepare("SELECT inv_id, SUM(received) AS s FROM receipt WHERE inv_id IN ($__ph) GROUP BY inv_id");
+											$__stmt->bind_param($__types, ...$__inv_ids);
+											$__stmt->execute();
+											$__res = $__stmt->get_result();
+											while ($__row = $__res->fetch_assoc()) { $__receipt_sums_map[$__row['inv_id']] = (float)$__row['s']; }
+											$__stmt->close();
+										}
+
+										foreach ($__all_rows as $result_product_list)
 										{
 											//customer details
 											$CuSTID=$result_product_list['to_user_id'];
-										
-$select_Customers="select * from ".$tablename." where temp_id='$CuSTID'";
-										$fetch_Customers=mysqli_query($db_conn,$select_Customers);
-										$result_Customers=mysqli_fetch_array($fetch_Customers);
-										//
-										$Cust_Name=$result_Customers['name'];
-										$Cust_Mbile=$result_Customers['mobile_number'];
-											
+
+											$result_Customers=$__customers_map[$CuSTID] ?? [];
+											//
+											$Cust_Name=$result_Customers['name'] ?? '';
+											$Cust_Mbile=$result_Customers['mobile_number'] ?? '';
+
 											$RowID_encode=base64_encode($result_product_list["id"]);
 											$INVID_encode=base64_encode($result_product_list["inv_id"]);
 
 ?>
                                             
                                                 <tr>
+                                                    <?php if ($getinvuser === 'super_stockiest'): ?>
+                                                    <td>
+                                                    <?php if ($result_product_list['status'] === 'draft'): ?>
+                                                    <input type="checkbox" class="ss-confirm-select" data-invid="<?=htmlspecialchars((string)($result_product_list["inv_id"]), ENT_QUOTES, 'UTF-8', false);?>" data-subtotal="<?=number_format($__ss_draft_subtotals[$result_product_list["inv_id"]] ?? 0.0, 2, '.', '');?>" data-courier="<?=number_format((float)$result_product_list["courier_charges"], 2, '.', '');?>">
+                                                    <?php endif; ?>
+                                                    </td>
+                                                    <?php endif; ?>
                                                     <td><?php echo ++$i; ?></td>
                                                     <td><?php echo htmlspecialchars((string)($result_product_list["inv_number"]), ENT_QUOTES, 'ISO-8859-1', false);?></td>
 													
 													<td><?php echo $Cust_Name;?><br/>M:&nbsp;<?php echo $Cust_Mbile;?>
 			
 			<!------------UPDATE CUSTOMER------------->
-			<?php 
+			<?php
 			//COUNT return
-			$select_count_return="select * from user_return_stock_items where invnumber='".$result_product_list["inv_id"]."'";
-			$fetch_count_return=mysqli_query($db_conn,$select_count_return);
-			$result_count_return=mysqli_num_rows($fetch_count_return);
+			$result_count_return=$__return_counts_map[$result_product_list["inv_id"]] ?? 0;
 			if($result_count_return==0){
 			?>
 													
@@ -303,13 +380,10 @@ $discount=$result_product_list["discount"]+$result_product_list["credit"];
 				</td><?php */ ?>
 	
 	
-	<?php 
+	<?php
 	//receipt details
 $totalamount=$result_product_list["total"];
-$selectcountreceipt="select sum(received) from receipt where inv_id='".$result_product_list["inv_id"]."'";
-$fetchcountreceipt=mysqli_query($db_conn,$selectcountreceipt);
-$resulcountreceipt=mysqli_fetch_array($fetchcountreceipt);
-$Total_Receipt_amount=$resulcountreceipt[0];
+$Total_Receipt_amount=$__receipt_sums_map[$result_product_list["inv_id"]] ?? 0;
 if($Total_Receipt_amount==0)
 {
 	$msgpayment="<span class='badge badge-style-bordered badge-danger'>Not Paid</span>";
@@ -346,6 +420,12 @@ else if($Total_Receipt_amount>0 && $totalamount==$Total_Receipt_amount)
 </a>
 <?php endif; ?>
 </div>
+<?php }else if ($getinvuser === 'super_stockiest' && $result_product_list['status'] === 'draft'){
+	$__ss_subtotal = $__ss_draft_subtotals[$result_product_list["inv_id"]] ?? 0.0;
+?>
+<button type="button" class="btn btn-sm btn-warning ss-confirm-btn" data-invid="<?=htmlspecialchars((string)($result_product_list["inv_id"]), ENT_QUOTES, 'UTF-8', false);?>" data-subtotal="<?=number_format($__ss_subtotal, 2, '.', '');?>" data-courier="<?=number_format((float)$result_product_list["courier_charges"], 2, '.', '');?>" title="Confirm — deducts stock &amp; balance">
+<i class="material-icons-outlined" style="font-size:16px;vertical-align:middle;">check_circle</i> Confirm
+</button>
 <?php }else{?>
 <span class='badge badge-style-bordered badge-danger'>Incomplete</span>
 <?php }?>
@@ -403,6 +483,115 @@ else if($Total_Receipt_amount>0 && $totalamount==$Total_Receipt_amount)
     <script src="../../assets/js/main.min.js"></script>
     <script src="../../assets/js/custom.js"></script>
     <script src="../../assets/js/pages/datatables.js"></script>
+
+<?php if ($getinvuser === 'super_stockiest'): ?>
+<script>
+// Confirms one draft SS invoice via the existing, unmodified user-invoice-submit.php.
+// Used by both the per-row "Confirm" button (navigates to the print page on success)
+// and the bulk "Confirm Selected" button (which handles navigation itself, since it
+// confirms several invoices one after another — mirrors ot-sale-confirm-action.php's
+// own "each order confirmed independently, one failure doesn't block the rest" model,
+// done here in the browser since user-invoice-submit.php only takes one invoice_id at
+// a time and is left untouched).
+function confirmSsInvoice(invId, subtotal, courier) {
+    var body = new URLSearchParams();
+    body.append('invoice-submit', '1');
+    body.append('invoice_id', invId);
+    body.append('SubTotal', subtotal.toFixed(2));
+    body.append('discount', '0');
+    body.append('credit', '0');
+    body.append('roundoff', (Math.round(subtotal) - subtotal).toFixed(2));
+    body.append('courier_charges', courier.toFixed(2));
+
+    return fetch('user-invoice-submit.php', { method: 'POST', body: body })
+        .then(function (r) { return r.text(); })
+        .then(function (text) {
+            var m = text.match(/window\.location='([^']+)'/);
+            if (m && m[1].indexOf('user-invoice-print') !== -1) {
+                return { ok: true, redirect: m[1] };
+            }
+            return { ok: false, reason: 'insufficient advance balance or stock' };
+        })
+        .catch(function () {
+            return { ok: false, reason: 'network error' };
+        });
+}
+
+document.querySelectorAll('.ss-confirm-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var invId = btn.getAttribute('data-invid');
+        var subtotal = parseFloat(btn.getAttribute('data-subtotal')) || 0;
+        var courier = parseFloat(btn.getAttribute('data-courier')) || 0;
+        if (!confirm('Confirm this invoice? This will deduct company stock and the Super Stockist\'s advance balance for Rs.' + subtotal.toFixed(2) + '.')) {
+            return;
+        }
+        btn.disabled = true;
+        btn.innerHTML = 'Confirming…';
+
+        confirmSsInvoice(invId, subtotal, courier).then(function (result) {
+            if (result.ok) {
+                window.location.href = result.redirect;
+            } else {
+                alert('Confirm failed — ' + result.reason + ', please try again.');
+                btn.disabled = false;
+                btn.innerHTML = '<i class="material-icons-outlined" style="font-size:16px;vertical-align:middle;">check_circle</i> Confirm';
+            }
+        });
+    });
+});
+
+// Bulk "Confirm Selected" — checkboxes next to each draft row's own Confirm button.
+function ssUpdateBulkBar() {
+    var checked = document.querySelectorAll('.ss-confirm-select:checked');
+    document.getElementById('ssSelectedCount').textContent = checked.length;
+    document.getElementById('ssBulkConfirmBar').style.display = checked.length ? '' : 'none';
+}
+document.querySelectorAll('.ss-confirm-select').forEach(function (cb) {
+    cb.addEventListener('change', ssUpdateBulkBar);
+});
+var ssSelectAll = document.getElementById('ssSelectAll');
+if (ssSelectAll) {
+    ssSelectAll.addEventListener('change', function () {
+        document.querySelectorAll('.ss-confirm-select').forEach(function (cb) { cb.checked = ssSelectAll.checked; });
+        ssUpdateBulkBar();
+    });
+}
+
+document.getElementById('ssConfirmSelectedBtn').addEventListener('click', function () {
+    var selected = Array.prototype.slice.call(document.querySelectorAll('.ss-confirm-select:checked'));
+    if (!selected.length) { return; }
+    if (!confirm('Confirm ' + selected.length + ' selected invoice(s)? This deducts company stock and each Super Stockist\'s advance balance. One invoice failing (e.g. insufficient balance) will not block the others.')) {
+        return;
+    }
+    var btn = this;
+    btn.disabled = true;
+
+    (async function () {
+        var confirmed = 0;
+        var failed = [];
+        for (var i = 0; i < selected.length; i++) {
+            var cb = selected[i];
+            var invId = cb.getAttribute('data-invid');
+            btn.innerHTML = 'Confirming ' + (i + 1) + ' of ' + selected.length + '…';
+            var result = await confirmSsInvoice(
+                invId,
+                parseFloat(cb.getAttribute('data-subtotal')) || 0,
+                parseFloat(cb.getAttribute('data-courier')) || 0
+            );
+            if (result.ok) {
+                confirmed++;
+            } else {
+                failed.push(invId + ' (' + result.reason + ')');
+            }
+        }
+        var summary = confirmed + ' invoice(s) confirmed.';
+        if (failed.length) { summary += '\n\nFailed:\n' + failed.join('\n'); }
+        alert(summary);
+        window.location.href = 'user-manage-invoice.php?invuser=super_stockiest';
+    })();
+});
+</script>
+<?php endif; ?>
 
 </body>
 

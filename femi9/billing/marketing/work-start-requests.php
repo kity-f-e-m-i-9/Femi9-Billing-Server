@@ -6,6 +6,7 @@
 // TP-side lock was removed 2026-11-24, so the button below was renamed from
 // "...Unlock TP..." 2026-11-30, user-reported stale wording).
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "work_start_requests", "view");
 require_once __DIR__ . '/include/AssignedLocations.php';
 require_once __DIR__ . '/include/TeamSubtree.php';
 require_once __DIR__ . '/../shared/TpWorkStart.php';

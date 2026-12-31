@@ -19,46 +19,53 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to))   { $to   = '2026-11-30'; }
 $selectedZoneId = trim($_GET['zone_id'] ?? ''); // '' = All Zones, 'none' = No Zone Assigned, else a numeric zone id
 
 ensurePartnerZonesTables($db_conn);
-$zones = getAllZonesWithCounts($db_conn);
 
-function tpPvbFetchRow(mysqli $db_conn, int $tpId, string $from, string $to): array {
-    $tp = $db_conn->query("SELECT name, mobile, COALESCE(NULLIF(assigned_district,''), branch_district) AS district FROM territory_partners WHERE id = $tpId")->fetch_assoc();
+// 2026-12-26, user-reported perf bug ("5 zone irukkuna 5 times load
+// aggudhu"): this used to call getZoneTpIds() once per zone (itself 2-3
+// queries) via getAllZonesWithCounts() + the main loop below, PLUS 4 more
+// queries per TP found inside it — hundreds of round-trips for a handful of
+// zones/TPs. Replaced with exactly 3 queries total, regardless of how many
+// zones or TPs exist: one to resolve every TP's zone (getAllTpZoneMap()),
+// and one each to SUM paid/balance and billed for every TP in the date
+// range in a single GROUP BY pass.
+$tpZoneMap = getAllTpZoneMap($db_conn, false);
 
-    $paidRow = $db_conn->query("
-        SELECT COALESCE(SUM(amount), 0) AS amt
-        FROM tp_advance_payments
-        WHERE territory_partner_id = $tpId AND deleted_at IS NULL
-          AND payment_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc();
-    $paid = (float)$paidRow['amt'];
+$paidByTp = [];
+$paidStmt = $db_conn->prepare("
+    SELECT territory_partner_id, COALESCE(SUM(amount), 0) AS paid, COALESCE(SUM(balance_amount), 0) AS balance
+    FROM tp_advance_payments
+    WHERE deleted_at IS NULL AND payment_date BETWEEN ? AND ?
+    GROUP BY territory_partner_id
+");
+$paidStmt->bind_param('ss', $from, $to);
+$paidStmt->execute();
+foreach ($paidStmt->get_result() as $r) {
+    $paidByTp[(int)$r['territory_partner_id']] = ['paid' => (float)$r['paid'], 'balance' => (float)$r['balance']];
+}
+$paidStmt->close();
 
-    $billedRow = $db_conn->query("
-        SELECT COALESCE(SUM(total_amount), 0) AS amt
-        FROM tp_invoices
-        WHERE territory_partner_id = $tpId
-          AND invoice_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc();
-    $billed = (float)$billedRow['amt'];
+$billedByTp = [];
+$billedStmt = $db_conn->prepare("
+    SELECT territory_partner_id, COALESCE(SUM(total_amount), 0) AS billed
+    FROM tp_invoices
+    WHERE invoice_date BETWEEN ? AND ?
+    GROUP BY territory_partner_id
+");
+$billedStmt->bind_param('ss', $from, $to);
+$billedStmt->execute();
+foreach ($billedStmt->get_result() as $r) {
+    $billedByTp[(int)$r['territory_partner_id']] = (float)$r['billed'];
+}
+$billedStmt->close();
 
-    // Balance = this TP's own remaining/unused advance wallet balance — the
-    // same figure manage-tp-advance-payments.php's "Total Balance" card
-    // shows, not "Billed - Paid". Same rule as the Excel export.
-    $balanceRow = $db_conn->query("
-        SELECT COALESCE(SUM(balance_amount), 0) AS amt
-        FROM tp_advance_payments
-        WHERE territory_partner_id = $tpId AND deleted_at IS NULL
-          AND payment_date BETWEEN '$from' AND '$to'
-    ")->fetch_assoc();
-    $balance = (float)$balanceRow['amt'];
-
-    return [
-        'name'     => $tp['name'] ?? ('TP #' . $tpId),
-        'mobile'   => $tp['mobile'] ?? '',
-        'district' => $tp['district'] ?? '',
-        'paid'     => $paid,
-        'billed'   => $billed,
-        'balance'  => $balance,
-    ];
+// Build zones list + counts from the same single zone map instead of a
+// separate getAllZonesWithCounts() call (which itself ran getZoneTpIds()
+// again, per zone).
+$zoneCounts = [];
+foreach ($tpZoneMap as $tp) { $zoneCounts[$tp['zone_name']] = ($zoneCounts[$tp['zone_name']] ?? 0) + 1; }
+$zones = [];
+foreach ($db_conn->query("SELECT id, name FROM partner_zones ORDER BY name ASC") as $z) {
+    $zones[] = ['id' => $z['id'], 'name' => $z['name'], 'tp_count' => $zoneCounts[$z['name']] ?? 0];
 }
 
 // Full exact dates (not just month names) so the column always reflects
@@ -70,37 +77,29 @@ $paidHeaderLabel = ('Paid Amount (' . date('d-M-Y', strtotime($from)) . ' to ' .
 // render as a single searchable/sortable DataTable (gbc-qualifier.php style)
 // instead of per-zone tabs.
 $allRows = [];
-$seenTpIds = [];
 $zoneOptions = []; // for the Zone filter dropdown: id => label
-
-foreach ($zones as $z) {
-    $zoneId = (int)$z['id'];
-    $zoneOptions[(string)$zoneId] = $z['name'];
-    if ($selectedZoneId !== '' && $selectedZoneId !== (string)$zoneId) { continue; }
-    $tpIds = getZoneTpIds($db_conn, $zoneId, false);
-    foreach ($tpIds as $tpId) {
-        $seenTpIds[(int)$tpId] = true;
-        $row = tpPvbFetchRow($db_conn, (int)$tpId, $from, $to);
-        $row['zone'] = $z['name'];
-        $allRows[] = $row;
-    }
-}
-
-$allActive = $db_conn->query("SELECT id FROM territory_partners WHERE is_active = 1 AND deleted_at IS NULL")->fetch_all(MYSQLI_ASSOC);
-$unmapped = [];
-foreach ($allActive as $r) {
-    $id = (int)$r['id'];
-    if (!isset($seenTpIds[$id])) { $unmapped[] = $id; }
-}
-if (!empty($unmapped)) {
+foreach ($zones as $z) { $zoneOptions[(string)$z['id']] = $z['name']; }
+if (in_array('No Zone Assigned', $zoneCounts ? array_keys($zoneCounts) : [], true)) {
     $zoneOptions['none'] = 'No Zone Assigned';
-    if ($selectedZoneId === '' || $selectedZoneId === 'none') {
-        foreach ($unmapped as $tpId) {
-            $row = tpPvbFetchRow($db_conn, (int)$tpId, $from, $to);
-            $row['zone'] = 'No Zone Assigned';
-            $allRows[] = $row;
-        }
-    }
+}
+
+foreach ($tpZoneMap as $tpId => $tp) {
+    $zoneName = $tp['zone_name'];
+    $isUnmapped = ($zoneName === 'No Zone Assigned');
+    $matchesFilter = $selectedZoneId === ''
+        || ($isUnmapped && $selectedZoneId === 'none')
+        || (!$isUnmapped && isset($zoneOptions[$selectedZoneId]) && $zoneOptions[$selectedZoneId] === $zoneName);
+    if (!$matchesFilter) { continue; }
+
+    $allRows[] = [
+        'name'     => $tp['name'] ?? ('TP #' . $tpId),
+        'mobile'   => $tp['mobile'] ?? '',
+        'district' => $tp['district'] ?? '',
+        'paid'     => $paidByTp[$tpId]['paid'] ?? 0.0,
+        'billed'   => $billedByTp[$tpId] ?? 0.0,
+        'balance'  => $paidByTp[$tpId]['balance'] ?? 0.0,
+        'zone'     => $zoneName,
+    ];
 }
 
 usort($allRows, fn($a, $b) => strcmp($a['zone'], $b['zone']) ?: strcmp($a['name'], $b['name']));

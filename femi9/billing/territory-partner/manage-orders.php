@@ -9,7 +9,7 @@ $today    = date("Y-m-d");
 $from_date = $_REQUEST['frdate'] ?? date("Y-m-d", strtotime("-6 days"));
 $to_date   = $_REQUEST['todate'] ?? $today;
 $status_filter = $_REQUEST['status_filter'] ?? 'pending';
-if (!in_array($status_filter, ['pending', 'incomplete', 'completed'], true)) { $status_filter = 'pending'; }
+if (!in_array($status_filter, ['pending', 'incomplete', 'completed', 'not_converted'], true)) { $status_filter = 'pending'; }
 $shop_search = trim($_REQUEST['shop_search'] ?? '');
 $mt_filter = $_REQUEST['mt_filter'] ?? '';
 if (!in_array($mt_filter, ['', 'available', 'not_available'], true)) { $mt_filter = ''; }
@@ -55,12 +55,14 @@ $stmt = mysqli_prepare($db_conn,
     "SELECT o.id, o.order_id, o.order_date, o.new_order, o.noorder_reason, o.marketing_tool,
             o.pr_id, o.qty, o.invoiced_inv_id, o.invoiced_at, o.assigned_by_ms_id, o.voided_at, o.void_reason,
             s.name shop_name, s.latitude shop_lat, s.longitude shop_lng, s.mobile_number shop_mobile, s.temp_id shop_temp_id,
-            p.productName, p.gst AS p_gst, dm.ms_name, mo.dm_lat, mo.dm_lng, ui.inv_number, ui.created_at AS inv_created_at
+            p.productName, p.gst AS p_gst, dm.ms_name,
+            (SELECT MAX(latitude) FROM ms_orders mo WHERE mo.order_id = o.order_id) dm_lat,
+            (SELECT MAX(longitude) FROM ms_orders mo WHERE mo.order_id = o.order_id) dm_lng,
+            ui.inv_number, ui.created_at AS inv_created_at
      FROM tp_orders o
      LEFT JOIN shop s ON s.id=o.shop_id
      LEFT JOIN products p ON p.id=o.pr_id
      LEFT JOIN marketing_staff dm ON dm.id=o.assigned_by_ms_id
-     LEFT JOIN (SELECT order_id, MAX(latitude) dm_lat, MAX(longitude) dm_lng FROM ms_orders GROUP BY order_id) mo ON mo.order_id=o.order_id
      LEFT JOIN user_invoice ui ON ui.inv_id=o.invoiced_inv_id COLLATE utf8mb4_general_ci
      WHERE o.tp_id=? AND o.order_date BETWEEN ? AND ?
      ORDER BY o.order_date DESC, o.id DESC"
@@ -124,8 +126,15 @@ if (!empty($invIds)) {
 // in the Invoice column below. "No Order" visits and cancelled ones have no
 // invoice status at all, so they're left out of this filter entirely.
 foreach ($visits as $oid => &$v) {
-    if ($v['new_order'] !== 'yes' || !empty($v['voided_at'])) {
+    if ($v['new_order'] !== 'yes') {
         $v['invoice_status'] = null;
+    } elseif (!empty($v['voided_at'])) {
+        // 2026-12-26, user-requested: Not Converted orders used to fall
+        // through to null here (excluded from every filter, with no way to
+        // ever see them again on this page) — now their own filter value, so
+        // the "Not Converted" dropdown option can list them (and the
+        // Reconvert button next to them, below).
+        $v['invoice_status'] = 'not_converted';
     } elseif (empty($v['invoiced_inv_id'])) {
         $v['invoice_status'] = 'pending';
     } elseif (isset($completedInvIds[$v['invoiced_inv_id']])) {
@@ -274,6 +283,7 @@ if ($mt_filter === 'available') {
                                     <option value="pending" <?=$status_filter==='pending'?'selected':''?>>Pending</option>
                                     <option value="incomplete" <?=$status_filter==='incomplete'?'selected':''?>>Incomplete</option>
                                     <option value="completed" <?=$status_filter==='completed'?'selected':''?>>Completed</option>
+                                    <option value="not_converted" <?=$status_filter==='not_converted'?'selected':''?>>Not Converted</option>
                                 </select>
                             </div>
                             <div class="col-auto">
@@ -393,6 +403,10 @@ if ($mt_filter === 'available') {
                                                             <?php if (!empty($v['void_reason'])): ?>
                                                             <div class="text-muted" style="font-size:11px;margin-top:3px;">Reason: <?=htmlspecialchars($v['void_reason'])?></div>
                                                             <?php endif; ?>
+                                                            <form method="post" action="reconvert-order.php" onsubmit="return confirm('Move this order back to Pending? The shop can then be invoiced again.');" style="margin-top:6px;">
+                                                                <input type="hidden" name="order_id" value="<?=htmlspecialchars($oid, ENT_QUOTES)?>">
+                                                                <button type="submit" class="tp-action-link tp-action-success" style="border:none;cursor:pointer;width:100%;">Reconvert</button>
+                                                            </form>
                                                             <?php elseif (!empty($v['invoiced_inv_id']) && isset($completedInvIds[$v['invoiced_inv_id']])): ?>
                                                             <a href="shop-invoice-print.php?invoiceid=<?=base64_encode($v['invoiced_inv_id'])?>" class="tp-action-link tp-action-success" target="_blank">Completed Invoice</a>
                                                             <?php if (!empty($v['inv_created_at'])): ?>

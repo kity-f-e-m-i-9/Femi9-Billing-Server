@@ -4,6 +4,7 @@
 // the staff picker; get-daily-assign-report.php / export-daily-assign-report-xlsx.php
 // re-enforce the same subtree scoping server-side).
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "daily_assign_report", "view");
 ?>
 <!DOCTYPE html>
 <html lang="en">

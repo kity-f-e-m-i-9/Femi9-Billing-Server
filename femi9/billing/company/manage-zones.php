@@ -30,6 +30,7 @@ if ($editZoneId > 0) {
     <link href="../../assets/plugins/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link href="../../assets/plugins/perfectscroll/perfect-scrollbar.css" rel="stylesheet">
     <link href="../../assets/plugins/pace/pace.css" rel="stylesheet">
+    <link href="../../assets/plugins/select2/css/select2.min.css" rel="stylesheet">
     <link href="../../assets/css/main.min.css" rel="stylesheet">
     <link href="../../assets/css/custom.css" rel="stylesheet">
     <link rel="icon" type="image/png" sizes="32x32" href="../../assets/images/neptune.png" />
@@ -37,10 +38,9 @@ if ($editZoneId > 0) {
         .zone-card { background:#fff; border-radius:10px; padding:16px 18px; margin-bottom:12px; box-shadow:0 1px 4px rgba(0,0,0,0.06); border-left:4px solid #667eea; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
         .zone-card h5 { margin:0 0 4px 0; font-weight:700; }
         .zone-card .meta { color:#6b7280; font-size:12.5px; }
-        .picker-col { max-height:260px; overflow-y:auto; border:1px solid #e5e7eb; border-radius:8px; padding:8px; background:#fafafa; }
-        .picker-col label { display:block; font-size:13px; padding:3px 4px; margin:0; cursor:pointer; }
-        .picker-col label.assigned { color:#9ca3af; cursor:not-allowed; }
-        .picker-col .zone-badge { font-size:10.5px; background:#fbe6e6; color:#d03b3b; border-radius:8px; padding:1px 6px; margin-left:4px; }
+        .zone-badge { font-size:10.5px; background:#fbe6e6; color:#d03b3b; border-radius:8px; padding:1px 6px; margin-left:6px; }
+        .select2-result-district.assigned { color:#9ca3af; }
+        .select2-container .select2-selection--multiple { min-height:38px; }
     </style>
 </head>
 <body>
@@ -114,15 +114,14 @@ if ($editZoneId > 0) {
                                                 </div>
                                                 <div class="col-md-4">
                                                     <label class="form-label">State</label>
-                                                    <div id="stateList" class="picker-col"><p class="text-muted small px-2 mb-0">Select a Country first.</p></div>
+                                                    <select id="stateSelect" class="form-control" multiple="multiple" style="width:100%;" disabled></select>
                                                 </div>
                                                 <div class="col-md-4">
                                                     <label class="form-label">District</label>
-                                                    <input type="text" id="districtSearch" class="form-control form-control-sm mb-2" placeholder="Search district..." disabled>
-                                                    <div id="districtList" class="picker-col"><p class="text-muted small px-2 mb-0">Select a State first.</p></div>
+                                                    <select id="districtSelect" class="form-control" multiple="multiple" style="width:100%;" disabled></select>
                                                 </div>
                                             </div>
-                                            <p class="text-muted small mt-2">Select a Country, then check one or more States, then check the Districts for this zone — earlier picks stay checked even if you change the State selection afterward. A district already used by another zone is shown struck-through and can't be picked.</p>
+                                            <p class="text-muted small mt-2">Select a Country, then type/pick one or more States, then type/pick the Districts for this zone — earlier picks stay selected even if you change the State selection afterward. A district already used by another zone shows its zone name and can't be picked.</p>
 
                                             <div id="selectedDistrictsBox"></div>
 
@@ -146,17 +145,20 @@ if ($editZoneId > 0) {
     <script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
     <script src="../../assets/plugins/perfectscroll/perfect-scrollbar.min.js"></script>
     <script src="../../assets/plugins/pace/pace.min.js"></script>
+    <script src="../../assets/plugins/select2/js/select2.full.min.js"></script>
     <script src="../../assets/js/main.min.js"></script>
     <script src="../../assets/js/custom.js"></script>
     <script>
     var EDIT_ZONE_ID = <?=json_encode($editZoneId)?>;
-    // Districts already picked for this zone (when editing) — pre-checked
+    // Districts already picked for this zone (when editing) — pre-selected
     // once they appear in the cascading list below.
     var preCheckedDistricts = <?=json_encode(array_map('intval', $editZoneId > 0 ? getZoneDistrictNodeIds($db_conn, $editZoneId) : []))?>;
     // id -> name, tracked across state/district reloads so switching states
-    // doesn't lose earlier picks. Seeded with the zone's existing districts
-    // (by id+name, not just id) so Save works even if the picker is never
-    // re-navigated back to those states/districts.
+    // doesn't lose earlier picks (select2 needs the <option> to exist to
+    // keep it selected, so a district from an earlier state must stay in
+    // the DOM even after a different state is picked). Seeded with the
+    // zone's existing districts (by id+name) so Save works even if the
+    // picker is never re-navigated back to those states/districts.
     var checkedDistricts = <?php
         $seed = [];
         if ($editZoneId > 0) {
@@ -175,61 +177,62 @@ if ($editZoneId > 0) {
         echo json_encode($seed, JSON_FORCE_OBJECT);
     ?>;
 
-    function loadChildren(parentIds, targetSelector, mode) {
+    // Renders one <option> for the District select2 — a plain name, plus a
+    // data-zone attribute (read by formatDistrictOption below) when this
+    // district is already claimed by another zone, so it shows that zone's
+    // name as a badge in the dropdown and can't be picked.
+    function districtOptionHtml(id, name, assignedZoneName, selected) {
+        var $opt = $('<option></option>').attr('value', id).text(name);
+        if (selected) $opt.prop('selected', true);
+        if (assignedZoneName) {
+            $opt.prop('disabled', true).attr('data-zone', assignedZoneName);
+        }
+        return $opt;
+    }
+
+    function formatDistrictOption(opt) {
+        if (!opt.id) return opt.text;
+        var zone = $(opt.element).attr('data-zone');
+        var $wrap = $('<span></span>').text(opt.text);
+        if (zone) {
+            $wrap.addClass('select2-result-district assigned');
+            $wrap.append($('<span class="zone-badge"></span>').text(zone));
+        }
+        return $wrap;
+    }
+
+    function loadChildren(parentIds, mode) {
         $.getJSON('get-zone-location-children.php', { parent_ids: parentIds.join(','), exclude_zone_id: EDIT_ZONE_ID }, function (rows) {
             if (mode === 'district') {
-                var html = '';
+                var $sel = $('#districtSelect').empty();
                 rows.forEach(function (r) {
                     var isAssigned = !!r.assigned_zone_name;
-                    var isChecked = !!checkedDistricts[r.id] || preCheckedDistricts.indexOf(r.id) !== -1;
-                    html += '<label class="district-label ' + (isAssigned ? 'assigned' : '') + '" data-search="' + $('<div>').text(r.name).html().toLowerCase() + '">' +
-                        '<input type="checkbox" class="district-check" value="' + r.id + '" data-name="' + $('<div>').text(r.name).html() + '" ' +
-                        (isAssigned ? 'disabled' : '') + (isChecked ? ' checked' : '') + '> ' +
-                        $('<div>').text(r.name).html() +
-                        (isAssigned ? '<span class="zone-badge">' + $('<div>').text(r.assigned_zone_name).html() + '</span>' : '') +
-                        '</label>';
+                    var isSelected = !!checkedDistricts[r.id] || preCheckedDistricts.indexOf(r.id) !== -1;
+                    $sel.append(districtOptionHtml(r.id, r.name, r.assigned_zone_name, isSelected));
                 });
-                $(targetSelector).html(html || '<p class="text-muted small px-2">No districts here.</p>');
-                bindDistrictChecks();
-                $('#districtSearch').prop('disabled', rows.length === 0).val('').trigger('input');
+                // Keep previously picked districts from OTHER states in the
+                // list too (select2 would otherwise lose a selection whose
+                // <option> is removed), shown plainly — they were already
+                // eligible when first picked, no need to re-check assignment.
+                Object.keys(checkedDistricts).forEach(function (id) {
+                    id = parseInt(id, 10);
+                    if ($sel.find('option[value="' + id + '"]').length === 0) {
+                        $sel.append(districtOptionHtml(id, checkedDistricts[id], null, true));
+                    }
+                });
+                $sel.prop('disabled', rows.length === 0 && Object.keys(checkedDistricts).length === 0).trigger('change');
             } else if (mode === 'state') {
-                var html = '';
+                var $stateSel = $('#stateSelect').empty();
                 rows.forEach(function (r) {
-                    html += '<label class="district-label">' +
-                        '<input type="checkbox" class="state-check" value="' + r.id + '"> ' +
-                        $('<div>').text(r.name).html() +
-                        '</label>';
+                    $stateSel.append($('<option></option>').attr('value', r.id).text(r.name));
                 });
-                $(targetSelector).html(html || '<p class="text-muted small px-2">No states here.</p>');
-                bindStateChecks();
+                $stateSel.prop('disabled', rows.length === 0).trigger('change');
             } else {
-                var html = '<option value="">-- Select Country --</option>';
+                var $countrySel = $('#countrySelect').empty().append('<option value="">-- Select Country --</option>');
                 rows.forEach(function (r) {
-                    html += '<option value="' + r.id + '">' + $('<div>').text(r.name).html() + '</option>';
+                    $countrySel.append($('<option></option>').attr('value', r.id).text(r.name));
                 });
-                $(targetSelector).html(html);
             }
-        });
-    }
-
-    function bindDistrictChecks() {
-        $('.district-check').off('change').on('change', function () {
-            var id = parseInt($(this).val(), 10);
-            if (this.checked) {
-                checkedDistricts[id] = $(this).data('name');
-            } else {
-                delete checkedDistricts[id];
-            }
-            renderSelectedSummary();
-        });
-    }
-
-    function bindStateChecks() {
-        $('.state-check').off('change').on('change', function () {
-            var ids = $('.state-check:checked').map(function () { return parseInt($(this).val(), 10); }).get();
-            $('#districtList').html(districtPlaceholder);
-            $('#districtSearch').prop('disabled', true).val('');
-            if (ids.length) loadChildren(ids, '#districtList', 'district');
         });
     }
 
@@ -245,26 +248,48 @@ if ($editZoneId > 0) {
             (names.length ? '<p class="small mt-2"><strong>Selected districts:</strong> ' + names.map(function(n){return $('<div>').text(n).html();}).join(', ') + '</p>' : ''));
     }
 
-    var statePlaceholder = '<p class="text-muted small px-2 mb-0">Select a Country first.</p>';
-    var districtPlaceholder = '<p class="text-muted small px-2 mb-0">Select a State first.</p>';
-    $('#countrySelect').on('change', function () {
-        var id = parseInt($(this).val(), 10);
-        $('#stateList').html(statePlaceholder);
-        $('#districtList').html(districtPlaceholder);
-        $('#districtSearch').prop('disabled', true).val('');
-        if (id) loadChildren([id], '#stateList', 'state');
-    });
-
-    $('#districtSearch').on('input', function () {
-        var term = $(this).val().toLowerCase().trim();
-        $('.district-label').each(function () {
-            var match = $(this).data('search').indexOf(term) !== -1;
-            $(this).toggle(match);
-        });
-    });
-
     $(document).ready(function () {
-        loadChildren([], '#countrySelect', 'country');
+        $('#stateSelect').select2({ placeholder: 'Type to search State...', allowClear: true, width: '100%' });
+        $('#districtSelect').select2({
+            placeholder: 'Type to search District...',
+            allowClear: true,
+            width: '100%',
+            templateResult: formatDistrictOption
+        });
+
+        $('#countrySelect').on('change', function () {
+            var id = parseInt($(this).val(), 10);
+            $('#stateSelect').empty().prop('disabled', true).trigger('change');
+            $('#districtSelect').empty().prop('disabled', true).trigger('change');
+            if (id) loadChildren([id], 'state');
+        });
+
+        $('#stateSelect').on('change', function () {
+            var ids = ($(this).val() || []).map(function (v) { return parseInt(v, 10); });
+            if (ids.length) {
+                loadChildren(ids, 'district');
+            } else {
+                $('#districtSelect').empty().prop('disabled', true).trigger('change');
+            }
+        });
+
+        $('#districtSelect').on('change', function () {
+            var selectedIds = ($(this).val() || []).map(function (v) { return parseInt(v, 10); });
+            // Only districts belonging to THIS select's current option list
+            // can toggle here; anything from an earlier state stays in
+            // checkedDistricts unless explicitly deselected below.
+            $(this).find('option').each(function () {
+                var id = parseInt($(this).val(), 10);
+                if (selectedIds.indexOf(id) !== -1) {
+                    checkedDistricts[id] = $(this).text();
+                } else {
+                    delete checkedDistricts[id];
+                }
+            });
+            renderSelectedSummary();
+        });
+
+        loadChildren([], 'country');
         renderSelectedSummary();
     });
     </script>

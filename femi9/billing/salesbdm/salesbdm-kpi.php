@@ -1,5 +1,6 @@
 <?php
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "salesbdm", (int)$Login_user_IDvl, "kpi", "view");
 include("config.php");
 require_once __DIR__ . '/../shared/TpStaffFeedback.php';
 error_reporting(0);

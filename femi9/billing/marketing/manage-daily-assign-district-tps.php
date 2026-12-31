@@ -5,6 +5,7 @@
 // get-tp-assign-staff.php; the actual save is re-checked server-side in
 // tp-assign-firka-action.php regardless of what the client sends).
 include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "daily_assign_district_tps", "view");
 ?>
 <!DOCTYPE html>
 <html lang="en">

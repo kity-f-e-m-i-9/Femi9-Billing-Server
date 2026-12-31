@@ -85,22 +85,53 @@ foreach ($zoneBdms as $bdmId => $z) {
     $zoneDistrictIds[$bdmId] = array_values(array_unique($ids));
 }
 
+// ── 3b. Districts no Zone BDM claims (sales_bdm_staff has no zone row
+// covering them) — bucketed into a synthetic "Unmapped" zone row below so
+// their Firkas/Divisions are never silently dropped from the company-wide
+// totals the way they used to be. User-reported 2026-12-25: this page's
+// own "Total Firkas"/"Vacant Firkas" KPIs (844 / 407) didn't match a
+// scoped marketing-staff export, which turned out to be MORE complete —
+// confirmed the real depth-6 node count in partner_location_nodes is
+// 1,055, not 844; the missing 211 were entirely in unmapped districts and
+// never reached this page's totals, chart or "Vacant Firkas" insight at
+// all (not merely mis-labelled — genuinely absent from every number here).
+$ALL_DISTRICT_IDS = [];
+foreach ($nodesById as $_id => $_n) {
+    if ($_n['depth'] === $districtDepth) $ALL_DISTRICT_IDS[] = $_id;
+}
+$unmappedDistrictIds = array_values(array_diff($ALL_DISTRICT_IDS, array_keys($districtIdToZone)));
+$UNMAPPED_BDM_ID = 0; // 0 can't collide with a real sales_bdm_staff.id
+if (!empty($unmappedDistrictIds)) {
+    $zoneBdms[$UNMAPPED_BDM_ID] = ['bdm_id' => $UNMAPPED_BDM_ID, 'bdm_name' => '-', 'zone' => 'Unmapped (No Zone BDM)'];
+    $zoneDistrictIds[$UNMAPPED_BDM_ID] = $unmappedDistrictIds;
+    foreach ($unmappedDistrictIds as $did) { $districtIdToZone[$did] = $UNMAPPED_BDM_ID; }
+}
+
 // ── 4. Assign every firka (depth 6) and division (depth 4) to a zone by
 //      walking up its parent chain (in memory) to its enclosing district.
+//      A node whose own ancestor chain doesn't resolve to any district
+//      (orphaned location data) also falls into the Unmapped bucket rather
+//      than being dropped, same reasoning as 3b above.
 $firkasByZone = [];    // bdm_id => [firka_id, ...]
 $divisionsByZone = [];
 foreach ($nodesById as $id => $n) {
     if ($n['depth'] === 6) {
         $districtId = tf_ancestor_district_id($id, $nodesById, $districtDepth);
-        if ($districtId !== null && isset($districtIdToZone[$districtId])) {
-            $firkasByZone[$districtIdToZone[$districtId]][] = $id;
-        }
+        $zoneKey = ($districtId !== null && isset($districtIdToZone[$districtId])) ? $districtIdToZone[$districtId] : $UNMAPPED_BDM_ID;
+        $firkasByZone[$zoneKey][] = $id;
     } elseif ($n['depth'] === 4) {
         $districtId = tf_ancestor_district_id($id, $nodesById, $districtDepth);
-        if ($districtId !== null && isset($districtIdToZone[$districtId])) {
-            $divisionsByZone[$districtIdToZone[$districtId]][] = $id;
-        }
+        $zoneKey = ($districtId !== null && isset($districtIdToZone[$districtId])) ? $districtIdToZone[$districtId] : $UNMAPPED_BDM_ID;
+        $divisionsByZone[$zoneKey][] = $id;
     }
+}
+// A resolvable-but-truly-orphan node (no district ancestor at all) can only
+// land in $UNMAPPED_BDM_ID here if every real district was already mapped
+// to a zone (so 3b above found no unmapped districts and skipped creating
+// the row) — create the row lazily so that rare case isn't dropped either.
+if ((!empty($firkasByZone[$UNMAPPED_BDM_ID]) || !empty($divisionsByZone[$UNMAPPED_BDM_ID])) && !isset($zoneBdms[$UNMAPPED_BDM_ID])) {
+    $zoneBdms[$UNMAPPED_BDM_ID] = ['bdm_id' => $UNMAPPED_BDM_ID, 'bdm_name' => '-', 'zone' => 'Unmapped (No Zone BDM)'];
+    $zoneDistrictIds[$UNMAPPED_BDM_ID] = [];
 }
 
 // ── 5. Filled-location sets (single batched query each) ────────────────────
@@ -288,10 +319,14 @@ echo json_encode([
         'vacant_divisions' => $vacantDivisions, 'vacant_divisions_pct' => $pct($vacantDivisions, $totalDivisions), 'vacant_divisions_value' => $vacantDivisionValue,
         'active_cps' => $activeCps,
     ],
-    'team' => array_values($zoneBdms),
+    // 'team'/'team_overview' stay real-BDM-only (exclude the synthetic
+    // Unmapped row above) — it's not a Business Development Team member,
+    // just a bucket so unmapped districts' Firkas/Divisions still reach the
+    // KPI totals and the tp_table/cp_table rows below.
+    'team' => array_values(array_filter($zoneBdms, fn($z) => (int)$z['bdm_id'] !== $UNMAPPED_BDM_ID)),
     'team_overview' => [
-        'zones' => count($zoneBdms),
-        'members' => count($zoneBdms),
+        'zones' => count($zoneBdms) - (isset($zoneBdms[$UNMAPPED_BDM_ID]) ? 1 : 0),
+        'members' => count($zoneBdms) - (isset($zoneBdms[$UNMAPPED_BDM_ID]) ? 1 : 0),
         'total_firkas' => $totalFirkas,
         'active_tps' => $activeTps,
         'total_divisions' => $totalDivisions,

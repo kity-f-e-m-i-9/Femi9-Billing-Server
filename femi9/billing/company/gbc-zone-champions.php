@@ -74,10 +74,11 @@ if (!empty($tpIdsAll)) {
 // since this is the company side): each TP's own fixed monthly target
 // (same join territory-partner/my-zone-leaderboard.php's own copy uses),
 // batched across every TP shown anywhere in this report.
-function gbcZoneTargetMap(mysqli $db_conn, array $tpIds): array {
+function gbcZoneTargetMap(mysqli $db_conn, array $tpIds, string $from, string $to): array {
     $map = [];
     $idList = implode(',', array_map('intval', $tpIds));
     if ($idList === '') { return $map; }
+    $monthsCovered = gbcMonthsCovered($from, $to);
     $res = $db_conn->query("
         SELECT tpl.territory_partner_id AS tp_id, COALESCE(SUM(leaf.target_amount), 0) AS monthly_target
         FROM territory_partner_locations tpl
@@ -85,10 +86,14 @@ function gbcZoneTargetMap(mysqli $db_conn, array $tpIds): array {
         WHERE tpl.territory_partner_id IN ($idList)
         GROUP BY tpl.territory_partner_id
     ");
-    while ($row = $res->fetch_assoc()) { $map[(int)$row['tp_id']] = (float)$row['monthly_target']; }
+    // % of Target must be measured against the TOTAL target for however many
+    // months the selected date range spans, not just one month's target —
+    // a 4-month filter needs 4x the monthly target, else % comes out wildly
+    // inflated.
+    while ($row = $res->fetch_assoc()) { $map[(int)$row['tp_id']] = (float)$row['monthly_target'] * $monthsCovered; }
     return $map;
 }
-$targetMap = gbcZoneTargetMap($db_conn, $tpIdsAll);
+$targetMap = gbcZoneTargetMap($db_conn, $tpIdsAll, $from, $to);
 
 $zoneRows = [];
 $seenTpIds = [];

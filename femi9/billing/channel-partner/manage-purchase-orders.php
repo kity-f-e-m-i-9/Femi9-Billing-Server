@@ -17,7 +17,7 @@ if (!in_array($statusFilter, $allowedStatusFilters, true)) $statusFilter = 'all'
 cpEnsurePurchaseOrderTables($db_conn);
 
 $stmt = mysqli_prepare($db_conn,
-    "SELECT o.id, o.order_date, o.status, o.transfer_id, o.cancel_reason, o.product_type,
+    "SELECT o.id, o.order_date, o.status, o.transfer_id, o.cancel_reason, o.product_type, o.cp_invoice_id,
             i.product_id, i.qty, i.price, i.amount, p.productName
      FROM channel_partner_purchase_orders o
      LEFT JOIN channel_partner_purchase_order_items i ON i.po_id = o.id
@@ -46,6 +46,7 @@ foreach ($rows as $r) {
             'transfer_id'   => $r['transfer_id'],
             'cancel_reason' => $r['cancel_reason'],
             'product_type'  => $r['product_type'] ?? 'napkin',
+            'cp_invoice_id' => $r['cp_invoice_id'],
             'lines'         => [],
             'total'         => 0,
         ];
@@ -56,6 +57,37 @@ foreach ($rows as $r) {
     }
 }
 uasort($orders, fn($a, $b) => strtotime($b['display_date']) <=> strtotime($a['display_date']) ?: $b['po_id'] <=> $a['po_id']);
+
+// Shipment-tracking details the Track login has entered for these invoices —
+// mirrors territory-partner/manage-purchase-orders.php's trackingByInvoice,
+// just against cp_invoice_tracking (see track/include/CpInvoiceTracking.php).
+$cpInvNumbers = [];
+$trackingByCpInvoice = [];
+$cpInvIds = array_values(array_unique(array_filter(array_column($orders, 'cp_invoice_id'))));
+if (!empty($cpInvIds)) {
+    $cpPh = implode(',', array_fill(0, count($cpInvIds), '?'));
+    $cpTypes = str_repeat('i', count($cpInvIds));
+    $cpInvStmt = $db_conn->prepare("SELECT id, invoice_number FROM cp_invoices WHERE id IN ($cpPh)");
+    $cpInvStmt->bind_param($cpTypes, ...$cpInvIds);
+    $cpInvStmt->execute();
+    foreach ($cpInvStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $ir) {
+        $cpInvNumbers[(int)$ir['id']] = $ir['invoice_number'];
+    }
+    $cpInvStmt->close();
+
+    $cpTrkStmt = $db_conn->query("SHOW TABLES LIKE 'cp_invoice_tracking'");
+    if ($cpTrkStmt && $cpTrkStmt->num_rows > 0) {
+        $cpTrkStmt2 = $db_conn->prepare("SELECT cp_invoice_id, courier_name, tracking_number, expected_delivery_date FROM cp_invoice_tracking WHERE cp_invoice_id IN ($cpPh)");
+        $cpTrkStmt2->bind_param($cpTypes, ...$cpInvIds);
+        $cpTrkStmt2->execute();
+        foreach ($cpTrkStmt2->get_result()->fetch_all(MYSQLI_ASSOC) as $tr) {
+            if (trim((string)$tr['tracking_number']) !== '') {
+                $trackingByCpInvoice[(int)$tr['cp_invoice_id']] = $tr;
+            }
+        }
+        $cpTrkStmt2->close();
+    }
+}
 
 $totalOrders    = count($orders);
 $totalAmount    = array_sum(array_column($orders, 'total'));
@@ -303,6 +335,17 @@ $headroom       = cpAvailableHeadroom($db_conn, (int)$Login_user_IDvl);
                                                     <button type="button" class="po-view-btn items-view-trigger" data-items="<?=$items_json?>" title="View order in detail">
                                                         <i class="material-icons" style="font-size:14px;">visibility</i> View
                                                     </button>
+                                                    <?php if ($o['cp_invoice_id'] && isset($trackingByCpInvoice[$o['cp_invoice_id']])): $cpTrk = $trackingByCpInvoice[$o['cp_invoice_id']]; ?>
+                                                    <button type="button" class="po-view-btn track-order-trigger" style="background:#eff6ff;color:#1d4ed8;"
+                                                        data-invoice-id="<?=(int)$o['cp_invoice_id']?>"
+                                                        data-invoice-number="<?=htmlspecialchars($cpInvNumbers[$o['cp_invoice_id']] ?? '', ENT_QUOTES)?>"
+                                                        data-courier="<?=htmlspecialchars($cpTrk['courier_name'] ?: '-', ENT_QUOTES)?>"
+                                                        data-tracking-no="<?=htmlspecialchars($cpTrk['tracking_number'], ENT_QUOTES)?>"
+                                                        data-expected="<?=htmlspecialchars($cpTrk['expected_delivery_date'] ? date('d-M-Y', strtotime($cpTrk['expected_delivery_date'])) : '-', ENT_QUOTES)?>"
+                                                        title="Track your order's live courier status">
+                                                        <i class="material-icons" style="font-size:14px;">local_shipping</i> Track Your Order
+                                                    </button>
+                                                    <?php endif; ?>
                                                     <?php if ($o['status'] === 'waiting'): ?>
                                                     <a href="edit-purchase-order.php?po_id=<?=(int)$o['po_id']?>" class="po-view-btn" style="background:#dbeafe;color:#1e40af;" title="Edit this order">
                                                         <i class="material-icons" style="font-size:14px;">edit</i> Edit
@@ -339,6 +382,26 @@ $headroom       = cpAvailableHeadroom($db_conn, (int)$Login_user_IDvl);
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body" id="itemsViewModalBody" style="padding:18px 22px;">
+                </div>
+                <div class="modal-footer" style="border-top:1px solid #e9ecef;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Track Your Order Modal -->
+    <div class="modal fade" id="trackOrderModal" tabindex="-1" aria-labelledby="trackOrderModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-md">
+            <div class="modal-content" style="border:none;border-radius:14px;overflow:hidden;">
+                <div class="modal-header" style="border-bottom:1px solid #e9ecef;">
+                    <h6 class="modal-title" id="trackOrderModalLabel" style="font-weight:700;color:#1f2937;">
+                        <i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;margin-right:5px;color:#1d4ed8;">local_shipping</i>
+                        Track Your Order — <span id="trackOrderInvoiceNumber"></span>
+                    </h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="trackOrderModalBody" style="padding:18px 22px;font-size:13px;">
                 </div>
                 <div class="modal-footer" style="border-top:1px solid #e9ecef;">
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
@@ -391,6 +454,132 @@ $headroom       = cpAvailableHeadroom($db_conn, (int)$Login_user_IDvl);
 
         $('#itemsViewModalBody').html(html || '<div style="color:#9ca3af;">No items.</div>');
         $('#itemsViewModal').modal('show');
+    });
+
+    function trkEsc(s) {
+        return $('<div>').text(s == null ? '' : String(s)).html();
+    }
+
+    // 17Track's own location text sometimes embeds the literal characters
+    // "&nbsp;" as plain text (not a real HTML entity) around a "-to-"
+    // transfer arrow — clean that up before display, purely cosmetic.
+    function trkCleanLocation(s) {
+        return s == null ? '' : String(s).replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    // 17Track's event timestamps already carry a +05:30 offset (IST) — read
+    // the literal date/time digits out of the string instead of handing it
+    // to `new Date()`, which would re-interpret it in the browser's own
+    // timezone and could shift the displayed time on a non-IST machine.
+    function trkFmtTime(iso) {
+        if (!iso) return '';
+        var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+        if (!m) return iso;
+        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        var day = m[3], mon = months[parseInt(m[2], 10) - 1], year = m[1];
+        var hour = parseInt(m[4], 10), min = m[5];
+        var ampm = hour >= 12 ? 'PM' : 'AM';
+        var hour12 = hour % 12 || 12;
+        return day + '-' + mon + '-' + year + ', ' + hour12 + ':' + min + ' ' + ampm + ' IST';
+    }
+
+    // Colour + icon per 17Track status code, for the Amazon/Flipkart-style
+    // status pill and timeline dots.
+    function trkStatusMeta(status) {
+        var map = {
+            'Delivered':          { bg: '#dcfce7', text: '#15803d', icon: '✅' },
+            'OutForDelivery':     { bg: '#ffedd5', text: '#ea580c', icon: '🚚' },
+            'InTransit':          { bg: '#dbeafe', text: '#1d4ed8', icon: '📦' },
+            'AvailableForPickup': { bg: '#ede9fe', text: '#7c3aed', icon: '📍' },
+            'InfoReceived':       { bg: '#f1f5f9', text: '#475569', icon: '🧾' },
+            'NotFound':           { bg: '#f3f4f6', text: '#6b7280', icon: '❓' },
+            'Expired':            { bg: '#fef3c7', text: '#b45309', icon: '⏳' },
+            'DeliveryFailure':    { bg: '#fee2e2', text: '#dc2626', icon: '⚠️' },
+            'Exception':          { bg: '#fee2e2', text: '#dc2626', icon: '⚠️' }
+        };
+        return map[status] || { bg: '#f1f5f9', text: '#475569', icon: '📦' };
+    }
+
+    $(document).on('click', '.track-order-trigger', function () {
+        var $btn = $(this);
+        var invoiceId = $btn.data('invoice-id');
+        $('#trackOrderInvoiceNumber').text($btn.data('invoice-number'));
+
+        var staticHtml = '<div style="background:#f8fafc;border-radius:10px;padding:12px 14px;margin-bottom:14px;">' +
+            '<div class="d-flex justify-content-between mb-1"><span style="color:#6b7280;">Courier</span><strong>' + trkEsc($btn.data('courier')) + '</strong></div>' +
+            '<div class="d-flex justify-content-between mb-1"><span style="color:#6b7280;">Tracking / AWB No.</span><strong>' + trkEsc($btn.data('tracking-no')) + '</strong></div>' +
+            '<div class="d-flex justify-content-between"><span style="color:#6b7280;">Expected Delivery</span><strong>' + trkEsc($btn.data('expected')) + '</strong></div>' +
+            '</div>';
+
+        $('#trackOrderModalBody').html(staticHtml + '<div id="trackOrderLiveStatus" style="color:#6b7280;">Checking live status with courier…</div>');
+        $('#trackOrderModal').modal('show');
+
+        $.post('track-order-check-ajax.php', { cp_invoice_id: invoiceId })
+            .done(function (res) {
+                var $out = $('#trackOrderLiveStatus');
+
+                var shipFromHtml = '';
+                if (res.ship_from) {
+                    var sf = res.ship_from;
+                    var sfLine = trkEsc(sf.name);
+                    if (sf.district) { sfLine += ' — ' + trkEsc(sf.district) + ' District'; }
+                    shipFromHtml = '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;margin-bottom:12px;">' +
+                        '<span style="color:#15803d;font-size:10.5px;font-weight:700;text-transform:uppercase;">Shipped From</span><br>' +
+                        '<strong>' + sfLine + '</strong>' +
+                        (sf.address ? '<br><span style="color:#6b7280;font-size:11.5px;">' + trkEsc(sf.address) + '</span>' : '') +
+                        '</div>';
+                }
+
+                if (!res.success) {
+                    $out.html(shipFromHtml + '<span class="text-danger">' + trkEsc(res.message || 'Could not fetch live status right now.') + '</span>');
+                    return;
+                }
+                var meta = trkStatusMeta(res.status);
+                var html = shipFromHtml +
+                    '<div style="text-align:center;padding:4px 0 6px;">' +
+                        '<div style="display:inline-flex;align-items:center;gap:8px;background:' + meta.bg + ';color:' + meta.text + ';padding:8px 20px;border-radius:999px;font-weight:700;font-size:14px;">' +
+                            '<span>' + meta.icon + '</span><span>' + trkEsc(res.status_label) + '</span>' +
+                        '</div>' +
+                        (res.carrier_name ? '<div style="color:#9ca3af;font-size:11.5px;margin-top:6px;">via ' + trkEsc(res.carrier_name) + '</div>' : '') +
+                    '</div>';
+
+                // 17Track returns events newest-first; flip to oldest-first
+                // (top-to-bottom journey order, current/latest step last at
+                // the bottom) to match territory-partner/manage-purchase-orders.php.
+                var events = (res.events && res.events.length) ? res.events.slice().reverse() : (res.latest_event ? [res.latest_event] : []);
+                if (events.length) {
+                    html += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e9ecef;">';
+                    events.forEach(function (ev, idx) {
+                        var isLast = idx === events.length - 1;
+                        var isCurrent = isLast;
+                        var dotColor = isCurrent ? '#16a34a' : '#d1d5db';
+                        html += '<div style="position:relative;padding:0 0 ' + (isLast ? '0' : '18px') + ' 22px;margin-left:5px;' +
+                                (isLast ? '' : 'border-left:2px solid #e5e7eb;') + '">' +
+                            '<span style="position:absolute;left:-6px;top:2px;width:11px;height:11px;border-radius:50%;background:' + dotColor + ';box-shadow:0 0 0 3px #fff;"></span>' +
+                            '<div style="' + (isCurrent ? 'font-weight:700;color:#111827;' : 'color:#4b5563;') + 'font-size:13px;line-height:1.4;">' + trkEsc(ev.description) + '</div>' +
+                            (ev.location ? '<div style="color:#6b7280;font-size:12px;">' + trkEsc(trkCleanLocation(ev.location)) + '</div>' : '') +
+                            (ev.time ? '<div style="color:#9ca3af;font-size:11px;margin-top:1px;">' + trkEsc(trkFmtTime(ev.time)) + '</div>' : '') +
+                            '</div>';
+                    });
+                    html += '</div>';
+                }
+
+                // Customer Care numbers shown at the bottom of every tracking
+                // result, regardless of status — matches the TP page.
+                html += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e9ecef;text-align:center;">' +
+                    '<div style="color:#6b7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;">Customer Care</div>' +
+                    '<div style="font-size:13px;color:#1f2937;">' +
+                        '<a href="tel:9790824241" style="color:#1d4ed8;text-decoration:none;font-weight:600;">Deepan: 9790824241</a>' +
+                        '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                        '<a href="tel:9843147440" style="color:#1d4ed8;text-decoration:none;font-weight:600;">Rajesh: 9843147440</a>' +
+                    '</div>' +
+                    '</div>';
+
+                $out.replaceWith(html);
+            })
+            .fail(function () {
+                $('#trackOrderLiveStatus').html('<span class="text-danger">Could not reach the server.</span>');
+            });
     });
     </script>
 </body>

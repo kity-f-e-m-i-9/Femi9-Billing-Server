@@ -1,4 +1,5 @@
 <?php include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "team_tp_paid_vs_billed", "view");
 include("config.php");
 require_once("include/TeamSubtree.php");
 require_once("include/AssignedLocations.php");

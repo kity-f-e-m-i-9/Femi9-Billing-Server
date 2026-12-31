@@ -24,8 +24,11 @@ ensurePortalRoleTables($db_conn);
  * rest of the pages listed with 'fields' below have the config UI ready but
  * are NOT yet consumed by their page template (tracked as a known gap).
  *
- * 'marketing' and 'salesbdm' have no page_key wiring yet at all — a Role
- * for them today only controls Bridge Allow.
+ * 'marketing' is fully wired for its own pages. 'salesbdm' is wired for its
+ * own pages plus one shared company/*.php page (Manage Territory Partner);
+ * the rest of the shared company/*.php pages a BDM bridge session reaches
+ * still remain governed entirely by PermissionCheck.php's existing
+ * salesbdm special-case, not by a Role here.
  */
 function portalRolePageGroups(string $portal): array
 {
@@ -94,23 +97,105 @@ function portalRolePageGroups(string $portal): array
             ],
         ];
     }
-    // Sales BDM — own-portal pages (salesbdm/*.php) are not yet wired (a role
-    // there only controls Bridge Allow for now). This one shared company/*.php
-    // page IS wired — 2026-12-23/24, user-requested: per-Role View/Add/Edit/
-    // Delete control for a Sales BDM bridge session on "Manage Territory
-    // Partner", layered on top of (not instead of) the pre-existing own-
-    // district scoping in salesbdm/include/BdmTpScope.php. Channel Partner /
-    // District Manager shared pages are NOT wired this way yet.
+    // Marketing Staff — mirrors marketing/femi_menu.php's sidebar grouping.
+    // "Work Start Requests", "Daily Assign District TPs", "Daily Assign
+    // Report", "My Team" and "TP Paid vs Billed (Zone)" only ever show in
+    // the sidebar for a DM who has their own subordinates ($hasTeamMN); a
+    // plain individual-contributor DM never sees them regardless of role,
+    // same as today. "Reports" (Product/No Orders) similarly only shows for
+    // user_position==1 (ASM+). Restricting one of these page_keys in a Role
+    // only matters for logins that would otherwise see the link at all.
+    if ($portal === 'marketing') {
+        return [
+            'Dashboard' => [
+                'dashboard' => ['label' => 'Dashboard'],
+            ],
+            'Shop' => [
+                'shop_add' => ['label' => 'Add Shop'],
+                'shop_manage' => ['label' => 'Manage Shop'],
+            ],
+            'New Order' => [
+                'order_get' => ['label' => 'Get Order'],
+                'order_no' => ['label' => 'No Order'],
+            ],
+            "Manage Order's" => [
+                'order_manage_product' => ['label' => 'Product Orders'],
+                'order_manage_no' => ['label' => 'No Orders'],
+            ],
+            'Reports & Tracking' => [
+                'daily_visit_report' => ['label' => 'My Daily Visit Report'],
+                'assigned_tps_stock' => ['label' => "Your Assigned TPs Stock"],
+                'assigned_tp_reward_points' => ['label' => "Your TPs' Reward Points"],
+                'firka_assignments' => ['label' => 'Firka Assignments'],
+                'kpi' => ['label' => 'KPI'],
+            ],
+            'Daily Work Start' => [
+                'daily_work_start' => ['label' => 'Daily Work Start'],
+                'work_start_requests' => ['label' => 'Work Start Requests (DM with team only)'],
+            ],
+            'Team (DM with team only)' => [
+                'daily_assign_district_tps' => ['label' => 'Daily Assign District TPs'],
+                'daily_assign_report' => ['label' => 'Daily Assign Report'],
+                'my_team' => ['label' => 'My Team'],
+                'team_tp_paid_vs_billed' => ['label' => 'TP Paid vs Billed (Zone)'],
+            ],
+            'Awareness Campaign' => [
+                'awareness_campaign' => ['label' => 'Awareness Campaign'],
+            ],
+            'Expenses' => [
+                'expenses_add' => ['label' => 'Add Expenses'],
+                'expenses_manage' => ['label' => 'Manage Expenses'],
+            ],
+            'Reports (ASM+ only)' => [
+                'reports_product_orders' => ['label' => 'Product Orders Report'],
+                'reports_no_orders' => ['label' => 'No Orders Report'],
+            ],
+        ];
+    }
+    // Sales BDM — covers this portal's OWN pages (salesbdm/*.php), plus one
+    // shared company/*.php page wired in 2026-12-23 (see "Shared Company
+    // Pages" below). Channel Partner / District Manager sidebar sections
+    // (the rest of the shared company/*.php pages a BDM bridge session also
+    // reaches) still remain governed entirely by
+    // company/include/PermissionCheck.php's existing salesbdm special-case
+    // in requirePermission()/hasPermission() — not wired here.
     if ($portal === 'salesbdm') {
         return [
+            'Dashboard & Reports' => [
+                'dashboard' => ['label' => 'Dashboard'],
+                'kpi' => ['label' => 'KPI'],
+                'dashboard_crm' => ['label' => 'CRM Dashboard'],
+                'pending_amount' => ['label' => 'Pending Amount'],
+            ],
+            'TP Reports' => [
+                'tp_purchase_order' => ['label' => 'TP Purchase Order'],
+                'tp_advance_payment_report' => ['label' => 'TP Advance Payment Report'],
+                'tp_active_status_check' => ['label' => 'Active TP Status Check'],
+                'reward_points_tp' => ['label' => 'Reward Points: TPs'],
+            ],
+            'Our Team' => [
+                'my_team_tree' => ['label' => 'Tree View'],
+                'my_team_report' => ['label' => 'Our Team Report'],
+            ],
+            'District Notes' => [
+                'district_note_add' => ['label' => 'Add Note'],
+                'district_note_manage' => ['label' => 'Manage Notes'],
+            ],
+            'Other' => [
+                'location_change_requests' => ['label' => 'Location Change Requests'],
+                'courier_amount_requests' => ['label' => 'Courier Amount Requests'],
+                'shop_invoice_permission_requests' => ['label' => 'Shop Invoice Permission Requests'],
+            ],
+            // Shared company/*.php page — View/Add/Edit/Delete here actually
+            // gate manage-territory-partner.php (+ add/edit/delete/action
+            // scripts), on top of (not instead of) the existing BDM own-
+            // district scoping in BdmTpScope.php. Only Territory Partner is
+            // wired so far; Channel Partner/District Manager are not.
             'Shared Company Pages' => [
                 'territory_partner_manage' => ['label' => 'Manage Territory Partner'],
             ],
         ];
     }
-    // Not yet wired into marketing's own pages, or salesbdm's own pages
-    // beyond the one above — empty so a role can still be named/created
-    // ahead of that work (Bridge Allow only).
     return [];
 }
 

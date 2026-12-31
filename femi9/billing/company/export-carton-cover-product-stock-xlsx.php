@@ -8,6 +8,10 @@
 //      wrapper, one row per product.
 //   3. Product Stock — the actual finished-goods packet stock (`stock`
 //      table, user_type='company'), one row per product.
+// Every combined number carries a cell comment (hover/click the little red
+// corner marker) showing the per-warehouse breakdown that made it up, e.g.
+// "G1 = 1,000" / "R1 = 1,300" / "Total = 2,300" — per explicit request, so
+// the single combined figure isn't a black box.
 ob_start();
 error_reporting(E_ALL);
 ini_set('display_errors', 0);
@@ -50,13 +54,41 @@ use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Comment;
+use PhpOffice\PhpSpreadsheet\RichText\RichText;
 
 function xlsx_set(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, int $colIndex, int $row, $value): void {
     $sheet->setCellValue(Coordinate::stringFromColumnIndex($colIndex) . $row, $value);
 }
 
+// Attaches a breakdown note ("G1 = 1,000" / "R1 = 1,300" / "Total = 2,300")
+// to one cell — $breakdown is [label => value], already per-warehouse/
+// per-godown. Skipped entirely when there's only one contributor (nothing
+// to break down) or none at all (zero row).
+function xlsx_add_breakdown_comment(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, int $colIndex, int $row, array $breakdown, int $total): void {
+    $breakdown = array_filter($breakdown, fn($v) => $v != 0);
+    if (count($breakdown) < 2) return;
+    ksort($breakdown);
+    $lines = [];
+    foreach ($breakdown as $label => $val) {
+        $lines[] = $label . ' = ' . number_format($val);
+    }
+    $lines[] = 'Total = ' . number_format($total);
+
+    $coord = Coordinate::stringFromColumnIndex($colIndex) . $row;
+    $comment = $sheet->getComment($coord);
+    $comment->setWidth('180pt');
+    $comment->setHeight('100pt');
+    $richText = $comment->getText();
+    foreach ($lines as $i => $line) {
+        if ($i > 0) $richText->createTextRun("\n");
+        $run = $richText->createTextRun($line);
+        if ($i === count($lines) - 1) $run->getFont()->setBold(true);
+    }
+}
+
 function xlsx_build_sheet(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, string $title, array $headers, array $rows, array $numericCols = []): void {
-    $sheet->setCellValue('A1', $title . ' (' . date('d-M-Y') . ') — all godowns combined');
+    $sheet->setCellValue('A1', $title . ' (' . date('d-M-Y') . ') — all godowns combined (excl. Staging Company)');
     $lastCol = count($headers);
     $sheet->mergeCells(Coordinate::stringFromColumnIndex(1) . '1:' . Coordinate::stringFromColumnIndex($lastCol) . '1');
     $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
@@ -73,8 +105,15 @@ function xlsx_build_sheet(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, 
 
     $row = $headerRow + 1;
     foreach ($rows as $r) {
-        foreach ($r as $ci => $val) {
-            xlsx_set($sheet, $ci + 1, $row, $val);
+        // Each row entry is either a plain scalar, or ['value' => x, 'breakdown' => [...]]
+        // for a cell that should carry a per-warehouse breakdown comment.
+        foreach ($r as $ci => $cell) {
+            if (is_array($cell)) {
+                xlsx_set($sheet, $ci + 1, $row, $cell['value']);
+                xlsx_add_breakdown_comment($sheet, $ci + 1, $row, $cell['breakdown'], (int)$cell['value']);
+            } else {
+                xlsx_set($sheet, $ci + 1, $row, $cell);
+            }
         }
         $row++;
     }
@@ -97,36 +136,95 @@ function xlsx_build_sheet(\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sheet, 
 
 mysqli_set_charset($db_conn, 'utf8mb4');
 
+// Warehouse code (e.g. "R1", "G1") is the preferred breakdown label since
+// it's shorter and matches what Manage Covers/Cartons already show per row;
+// falls back to the godown's own name when a row has no warehouse_id.
+$godownNamesById = [];
+foreach ($db_conn->query("SELECT id, gname FROM company_godown")->fetch_all(MYSQLI_ASSOC) as $g) {
+    $godownNamesById[(int) $g['id']] = $g['gname'];
+}
+$warehouseCodesById = [];
+foreach ($db_conn->query("SELECT id, code FROM warehouses")->fetch_all(MYSQLI_ASSOC) as $wh) {
+    $warehouseCodesById[(int) $wh['id']] = $wh['code'];
+}
+function xlsx_breakdown_label(array $godownNamesById, array $warehouseCodesById, int $godownId, ?int $warehouseId): string {
+    if ($warehouseId && isset($warehouseCodesById[$warehouseId])) return $warehouseCodesById[$warehouseId];
+    return $godownNamesById[$godownId] ?? ('Godown #' . $godownId);
+}
+
+// "Staging Company" is a test/dev godown, not a real warehouse — excluded
+// from this report per explicit request (2026-12-30: its numbers were
+// dwarfing every real godown's, e.g. 999,900 of a product's 1,013,841
+// total packets, after the user noticed the figures looked implausible).
+$excludedGodownIds = [];
+foreach ($db_conn->query("SELECT id FROM company_godown WHERE gname = 'Staging Company'")->fetch_all(MYSQLI_ASSOC) as $g) {
+    $excludedGodownIds[] = (int) $g['id'];
+}
+
 // ── Sheet 1: Carton Boxes — summed across every godown, per carton type ────
 $cartonRows = get_all_carton_boxes($db_conn);
-$cartonTotals = []; // cartonTypeName => [received, used, damaged]
+$cartonTotals = [];     // cartonTypeName => [received, used, damaged]
+$cartonBreakdown = [];  // cartonTypeName => ['received' => [label=>val], 'used' => [...], 'damaged' => [...], 'balance' => [...]]
 foreach ($cartonRows as $c) {
+    if (in_array($c['company_godown_id'], $excludedGodownIds, true)) continue;
     $name = $c['cartonTypeName'];
-    if (!isset($cartonTotals[$name])) $cartonTotals[$name] = [0, 0, 0];
+    $label = xlsx_breakdown_label($godownNamesById, $warehouseCodesById, $c['company_godown_id'], $c['warehouse_id']);
+    if (!isset($cartonTotals[$name])) {
+        $cartonTotals[$name] = [0, 0, 0];
+        $cartonBreakdown[$name] = ['received' => [], 'used' => [], 'damaged' => [], 'balance' => []];
+    }
     $cartonTotals[$name][0] += $c['received_qty'];
     $cartonTotals[$name][1] += $c['used_qty'];
     $cartonTotals[$name][2] += $c['damaged_qty'];
+    $cartonBreakdown[$name]['received'][$label] = ($cartonBreakdown[$name]['received'][$label] ?? 0) + $c['received_qty'];
+    $cartonBreakdown[$name]['used'][$label]     = ($cartonBreakdown[$name]['used'][$label] ?? 0) + $c['used_qty'];
+    $cartonBreakdown[$name]['damaged'][$label]  = ($cartonBreakdown[$name]['damaged'][$label] ?? 0) + $c['damaged_qty'];
+    $cartonBreakdown[$name]['balance'][$label]  = ($cartonBreakdown[$name]['balance'][$label] ?? 0) + $c['balance'];
 }
 ksort($cartonTotals);
 $cartonSheetRows = [];
 foreach ($cartonTotals as $name => $t) {
-    $cartonSheetRows[] = [$name, $t[0], $t[1], $t[2], $t[0] - $t[1] - $t[2]];
+    $bd = $cartonBreakdown[$name];
+    $cartonSheetRows[] = [
+        $name,
+        ['value' => $t[0], 'breakdown' => $bd['received']],
+        ['value' => $t[1], 'breakdown' => $bd['used']],
+        ['value' => $t[2], 'breakdown' => $bd['damaged']],
+        ['value' => $t[0] - $t[1] - $t[2], 'breakdown' => $bd['balance']],
+    ];
 }
 
 // ── Sheet 2: Covers — summed across every godown, per product ──────────────
 $coverRows = get_all_product_covers($db_conn);
-$coverTotals = []; // productName => [received, used, damaged]
+$coverTotals = [];
+$coverBreakdown = [];
 foreach ($coverRows as $c) {
+    if (in_array($c['company_godown_id'], $excludedGodownIds, true)) continue;
     $name = $c['productName'];
-    if (!isset($coverTotals[$name])) $coverTotals[$name] = [0, 0, 0];
+    $label = xlsx_breakdown_label($godownNamesById, $warehouseCodesById, $c['company_godown_id'], $c['warehouse_id']);
+    if (!isset($coverTotals[$name])) {
+        $coverTotals[$name] = [0, 0, 0];
+        $coverBreakdown[$name] = ['received' => [], 'used' => [], 'damaged' => [], 'balance' => []];
+    }
     $coverTotals[$name][0] += $c['received_qty'];
     $coverTotals[$name][1] += $c['used_qty'];
     $coverTotals[$name][2] += $c['damaged_qty'];
+    $coverBreakdown[$name]['received'][$label] = ($coverBreakdown[$name]['received'][$label] ?? 0) + $c['received_qty'];
+    $coverBreakdown[$name]['used'][$label]     = ($coverBreakdown[$name]['used'][$label] ?? 0) + $c['used_qty'];
+    $coverBreakdown[$name]['damaged'][$label]  = ($coverBreakdown[$name]['damaged'][$label] ?? 0) + $c['damaged_qty'];
+    $coverBreakdown[$name]['balance'][$label]  = ($coverBreakdown[$name]['balance'][$label] ?? 0) + $c['balance'];
 }
 ksort($coverTotals);
 $coverSheetRows = [];
 foreach ($coverTotals as $name => $t) {
-    $coverSheetRows[] = [$name, $t[0], $t[1], $t[2], $t[0] - $t[1] - $t[2]];
+    $bd = $coverBreakdown[$name];
+    $coverSheetRows[] = [
+        $name,
+        ['value' => $t[0], 'breakdown' => $bd['received']],
+        ['value' => $t[1], 'breakdown' => $bd['used']],
+        ['value' => $t[2], 'breakdown' => $bd['damaged']],
+        ['value' => $t[0] - $t[1] - $t[2], 'breakdown' => $bd['balance']],
+    ];
 }
 
 // ── Sheet 3: Product Stock — finished packets, summed across every godown ──
@@ -134,17 +232,27 @@ foreach ($coverTotals as $name => $t) {
 // the live `stock` table (user_type='company') is the trusted source for
 // current on-hand packet stock, same convention used throughout the app.
 $stockRes = $db_conn->query(
-    "SELECT p.productName, SUM(s.closing_qty) qty
+    "SELECT p.productName, s.user_id godown_id, s.warehouse_id, SUM(s.closing_qty) qty
      FROM stock s JOIN products p ON p.id = s.product_id
      WHERE s.user_type='company'
-     GROUP BY s.product_id
+     GROUP BY s.product_id, s.user_id, s.warehouse_id
      ORDER BY p.productName"
 );
-$stockSheetRows = [];
+$stockTotals = [];     // productName => qty
+$stockBreakdown = [];  // productName => [label=>qty]
 if ($stockRes) {
     while ($r = $stockRes->fetch_assoc()) {
-        $stockSheetRows[] = [$r['productName'], (int)$r['qty']];
+        if (in_array((int)$r['godown_id'], $excludedGodownIds, true)) continue;
+        $name = $r['productName'];
+        $label = xlsx_breakdown_label($godownNamesById, $warehouseCodesById, (int)$r['godown_id'], $r['warehouse_id'] !== null ? (int)$r['warehouse_id'] : null);
+        $stockTotals[$name] = ($stockTotals[$name] ?? 0) + (int)$r['qty'];
+        $stockBreakdown[$name][$label] = ($stockBreakdown[$name][$label] ?? 0) + (int)$r['qty'];
     }
+}
+ksort($stockTotals);
+$stockSheetRows = [];
+foreach ($stockTotals as $name => $qty) {
+    $stockSheetRows[] = [$name, ['value' => $qty, 'breakdown' => $stockBreakdown[$name]]];
 }
 
 try {

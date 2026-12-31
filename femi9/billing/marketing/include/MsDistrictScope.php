@@ -343,19 +343,44 @@ function getMsNodeVacantFirkas($db_conn, array $locationIds, string $scopeLabel 
     $ph = implode(',', array_fill(0, count($ids), '?'));
     $types = str_repeat('i', count($ids));
 
+    // $locationIds can legitimately contain BOTH a node and one of its own
+    // descendants at once — e.g. an ASM assigned District "Chengalpattu" as
+    // their own scope, plus one of their DMs separately assigned the
+    // narrower "Chengalpattu Division" node inside that same district (see
+    // dashboard.php's own comment on $teamScopeIds: a DM's own scope is
+    // often narrower than, not equal to, their manager's). array_unique()
+    // on the id list (done by the caller) can't catch this since the two
+    // ids are genuinely different nodes — so every Firka under the narrower
+    // node is reachable from BOTH roots in the recursive walk below.
+    // GROUP BY used to only key on pln's own columns (not root_name), which
+    // collapsed these duplicate paths back into one row — but that also
+    // meant every row got the SAME single root_name, which is what caused
+    // the original "every row shows the full combined scope label" bug this
+    // function was first fixed for (2026-12-24). Keying GROUP BY on
+    // (pln.id, root_name) fixed the per-row label but un-collapsed this
+    // duplicate-path case into double-counted rows (confirmed 2026-12-25,
+    // user-reported: a top-of-hierarchy SM's export showed ~571 vacant
+    // Firkas/~83L, company-wide "Vacant Business Opportunity" tile showed
+    // only 407/59.55L for the whole company). Fix: GROUP BY pln.id only
+    // again (one row per real Firka, however many scope roots reach it),
+    // and pick ONE root_name per Firka via GROUP_CONCAT ordered by root
+    // depth descending — i.e. prefer the MOST SPECIFIC (narrowest) scope
+    // root that reaches it, since that's the actual owning DM/division's
+    // own assignment, not their manager's broader one.
     $stmt = $db_conn->prepare(
         "WITH RECURSIVE node_tree AS (
-            SELECT id, name AS root_name FROM partner_location_nodes WHERE id IN ($ph)
+            SELECT id, name AS root_name, depth AS root_depth FROM partner_location_nodes WHERE id IN ($ph)
             UNION ALL
-            SELECT n.id, nt.root_name FROM partner_location_nodes n JOIN node_tree nt ON n.parent_id = nt.id
+            SELECT n.id, nt.root_name, nt.root_depth FROM partner_location_nodes n JOIN node_tree nt ON n.parent_id = nt.id
          )
-         SELECT pln.name AS firka_name, pln.target_amount, nt.root_name AS district_name
+         SELECT pln.name AS firka_name, pln.target_amount,
+                SUBSTRING_INDEX(GROUP_CONCAT(nt.root_name ORDER BY nt.root_depth DESC SEPARATOR '\u0001'), '\u0001', 1) AS district_name
          FROM partner_location_nodes pln
          JOIN node_tree nt ON nt.id = pln.id
          JOIN partner_location_layers pll ON pll.depth = pln.depth
          LEFT JOIN territory_partner_locations tpl ON tpl.location_id = pln.id
          WHERE pll.is_tp_filter_enabled = 1 AND pln.is_active = 1
-         GROUP BY pln.id, pln.name, pln.target_amount, nt.root_name
+         GROUP BY pln.id, pln.name, pln.target_amount
          HAVING COUNT(tpl.location_id) = 0
          ORDER BY pln.target_amount DESC"
     );

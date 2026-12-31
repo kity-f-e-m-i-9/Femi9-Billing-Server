@@ -167,3 +167,46 @@ function getZoneTpIds(mysqli $db_conn, int $zoneId, bool $includeInactive = fals
     }
     return $out;
 }
+
+/**
+ * Every TP's own zone, resolved in ONE query instead of one getZoneTpIds()
+ * round-trip per zone — 2026-12-26, user-reported ("5 zone irukkuna 5 times
+ * load aggudhu"): tp-paid-vs-billed-by-zone.php / its Excel export were
+ * calling getZoneTpIds() once per zone (each itself 2-3 queries), then a
+ * further 4 queries per TP found — N+1 on top of N+1. Same depth-filtered
+ * name-match join as the Custom Report "TP Paid vs Billed" data source
+ * (company/include/CustomReportDefinitions.php) — dn.depth must be pinned
+ * to the DISTRICT layer or a same-named node at another depth (e.g. a
+ * Taluk also called "Erode") silently steals the match and the TP shows
+ * up as unmapped/"No Zone Assigned" alongside its real zone.
+ * Returns tp_id => ['name','mobile','district','zone_name'].
+ */
+function getAllTpZoneMap(mysqli $db_conn, bool $includeInactive = false): array
+{
+    ensurePartnerZonesTables($db_conn);
+    $depth = getZoneDistrictDepth($db_conn);
+    $activeClause = $includeInactive ? '' : 'WHERE tp.is_active = 1 AND tp.deleted_at IS NULL';
+    $stmt = $db_conn->prepare("
+        SELECT tp.id AS tp_id, tp.name, tp.mobile,
+               COALESCE(NULLIF(tp.assigned_district,''), tp.branch_district) AS district,
+               COALESCE(pz.name, 'No Zone Assigned') AS zone_name
+        FROM territory_partners tp
+        LEFT JOIN partner_location_nodes dn ON dn.depth = ? AND LOWER(TRIM(dn.name)) = LOWER(TRIM(COALESCE(NULLIF(tp.assigned_district,''), tp.branch_district)))
+        LEFT JOIN partner_zone_districts pzd ON pzd.district_node_id = dn.id
+        LEFT JOIN partner_zones pz ON pz.id = pzd.zone_id
+        {$activeClause}
+    ");
+    $stmt->bind_param('i', $depth);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    $map = [];
+    foreach ($rows as $r) {
+        $map[(int)$r['tp_id']] = [
+            'name' => $r['name'], 'mobile' => $r['mobile'],
+            'district' => $r['district'], 'zone_name' => $r['zone_name'],
+        ];
+    }
+    return $map;
+}

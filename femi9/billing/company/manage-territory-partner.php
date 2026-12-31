@@ -287,6 +287,11 @@ $i = 0;
                                 </h1>
                             </div>
                         </div>
+                        <div class="col-auto">
+                            <a href="export-tp-target-list-xlsx.php" class="btn btn-sm btn-outline-primary">
+                                <i class="material-icons-outlined" style="vertical-align:middle;font-size:16px;">download</i> Export TP / Firka / Target (Excel)
+                            </a>
+                        </div>
                     </div>
 
                     <!-- Alerts -->

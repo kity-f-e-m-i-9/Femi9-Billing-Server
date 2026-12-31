@@ -54,7 +54,7 @@ function allowedPermissionKeys(): array
         'territory_partner', 'territory_partner_edit', 'territory_partner_delete',
         'territory_partner_login_as', 'territory_partner_toggle_status',
         'stock_transfers', 'internal_transfer',
-        'portal_roles', 'company_roles',
+        'portal_roles', 'company_roles', 'stock_keeper',
     ];
 }
 
@@ -88,7 +88,7 @@ function ensureGranularPermissionColumns(mysqli $db): void
         // the exact same way — a brand-new admin_log column added lazily
         // the first time anything touches it, so a fresh/out-of-sync DB
         // self-heals instead of a query failing on an unknown column.
-        'portal_roles', 'company_roles',
+        'portal_roles', 'company_roles', 'stock_keeper',
     ];
     foreach ($newColumns as $col) {
         $res = $db->query("SHOW COLUMNS FROM admin_log LIKE '{$col}'");

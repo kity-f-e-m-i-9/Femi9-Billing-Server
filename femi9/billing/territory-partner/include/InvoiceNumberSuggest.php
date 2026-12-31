@@ -65,6 +65,28 @@ function tp_suggest_next_invoice_number(mysqli $db_conn, string $fromType, strin
 
     if ($bestPrefix === null) { return ''; }
 
-    $nextValue = (string)($bestValue + 1);
-    return $bestPrefix . str_pad($nextValue, $bestWidth, '0', STR_PAD_LEFT);
+    // The real uniqueness constraint (loadInvoiceNumberUSER.php) is
+    // inv_number + from_user_type + from_user_id — TP-wide across every
+    // shop, not per shop. A per-shop $toId scope only picks which pattern
+    // to continue; some TPs actually run ONE continuous series across all
+    // their shops (e.g. "R/26-27/NNN"), so "this shop's own last number + 1"
+    // can already belong to a different shop's invoice raised in between.
+    // Keep bumping past any value that's already taken, instead of handing
+    // back a number the live duplicate-check would immediately reject.
+    // 2026-12-28, user-reported ("Warning! Invoice Number already exists"
+    // on a freshly auto-suggested number).
+    $existsStmt = $db_conn->prepare("SELECT 1 FROM `$table` WHERE `$typeCol` = ? AND `$idCol` = ? AND inv_number = ? LIMIT 1");
+    $value = $bestValue;
+    $candidate = '';
+    for ($attempt = 0; $attempt < 10000; $attempt++) {
+        $value++;
+        $candidate = $bestPrefix . str_pad((string)$value, $bestWidth, '0', STR_PAD_LEFT);
+        $existsStmt->bind_param('sss', $fromType, $fromId, $candidate);
+        $existsStmt->execute();
+        $taken = (bool)$existsStmt->get_result()->fetch_assoc();
+        if (!$taken) { break; }
+    }
+    $existsStmt->close();
+
+    return $candidate;
 }

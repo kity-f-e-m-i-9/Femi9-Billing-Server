@@ -318,7 +318,12 @@ if (!empty($_dmCandidates)) {
                 $_nodeDistrictIds = districtIdsFromScopeNodeIds($db_conn, [$_nodeId]);
                 $_nodeTpIds = getMsNodeTpIds($db_conn, [$_nodeId], true);
                 $_nodeNapkinTarget = getMsNodeTargetAndFirkaStats($db_conn, [$_nodeId])['district_total_target'];
-                $_nodeDiaperTarget = getMsNodeDiaperTargetAmount($db_conn, [$_nodeId]);
+                // Diaper Target = 50% of this row's own Napkin Target — the
+                // real partner_location_nodes.diaper_target_amount column is
+                // still unfilled for most Firkas (see getMsNodeDiaperTargetAmount()),
+                // so until that data entry is done, Diaper Target/Balance here
+                // are derived off Napkin Target instead. 2026-12-24, user-requested.
+                $_nodeDiaperTarget = $_nodeNapkinTarget * 0.5;
                 $_nodeNapkinInvoiced = getTpInvoiceAmountForDistricts($db_conn, $_nodeTpIds, $_nodeDistrictIds, $from, $to);
                 $_nodeDiaperInvoiced = getTpDiaperInvoiceAmountForDistricts($db_conn, $_nodeTpIds, $_nodeDistrictIds, $from, $to);
                 $_nodeNapkinAchieved = 0.0;
@@ -332,11 +337,13 @@ if (!empty($_dmCandidates)) {
                     'napkin_target'   => $_nodeNapkinTarget,
                     'napkin_achieved' => $_nodeNapkinAchieved,
                     'napkin_invoice'  => $_nodeNapkinInvoiced,
-                    'napkin_balance'  => max($_nodeNapkinTarget - $_nodeNapkinAchieved, 0),
+                    // Balance is measured against Invoice Amount, not
+                    // Achieved — 2026-12-24, user-requested.
+                    'napkin_balance'  => max($_nodeNapkinTarget - $_nodeNapkinInvoiced, 0),
                     'diaper_target'   => $_nodeDiaperTarget,
                     'diaper_achieved' => $_nodeDiaperAchieved,
                     'diaper_invoice'  => $_nodeDiaperInvoiced,
-                    'diaper_balance'  => max($_nodeDiaperTarget - $_nodeDiaperAchieved, 0),
+                    'diaper_balance'  => max($_nodeDiaperTarget - $_nodeDiaperInvoiced, 0),
                 ];
             }
         }
@@ -3730,6 +3737,11 @@ ksort($districtTpCounts);
                                             <?php echo htmlspecialchars($districtLabel); ?>
                                             <?php endif; ?>
                                         </h6>
+                                        <?php if (!empty($vacantFirkas)): ?>
+                                        <a href="export-vacant-firkas-xlsx.php" style="font-size:12px;font-weight:600;color:#2563eb;text-decoration:none;margin-right:10px;white-space:nowrap;" title="Download district-wise vacant Firkas with target amount">
+                                            <i class="material-icons-outlined" style="font-size:16px;vertical-align:text-bottom;">file_download</i> Download
+                                        </a>
+                                        <?php endif; ?>
                                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                     </div>
                                     <div class="modal-body" style="padding:0;">

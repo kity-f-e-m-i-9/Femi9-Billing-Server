@@ -1,4 +1,5 @@
 <?php require_once __DIR__ . '/../shared/db-helpers.php'; include("checksession.php");
+require_once __DIR__ . "/../shared/PortalRolePermissions.php"; requirePortalPageAccess($db_conn, "marketing", (int)$Login_user_IDvl, "awareness_campaign", "view");
 include("config.php");
 error_reporting(0);
 

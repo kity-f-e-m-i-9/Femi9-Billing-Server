@@ -515,6 +515,7 @@ function gbcComputeTpProgressFromPurchases(float $napkinPurchase, float $diaperP
     return [
         'months'                     => $months,
         'target'                     => $target,
+        'monthly_breakdown'          => gbcTpMonthlyTargetBreakdown($db_conn, $tpId, $from, $to),
         'napkin_purchase'            => $napkinPurchase,
         'diaper_purchase'            => $diaperPurchase,
         'diaper_requirement'         => $diaperRequirement,

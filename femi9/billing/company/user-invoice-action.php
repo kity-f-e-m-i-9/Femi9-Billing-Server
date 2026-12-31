@@ -357,10 +357,10 @@ try {
     $RESULT_count_AVSTOCK = $stmt->get_result()->fetch_assoc();
     $stmt->close();
     
-    if (!$RESULT_count_AVSTOCK) {
+    if (!$RESULT_count_AVSTOCK && $invuser !== 'super_stockiest') {
         error_log("ERROR: Stock record NOT FOUND");
         error_log("Tried: product_id='$pr_id', user_type='$stock_user_type', user_id='$stock_user_id'");
-        
+
         // Check if stock exists with different parameters
         $debug_check = mysqli_query($db_conn, "SELECT user_type, user_id, closing_qty FROM stock WHERE product_id='$pr_id' LIMIT 5");
         if ($debug_check && mysqli_num_rows($debug_check) > 0) {
@@ -371,22 +371,34 @@ try {
         } else {
             error_log("Product $pr_id has NO stock records in database at all");
         }
-        
+
         throw new Exception("Stock record not found for product: $pr_id");
     }
-    
-    $AVMstock = floatval($RESULT_count_AVSTOCK['closing_qty'] ?? 0);
-    
+
+    $AVMstock = $RESULT_count_AVSTOCK ? floatval($RESULT_count_AVSTOCK['closing_qty'] ?? 0) : 0.0;
+
     error_log("Stock found: closing_qty = $AVMstock");
     error_log("Comparison: $AVMstock < $qty = " . ($AVMstock < $qty ? 'TRUE (INSUFFICIENT)' : 'FALSE (OK)'));
-    
-    if ($AVMstock < $qty) {
+
+    // Superstockist invoices are drafts-first (2026-12-29 OT-style
+    // draft/confirm rework) — adding a line here never deducts stock, it
+    // only records demand that Auto Transfer can later pull Neksomo stock
+    // in to satisfy, same as a TP purchase order or OT draft. Blocking the
+    // add itself on CURRENT stock defeats that design (a brand-new SS
+    // order routinely exceeds what's sitting in the godown right now,
+    // which is exactly what Auto Transfer is for) and was the real cause
+    // behind "Save as Draft never reaches Manage Invoice" — the add
+    // silently failed here before the redirect could ever fire. The real
+    // stock check still happens for real at Confirm time
+    // (user-invoice-submit.php's StockService deduction), which is the
+    // actual commit point for an SS invoice.
+    if ($AVMstock < $qty && $invuser !== 'super_stockiest') {
         // Insufficient stock
         error_log("ERROR: Insufficient stock for product $pr_id");
         error_log("=== STOCK CHECK FAILED ===");
         throw new Exception("INSUFFICIENT_STOCK");
     }
-    
+
     error_log("=== STOCK CHECK PASSED ===");
     
     // ========================================================================

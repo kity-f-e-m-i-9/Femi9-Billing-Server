@@ -29,6 +29,14 @@ if ($_isBdm) {
     $_bdmCpWhere = 'WHERE cp.id IN (' . (empty($_bdmCpIds) ? '0' : implode(',', array_map('intval', $_bdmCpIds))) . ')';
 }
 
+// Lumi Diaper Purchase Order is hidden from a CP's own "What kind of order is
+// this?" chooser by default (channel-partner/add-purchase-order.php) — turned
+// on per-CP only when that CP has asked for it, via the toggle below.
+$_diaperPoCol = $db_conn->query("SHOW COLUMNS FROM channel_partners LIKE 'diaper_po_enabled'");
+if ($_diaperPoCol && $_diaperPoCol->num_rows === 0) {
+    $db_conn->query("ALTER TABLE channel_partners ADD COLUMN diaper_po_enabled TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active");
+}
+
 // ── Fetch all channel partners with location count, names and total deposit ───
 $result = $db_conn->query("
     SELECT cp.*,
@@ -112,6 +120,9 @@ $i = 0;
     <link rel="icon" type="image/png" sizes="32x32" href="../../assets/images/neptune.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="../../assets/images/neptune.png" />
     <style>
+        .diaper-po-bulk { font-weight: 400; text-transform: none; letter-spacing: normal; margin-top: 2px; font-size: 11px; white-space: nowrap; }
+        .diaper-po-bulk-link { color: #667eea; text-decoration: none; cursor: pointer; }
+        .diaper-po-bulk-link:hover { text-decoration: underline; }
         .action-link {
             display: inline-flex;
             align-items: center;
@@ -211,6 +222,15 @@ $i = 0;
                                                     <th>Updated By</th>
                                                     <th>Password</th>
                                                     <th>Status</th>
+                                                    <th>
+                                                        Lumi Diaper PO
+                                                        <?php if ($canToggleCp): ?>
+                                                        <div class="diaper-po-bulk">
+                                                            <a href="#" class="diaper-po-bulk-link" data-enabled="1">Select All On</a> /
+                                                            <a href="#" class="diaper-po-bulk-link" data-enabled="0">Select All Off</a>
+                                                        </div>
+                                                        <?php endif; ?>
+                                                    </th>
                                                     <th>Actions</th>
                                                 </tr>
                                             </thead>
@@ -301,6 +321,19 @@ $i = 0;
                                                             <span class="badge badge-success">Active</span>
                                                         <?php else: ?>
                                                             <span class="badge badge-danger">Inactive</span>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td>
+                                                        <?php if ($canToggleCp): ?>
+                                                        <button type="button" class="action-link toggle-diaper-po-btn"
+                                                                title="<?php echo $cp['diaper_po_enabled'] ? 'Disable Lumi Diaper PO' : 'Enable Lumi Diaper PO'; ?>"
+                                                                data-id="<?php echo $enc_id; ?>"
+                                                                data-enabled="<?php echo (int)$cp['diaper_po_enabled']; ?>"
+                                                                data-name="<?php echo htmlspecialchars($cp['name'], ENT_QUOTES); ?>">
+                                                            <i class="material-icons-outlined" style="font-size:17px;color:<?php echo $cp['diaper_po_enabled'] ? '#10b981' : '#9ca3af'; ?>;"><?php echo $cp['diaper_po_enabled'] ? 'toggle_on' : 'toggle_off'; ?></i>
+                                                        </button>
+                                                        <?php else: ?>
+                                                            <span class="badge <?php echo $cp['diaper_po_enabled'] ? 'badge-success' : 'badge-secondary'; ?>"><?php echo $cp['diaper_po_enabled'] ? 'Enabled' : 'Disabled'; ?></span>
                                                         <?php endif; ?>
                                                     </td>
                                                     <td>
@@ -414,6 +447,57 @@ $(document).on('click', '.toggle-status-btn', function () {
         } else {
             $badge.removeClass('badge-success').addClass('badge-danger').text('Inactive');
         }
+    }, 'json').fail(function () { alert('Request failed. Please try again.'); });
+});
+
+$(document).on('click', '.toggle-diaper-po-btn', function () {
+    var $btn        = $(this);
+    var id          = $btn.data('id');
+    var name        = $btn.data('name');
+    var curEnabled  = parseInt($btn.data('enabled'));
+    var newEnabled  = curEnabled === 1 ? 0 : 1;
+    var action      = newEnabled === 1 ? 'Enable' : 'Disable';
+
+    if (!confirm(action + ' Lumi Diaper Purchase Order for "' + name + '"?')) return;
+
+    $.post('toggle-cp-diaper-po.php', {
+        csrf_token: CSRF_TOKEN, id: id, enabled: newEnabled
+    }, function (res) {
+        if (!res.success) { alert('Failed. Please try again.'); return; }
+        $btn.data('enabled', res.new_enabled);
+        var $icon = $btn.find('i');
+        if (res.new_enabled === 1) {
+            $icon.css('color', '#10b981').text('toggle_on');
+            $btn.attr('title', 'Disable Lumi Diaper PO');
+        } else {
+            $icon.css('color', '#9ca3af').text('toggle_off');
+            $btn.attr('title', 'Enable Lumi Diaper PO');
+        }
+    }, 'json').fail(function () { alert('Request failed. Please try again.'); });
+});
+
+$(document).on('click', '.diaper-po-bulk-link', function (e) {
+    e.preventDefault();
+    var newEnabled = parseInt($(this).data('enabled'));
+    var label = newEnabled === 1 ? 'ON' : 'OFF';
+    if (!confirm('Turn Lumi Diaper Purchase Order ' + label + ' for every Channel Partner shown here?')) return;
+
+    $.post('toggle-cp-diaper-po-bulk.php', {
+        csrf_token: CSRF_TOKEN, enabled: newEnabled
+    }, function (res) {
+        if (!res.success) { alert('Failed. Please try again.'); return; }
+        $('.toggle-diaper-po-btn').each(function () {
+            var $btn = $(this);
+            $btn.data('enabled', newEnabled);
+            var $icon = $btn.find('i');
+            if (newEnabled === 1) {
+                $icon.css('color', '#10b981').text('toggle_on');
+                $btn.attr('title', 'Disable Lumi Diaper PO');
+            } else {
+                $icon.css('color', '#9ca3af').text('toggle_off');
+                $btn.attr('title', 'Enable Lumi Diaper PO');
+            }
+        });
     }, 'json').fail(function () { alert('Request failed. Please try again.'); });
 });
 
