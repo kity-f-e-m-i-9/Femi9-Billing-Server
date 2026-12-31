@@ -132,6 +132,10 @@ function ensureDefaultFullAccessRole(mysqli $db, string $portalType): int
  */
 function getPortalLoginRoleId(mysqli $db, string $portalType, int $loginId): int
 {
+    static $cache = [];
+    $cacheKey = $portalType . ':' . $loginId;
+    if (isset($cache[$cacheKey])) { return $cache[$cacheKey]; }
+
     $table = portalLoginTable($portalType);
     ensurePortalRoleIdColumn($db, $table);
     $fullAccessId = ensureDefaultFullAccessRole($db, $portalType);
@@ -143,7 +147,7 @@ function getPortalLoginRoleId(mysqli $db, string $portalType, int $loginId): int
     $stmt->close();
 
     if ($row && $row['role_id'] !== null) {
-        return (int) $row['role_id'];
+        return $cache[$cacheKey] = (int) $row['role_id'];
     }
 
     $stmt = $db->prepare("UPDATE `{$table}` SET role_id=? WHERE id=? AND role_id IS NULL");
@@ -151,7 +155,7 @@ function getPortalLoginRoleId(mysqli $db, string $portalType, int $loginId): int
     $stmt->execute();
     $stmt->close();
 
-    return $fullAccessId;
+    return $cache[$cacheKey] = $fullAccessId;
 }
 
 /**

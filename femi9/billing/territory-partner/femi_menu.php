@@ -39,6 +39,12 @@ function tpMenuCan(string $pageKey): bool {
         </li>
         <?php endif; ?>
 
+        <?php if (tpMenuCan('custom_report')): ?>
+        <li>
+            <a href="custom-report.php"><i class="material-icons-two-tone">table_chart</i>Custom Report</a>
+        </li>
+        <?php endif; ?>
+
         <?php if (tpMenuCan('invoice_report')): ?>
         <li>
             <a href="invoice-report.php"><i class="material-icons-two-tone">receipt_long</i>Invoice Report</a>
