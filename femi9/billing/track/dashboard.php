@@ -12,6 +12,10 @@ $_tpoColCheck = $db_conn->query("SHOW COLUMNS FROM tp_purchase_orders LIKE 'tp_i
 if ($_tpoColCheck && $_tpoColCheck->num_rows === 0) {
     $db_conn->query("ALTER TABLE tp_purchase_orders ADD COLUMN tp_invoice_id INT(10) UNSIGNED NULL DEFAULT NULL, ADD KEY idx_tpo_invoice (tp_invoice_id)");
 }
+$_crmColCheck = $db_conn->query("SHOW COLUMNS FROM tp_purchase_orders LIKE 'courier_resolution_method'");
+if ($_crmColCheck && $_crmColCheck->num_rows === 0) {
+    $db_conn->query("ALTER TABLE tp_purchase_orders ADD COLUMN manual_courier_note_amount DECIMAL(12,2) NULL DEFAULT NULL, ADD COLUMN courier_resolution_method ENUM('auto_later_pay','pickup_later') NULL DEFAULT NULL");
+}
 $db_conn->query("CREATE TABLE IF NOT EXISTS tp_courier_payments (
     id INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     territory_partner_id INT(10) UNSIGNED NOT NULL,
@@ -46,7 +50,7 @@ if (strtotime($from_date) > strtotime($to_date)) { [$from_date, $to_date] = [$to
 // Every PO placed in range, with the TP's own code/name/assigned district —
 // the base set every stat card below is derived from.
 $poStmt = $db_conn->prepare("
-    SELECT po.id, po.order_date, po.territory_partner_id, po.tp_invoice_id,
+    SELECT po.id, po.order_date, po.territory_partner_id, po.tp_invoice_id, po.courier_resolution_method,
            tp.tp_id AS tp_code, tp.name AS tp_name, tp.assigned_district
     FROM tp_purchase_orders po
     JOIN territory_partners tp ON tp.id = po.territory_partner_id
@@ -194,6 +198,37 @@ foreach ($rangePos as $p) {
         'box_count'  => $boxesByPoId[$poId] ?? 0,
         'amount'     => $acceptedAmtByPoId[$poId] ?? 0.0,
     ];
+}
+
+// Courier-resolution split-up of every PO in range, per 2026-12-31 user
+// request ("ethana pickup, ethana courier amount pay panni irukku, ethana
+// auto pay later nu split-up pottu kattu") — four mutually exclusive
+// buckets per PO:
+//   - Pickup:          courier_resolution_method = 'pickup_later' (TP
+//                       collects the stock themselves, no courier involved)
+//   - Courier Paid:     a tp_courier_payments row for this po_id was
+//                       accepted (real courier money already collected)
+//   - Auto Pay Later:   courier_resolution_method = 'auto_later_pay'
+//                       (invoiced already, courier amount still pending —
+//                       same set the "Auto Later Pay" table below tracks)
+//   - Not Yet Invoiced: none of the above — still an open PO, courier
+//                       resolution doesn't apply yet (not yet converted)
+$crsPickupIds = [];
+$crsCourierPaidIds = [];
+$crsAutoLaterIds = [];
+$crsNotInvoicedIds = [];
+foreach ($rangePos as $p) {
+    $poId = (int)$p['id'];
+    $method = $p['courier_resolution_method'] ?? null;
+    if ($method === 'pickup_later') {
+        $crsPickupIds[] = $poId;
+    } elseif ($method === 'auto_later_pay') {
+        $crsAutoLaterIds[] = $poId;
+    } elseif (isset($acceptedAmtByPoId[$poId])) {
+        $crsCourierPaidIds[] = $poId;
+    } else {
+        $crsNotInvoicedIds[] = $poId;
+    }
 }
 
 // "Auto Later Pay" orders — company staff chose, on tp-today-orders.php's
@@ -432,6 +467,56 @@ function trkBuildPoModal(string $modalId, string $title, string $iconColor, arra
                             </div>
                         </div>
 
+                        <!-- Courier Resolution Split-up — 2026-12-31 user request -->
+                        <div class="trk-filter-card" style="margin-top:14px;">
+                            <h6 style="font-weight:700;color:#1f2937;margin-bottom:14px;">
+                                <i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;margin-right:5px;color:#667eea;">call_split</i>
+                                Courier Resolution Split-up — <?=$purchaseOrderCount?> Purchase Orders
+                            </h6>
+                            <div class="row g-3">
+                                <div class="col-md col-sm-6">
+                                    <div class="trk-card c-blue clickable" data-bs-toggle="modal" data-bs-target="#purchaseOrderModal">
+                                        <i class="material-icons-outlined">receipt_long</i>
+                                        <div class="label">Total</div>
+                                        <div class="value"><?=$purchaseOrderCount?></div>
+                                        <div class="sub">Every PO in this date range</div>
+                                    </div>
+                                </div>
+                                <div class="col-md col-sm-6">
+                                    <div class="trk-card c-green clickable" data-bs-toggle="modal" data-bs-target="#crsPickupModal">
+                                        <i class="material-icons-outlined">directions_walk</i>
+                                        <div class="label">Pickup</div>
+                                        <div class="value"><?=count($crsPickupIds)?></div>
+                                        <div class="sub">TP collects stock themselves — no courier</div>
+                                    </div>
+                                </div>
+                                <div class="col-md col-sm-6">
+                                    <div class="trk-card c-teal clickable" data-bs-toggle="modal" data-bs-target="#crsCourierPaidModal">
+                                        <i class="material-icons-outlined">local_shipping</i>
+                                        <div class="label">Courier Amount Paid</div>
+                                        <div class="value"><?=count($crsCourierPaidIds)?></div>
+                                        <div class="sub">Courier payment already collected &amp; accepted</div>
+                                    </div>
+                                </div>
+                                <div class="col-md col-sm-6">
+                                    <div class="trk-card c-amber clickable" data-bs-toggle="modal" data-bs-target="#crsAutoLaterModal">
+                                        <i class="material-icons-outlined">hourglass_empty</i>
+                                        <div class="label">Auto Pay Later</div>
+                                        <div class="value"><?=count($crsAutoLaterIds)?></div>
+                                        <div class="sub">Invoiced already, courier amount pending collection</div>
+                                    </div>
+                                </div>
+                                <div class="col-md col-sm-6">
+                                    <div class="trk-card c-red clickable" data-bs-toggle="modal" data-bs-target="#crsNotInvoicedModal">
+                                        <i class="material-icons-outlined">pending</i>
+                                        <div class="label">Not Yet Invoiced</div>
+                                        <div class="value"><?=count($crsNotInvoicedIds)?></div>
+                                        <div class="sub">Still an open PO — courier resolution N/A yet</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Auto Later Pay — courier amount pending collection -->
                         <div class="trk-filter-card" style="margin-top:14px;">
         <h6 style="font-weight:700;color:#1f2937;margin-bottom:14px;">
@@ -536,6 +621,10 @@ function trkBuildPoModal(string $modalId, string $title, string $iconColor, arra
     echo trkBuildPoModal('invoiceConvertModal', 'Invoice Converted POs — ' . date('d-M-Y', strtotime($from_date)) . ($from_date !== $to_date ? ' to ' . date('d-M-Y', strtotime($to_date)) : ''), '#16a34a', $convertedPoIds, $poDetails, true);
     echo trkBuildPoModal('totalReceivedModal', 'Received POs — ' . date('d-M-Y', strtotime($from_date)) . ($from_date !== $to_date ? ' to ' . date('d-M-Y', strtotime($to_date)) : ''), '#0891b2', array_keys($acceptedAmtByPoId ?? []), $poDetails, true);
     echo trkBuildPoModal('pendingAcceptModal', 'Pending Accept POs — ' . date('d-M-Y', strtotime($from_date)) . ($from_date !== $to_date ? ' to ' . date('d-M-Y', strtotime($to_date)) : ''), '#d97706', $pendingAcceptPoIds, $poDetails, true);
+    echo trkBuildPoModal('crsPickupModal', 'Pickup POs — ' . date('d-M-Y', strtotime($from_date)) . ($from_date !== $to_date ? ' to ' . date('d-M-Y', strtotime($to_date)) : ''), '#16a34a', $crsPickupIds, $poDetails, false);
+    echo trkBuildPoModal('crsCourierPaidModal', 'Courier Amount Paid POs — ' . date('d-M-Y', strtotime($from_date)) . ($from_date !== $to_date ? ' to ' . date('d-M-Y', strtotime($to_date)) : ''), '#0891b2', $crsCourierPaidIds, $poDetails, true);
+    echo trkBuildPoModal('crsAutoLaterModal', 'Auto Pay Later POs — ' . date('d-M-Y', strtotime($from_date)) . ($from_date !== $to_date ? ' to ' . date('d-M-Y', strtotime($to_date)) : ''), '#d97706', $crsAutoLaterIds, $poDetails, false);
+    echo trkBuildPoModal('crsNotInvoicedModal', 'Not Yet Invoiced POs — ' . date('d-M-Y', strtotime($from_date)) . ($from_date !== $to_date ? ' to ' . date('d-M-Y', strtotime($to_date)) : ''), '#dc2626', $crsNotInvoicedIds, $poDetails, false);
     ?>
 
     <script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
