@@ -24,3 +24,34 @@
 }
 .form-control{font-weight:bold !important;letter-spacing:1px !important;}
 .form-control:focus{background:#f7f39f !important;}
+
+/* 2026-12-29: sidebar sub-menu dropdown arrows (.has-sub-menu) sit visibly
+   off-center from their row text at nested levels — main.css's float:right +
+   fixed line-height/margin-top offset is tuned only for top-level rows, so it
+   drifts the deeper the menu nests (2nd level "Channel Partner >", 3rd level
+   "Super Stockist >" inside "Trade Partners", etc. each have their own
+   line-height/padding). A line-height-based fix is a per-depth magic number;
+   switched to flexbox so the icon is vertically centered against the actual
+   row regardless of its text's line-height/wrapping at any nesting depth. */
+.app-menu>ul>li ul.sub-menu>li>a {
+    display: flex;
+    align-items: center;
+}
+.app-menu>ul>li ul.sub-menu>li>a>i.has-sub-menu {
+    float: none;
+    margin-left: auto;
+    margin-top: 0;
+    line-height: 1;
+}
+
+/* 2026-12-30: main.css's icon-to-label spacing rule
+   (.app-menu>ul>li>a>i:not(.has-sub-menu) { margin-right: 13px }) only
+   matches an icon at the TOP level of the sidebar (direct child combinators
+   all the way down) — any leading icon inside a nested sub-menu (e.g.
+   "Manage Portal Roles" now living 2 levels deep under Staff & Teams) gets
+   no spacing at all, so the icon touches its label text. Same fix as the
+   has-sub-menu arrow above, mirrored for the leading icon. */
+.app-menu>ul>li ul.sub-menu>li>a>i:not(.has-sub-menu) {
+    margin-right: 13px;
+    flex-shrink: 0;
+}
