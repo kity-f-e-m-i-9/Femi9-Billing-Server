@@ -205,6 +205,9 @@ mysqli_stmt_close($targetStmt);
 
 require_once __DIR__ . '/../shared/TpTargetAchievement.php';
 $tpTargetPopup = tpCheckTargetAchievementPopup($db_conn, (int)$Login_user_IDvl, $totalTarget);
+// Per-month target-vs-advance-paid history for the "Total Target" widget —
+// 2026-12-31, user-requested, deliberately independent of GBC Chapter 5.
+$tpMonthlyHistory = tpMonthlyAchievementHistory($db_conn, (int)$Login_user_IDvl, 6);
 
 // Total products sold (units) from TP-created invoices (customer + shop)
 $custProdStmt = mysqli_prepare($db_conn,
@@ -2333,7 +2336,7 @@ try {
                                             </div>
 
                                             <div class="col-xl-3 col-md-6 col-6">
-                                                <div class="card widget widget-stats">
+                                                <div class="card widget widget-stats" style="cursor:pointer;" data-bs-toggle="modal" data-bs-target="#tpMonthlyHistoryModal" title="Tap to view monthly target history">
                                                     <div class="card-body">
                                                         <div class="widget-stats-container d-flex">
                                                             <div class="widget-stats-icon widget-stats-icon-danger">
@@ -2342,12 +2345,51 @@ try {
                                                             <div class="widget-stats-content flex-fill">
                                                                 <span class="widget-stats-title">Total Target</span>
                                                                 <span class="widget-stats-amount">₹<?php echo inr_format($totalTarget, 2); ?></span>
+                                                                <div style="font-size:11px;color:#6b7280;margin-top:2px;">&#9660; Tap for monthly history</div>
                                                             </div>
                                                         </div>
                                                     </div>
                                                 </div>
                                             </div>
 
+                                        </div>
+
+                                        <!-- Monthly Target Achievement history modal (Total Target widget) —
+                                             independent of GBC Chapter 5; shows this month's own advance-paid
+                                             vs this month's own Firka target, for each of the last 6 months. -->
+                                        <div class="modal fade" id="tpMonthlyHistoryModal" tabindex="-1" role="dialog">
+                                            <div class="modal-dialog" role="document">
+                                                <div class="modal-content">
+                                                    <div class="modal-header">
+                                                        <h5 class="modal-title"><i class="material-icons-outlined" style="vertical-align:middle;">flag</i> Monthly Target Achievement</h5>
+                                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                    </div>
+                                                    <div class="modal-body">
+                                                        <table class="table table-sm">
+                                                            <thead>
+                                                                <tr><th>Month</th><th class="text-end">Target</th><th class="text-end">Advance Paid</th><th class="text-center">Status</th></tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                <?php foreach ($tpMonthlyHistory as $tpmh): ?>
+                                                                <tr>
+                                                                    <td><?php echo htmlspecialchars($tpmh['label']); ?></td>
+                                                                    <td class="text-end">₹<?php echo inr_format($tpmh['target'], 0); ?></td>
+                                                                    <td class="text-end">₹<?php echo inr_format($tpmh['paid'], 0); ?></td>
+                                                                    <td class="text-center">
+                                                                        <?php if ($tpmh['achieved']): ?>
+                                                                        <span style="color:#16a34a;font-weight:700;">&#10003; Achieved</span>
+                                                                        <?php else: ?>
+                                                                        <span style="color:#dc2626;font-weight:700;">&#10007; Not Achieved</span>
+                                                                        <?php endif; ?>
+                                                                    </td>
+                                                                </tr>
+                                                                <?php endforeach; ?>
+                                                            </tbody>
+                                                        </table>
+                                                        <small class="text-muted d-block">Each month compares that month's own advance paid against that month's own Firka target (based on which Firka(s) you actually held that month).</small>
+                                                    </div>
+                                                </div>
+                                            </div>
                                         </div>
                                         <!-- End Row 1 -->
 
