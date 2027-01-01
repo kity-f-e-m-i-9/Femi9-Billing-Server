@@ -4,7 +4,10 @@ require_once("include/PermissionCheck.php"); requirePermission('territory_partne
 require_once("include/GodownAccess.php");
 require_once __DIR__ . '/../shared/TpProductType.php';
 require_once __DIR__ . '/../shared/InvoiceShareLink.php';
+require_once __DIR__ . '/../track/include/InvoiceTracking.php';
 error_reporting(0);
+
+ensureInvoiceTrackingTables($db_conn);
 
 if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 // Release the session lock before building this very large page. PHP holds it
@@ -274,6 +277,25 @@ if ($params) {
 } else {
     $result   = $db_conn->query($sql);
     $invoices = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+}
+
+// Shipment-tracking details the Track login has entered for these invoices
+// (same lookup/button as the TP's own "Track Your Order" on
+// manage-purchase-orders.php) — only shown when one actually exists with a
+// real tracking/AWB number.
+$trackingByInvoice = [];
+$invIds = array_column($invoices, 'id');
+if ($invIds) {
+    $trkPh = implode(',', array_fill(0, count($invIds), '?'));
+    $trkStmt = $db_conn->prepare("SELECT tp_invoice_id, courier_name, tracking_number, expected_delivery_date FROM tp_invoice_tracking WHERE tp_invoice_id IN ($trkPh)");
+    $trkStmt->bind_param(str_repeat('i', count($invIds)), ...$invIds);
+    $trkStmt->execute();
+    foreach ($trkStmt->get_result()->fetch_all(MYSQLI_ASSOC) as $tr) {
+        if (trim((string)$tr['tracking_number']) !== '') {
+            $trackingByInvoice[(int)$tr['tp_invoice_id']] = $tr;
+        }
+    }
+    $trkStmt->close();
 }
 
 $total_count  = count($invoices);
@@ -801,6 +823,17 @@ $i = 0;
                                                     <i class="material-icons-outlined" style="font-size:19px;">receipt</i>
                                                 </a>
                                                 <?php endif; ?>
+                                                <?php if (isset($trackingByInvoice[$inv['id']])): $trk = $trackingByInvoice[$inv['id']]; ?>
+                                                <button type="button" class="action-btn ship track-order-trigger"
+                                                    data-invoice-id="<?php echo (int)$inv['id']; ?>"
+                                                    data-invoice-number="<?php echo htmlspecialchars($inv['invoice_number'], ENT_QUOTES); ?>"
+                                                    data-courier="<?php echo htmlspecialchars($trk['courier_name'] ?: '-', ENT_QUOTES); ?>"
+                                                    data-tracking-no="<?php echo htmlspecialchars($trk['tracking_number'], ENT_QUOTES); ?>"
+                                                    data-expected="<?php echo htmlspecialchars($trk['expected_delivery_date'] ? date('d-M-Y', strtotime($trk['expected_delivery_date'])) : '-', ENT_QUOTES); ?>"
+                                                    title="Track live courier status">
+                                                    <i class="material-icons-outlined" style="font-size:19px;">local_shipping</i>
+                                                </button>
+                                                <?php endif; ?>
                                                 <form method="POST" action="delete-tp-invoice" class="d-inline delete-invoice-form" style="display:inline">
                                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token']); ?>">
                                                     <input type="hidden" name="invoice_enc" value="<?php echo $enc; ?>">
@@ -824,6 +857,27 @@ $i = 0;
         </div>
     </div>
 </div>
+
+<!-- Track Order Modal -->
+<div class="modal fade" id="trackOrderModal" tabindex="-1" aria-labelledby="trackOrderModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-md">
+        <div class="modal-content" style="border:none;border-radius:14px;overflow:hidden;">
+            <div class="modal-header" style="border-bottom:1px solid #e9ecef;">
+                <h6 class="modal-title" id="trackOrderModalLabel" style="font-weight:700;color:#1f2937;">
+                    <i class="material-icons-outlined" style="font-size:18px;vertical-align:middle;margin-right:5px;color:#1d4ed8;">local_shipping</i>
+                    Track Order — <span id="trackOrderInvoiceNumber"></span>
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="trackOrderModalBody" style="padding:18px 22px;font-size:13px;">
+            </div>
+            <div class="modal-footer" style="border-top:1px solid #e9ecef;">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="../../assets/plugins/jquery/jquery-3.5.1.min.js"></script>
 <script src="../../assets/plugins/bootstrap/js/popper.min.js"></script>
 <script src="../../assets/plugins/bootstrap/js/bootstrap.min.js"></script>
@@ -884,6 +938,131 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         });
     });
+});
+</script>
+<script>
+function trkEsc(s) {
+    return $('<div>').text(s == null ? '' : String(s)).html();
+}
+
+// 17Track's own location text sometimes embeds the literal characters
+// "&nbsp;" as plain text (not a real HTML entity) around a "-to-"
+// transfer arrow — clean that up before display, purely cosmetic.
+function trkCleanLocation(s) {
+    return s == null ? '' : String(s).replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// 17Track's event timestamps already carry a +05:30 offset (IST) — read
+// the literal date/time digits out of the string instead of handing it
+// to `new Date()`, which would re-interpret it in the browser's own
+// timezone and could shift the displayed time on a non-IST machine.
+function trkFmtTime(iso) {
+    if (!iso) return '';
+    var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) return iso;
+    var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    var day = m[3], mon = months[parseInt(m[2], 10) - 1], year = m[1];
+    var hour = parseInt(m[4], 10), min = m[5];
+    var ampm = hour >= 12 ? 'PM' : 'AM';
+    var hour12 = hour % 12 || 12;
+    return day + '-' + mon + '-' + year + ', ' + hour12 + ':' + min + ' ' + ampm + ' IST';
+}
+
+// Colour + icon per 17Track status code, for the Amazon/Flipkart-style
+// status pill and timeline dots.
+function trkStatusMeta(status) {
+    var map = {
+        'Delivered':          { bg: '#dcfce7', text: '#15803d', icon: '✅' },
+        'OutForDelivery':     { bg: '#ffedd5', text: '#ea580c', icon: '🚚' },
+        'InTransit':          { bg: '#dbeafe', text: '#1d4ed8', icon: '📦' },
+        'AvailableForPickup': { bg: '#ede9fe', text: '#7c3aed', icon: '📍' },
+        'InfoReceived':       { bg: '#f1f5f9', text: '#475569', icon: '🧾' },
+        'NotFound':           { bg: '#f3f4f6', text: '#6b7280', icon: '❓' },
+        'Expired':            { bg: '#fef3c7', text: '#b45309', icon: '⏳' },
+        'DeliveryFailure':    { bg: '#fee2e2', text: '#dc2626', icon: '⚠️' },
+        'Exception':          { bg: '#fee2e2', text: '#dc2626', icon: '⚠️' }
+    };
+    return map[status] || { bg: '#f1f5f9', text: '#475569', icon: '📦' };
+}
+
+$(document).on('click', '.track-order-trigger', function () {
+    var $btn = $(this);
+    var invoiceId = $btn.data('invoice-id');
+    $('#trackOrderInvoiceNumber').text($btn.data('invoice-number'));
+
+    var staticHtml = '<div style="background:#f8fafc;border-radius:10px;padding:12px 14px;margin-bottom:14px;">' +
+        '<div class="d-flex justify-content-between mb-1"><span style="color:#6b7280;">Courier</span><strong>' + trkEsc($btn.data('courier')) + '</strong></div>' +
+        '<div class="d-flex justify-content-between mb-1"><span style="color:#6b7280;">Tracking / AWB No.</span><strong>' + trkEsc($btn.data('tracking-no')) + '</strong></div>' +
+        '<div class="d-flex justify-content-between"><span style="color:#6b7280;">Expected Delivery</span><strong>' + trkEsc($btn.data('expected')) + '</strong></div>' +
+        '</div>';
+
+    $('#trackOrderModalBody').html(staticHtml + '<div id="trackOrderLiveStatus" style="color:#6b7280;">Checking live status with courier…</div>');
+    $('#trackOrderModal').modal('show');
+
+    $.post('tp-invoice-track-check-ajax.php', { tp_invoice_id: invoiceId })
+        .done(function (res) {
+            var $out = $('#trackOrderLiveStatus');
+
+            var shipFromHtml = '';
+            if (res.ship_from) {
+                var sf = res.ship_from;
+                var sfLine = trkEsc(sf.name);
+                if (sf.district) { sfLine += ' — ' + trkEsc(sf.district) + ' District'; }
+                shipFromHtml = '<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;margin-bottom:12px;">' +
+                    '<span style="color:#15803d;font-size:10.5px;font-weight:700;text-transform:uppercase;">Shipped From</span><br>' +
+                    '<strong>' + sfLine + '</strong>' +
+                    (sf.address ? '<br><span style="color:#6b7280;font-size:11.5px;">' + trkEsc(sf.address) + '</span>' : '') +
+                    '</div>';
+            }
+
+            if (!res.success) {
+                $out.html(shipFromHtml + '<span class="text-danger">' + trkEsc(res.message || 'Could not fetch live status right now.') + '</span>');
+                return;
+            }
+            var meta = trkStatusMeta(res.status);
+            var html = shipFromHtml +
+                '<div style="text-align:center;padding:4px 0 6px;">' +
+                    '<div style="display:inline-flex;align-items:center;gap:8px;background:' + meta.bg + ';color:' + meta.text + ';padding:8px 20px;border-radius:999px;font-weight:700;font-size:14px;">' +
+                        '<span>' + meta.icon + '</span><span>' + trkEsc(res.status_label) + '</span>' +
+                    '</div>' +
+                    (res.carrier_name ? '<div style="color:#9ca3af;font-size:11.5px;margin-top:6px;">via ' + trkEsc(res.carrier_name) + '</div>' : '') +
+                '</div>';
+
+            // 17Track returns events newest-first; flip to oldest-first
+            // (top-to-bottom journey order, current/latest step last at
+            // the bottom).
+            var events = (res.events && res.events.length) ? res.events.slice().reverse() : (res.latest_event ? [res.latest_event] : []);
+            if (events.length) {
+                html += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e9ecef;">';
+                events.forEach(function (ev, idx) {
+                    var isLast = idx === events.length - 1;
+                    var isCurrent = isLast;
+                    var dotColor = isCurrent ? '#16a34a' : '#d1d5db';
+                    html += '<div style="position:relative;padding:0 0 ' + (isLast ? '0' : '18px') + ' 22px;margin-left:5px;' +
+                            (isLast ? '' : 'border-left:2px solid #e5e7eb;') + '">' +
+                        '<span style="position:absolute;left:-6px;top:2px;width:11px;height:11px;border-radius:50%;background:' + dotColor + ';box-shadow:0 0 0 3px #fff;"></span>' +
+                        '<div style="' + (isCurrent ? 'font-weight:700;color:#111827;' : 'color:#4b5563;') + 'font-size:13px;line-height:1.4;">' + trkEsc(ev.description) + '</div>' +
+                        (ev.location ? '<div style="color:#6b7280;font-size:12px;">' + trkEsc(trkCleanLocation(ev.location)) + '</div>' : '') +
+                        (ev.time ? '<div style="color:#9ca3af;font-size:11px;margin-top:1px;">' + trkEsc(trkFmtTime(ev.time)) + '</div>' : '') +
+                        '</div>';
+                });
+                html += '</div>';
+            }
+
+            html += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e9ecef;text-align:center;">' +
+                '<div style="color:#6b7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;">Customer Care</div>' +
+                '<div style="font-size:13px;color:#1f2937;">' +
+                    '<a href="tel:9790824241" style="color:#1d4ed8;text-decoration:none;font-weight:600;">Deepan: 9790824241</a>' +
+                    '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                    '<a href="tel:9843147440" style="color:#1d4ed8;text-decoration:none;font-weight:600;">Rajesh: 9843147440</a>' +
+                '</div>' +
+                '</div>';
+
+            $out.replaceWith(html);
+        })
+        .fail(function () {
+            $('#trackOrderLiveStatus').html('<span class="text-danger">Could not reach the server.</span>');
+        });
 });
 </script>
 <script>
