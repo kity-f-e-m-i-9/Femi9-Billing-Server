@@ -196,7 +196,10 @@ function cpv(string $slug): bool
                     </li>
 
 					<li>
-                        <a href="expense-tracker"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">receipt_long</i>Expense Tracker</a>
+                        <a href="add-expense"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">receipt_long</i>Add Expense</a>
+                    </li>
+					<li>
+                        <a href="manage-expense"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">receipt_long</i>Manage Expense</a>
                     </li>
 
 					<li>
@@ -767,7 +770,6 @@ function cpv(string $slug): bool
                         <ul class="sub-menu">
 						<li><a href="custom-report.php"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">table_chart</i>Custom Report</a></li>
 						<li><a href="mis-report"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">assessment</i>MIS Report</a></li>
-						<li><a href="expense-tracker"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">receipt_long</i>Expense Tracker</a></li>
 						<li><a href="Report_company">Company</a></li>
 						<li>
 							<a href="#">B2B<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
@@ -800,6 +802,13 @@ function cpv(string $slug): bool
 					 <li>
                         <a href="users-network"><i class="material-icons-two-tone">done</i>Users Network</a>
                     </li>
+						</ul>
+					</li>
+					<li>
+						<a href="#"><i class="material-icons-two-tone">receipt_long</i>Expense<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+						<ul class="sub-menu">
+							<li><a href="add-expense">Add Expense</a></li>
+							<li><a href="manage-expense">Manage Expense</a></li>
 						</ul>
 					</li>
 					<li>
@@ -1025,7 +1034,6 @@ function cpv(string $slug): bool
                         <ul class="sub-menu">
 						<li><a href="custom-report.php"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">table_chart</i>Custom Report</a></li>
 						<li><a href="mis-report"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">assessment</i>MIS Report</a></li>
-						<li><a href="expense-tracker"><i class="material-icons-outlined" style="font-size:15px;vertical-align:middle;margin-right:3px;">receipt_long</i>Expense Tracker</a></li>
 						<li><a href="Report_company">Company</a></li>
 						<li>
 							<a href="#">B2B<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
@@ -1041,6 +1049,13 @@ function cpv(string $slug): bool
 						<li><a href="district-tp-stock-report">District-wise TP Stock</a></li>
 						<li><a href="tp-multi-district-invoice-report">Multi-District TP Invoice Mismatch</a></li>
 						<li><a href="tp-shop-invoice-report">TP Shop-wise Invoice Report</a></li>
+                        </ul>
+                    </li>
+                    <li>
+                        <a href="#"><i class="material-icons-two-tone">receipt_long</i>Expense<i class="material-icons has-sub-menu">keyboard_arrow_right</i></a>
+                        <ul class="sub-menu">
+							<li><a href="add-expense">Add Expense</a></li>
+							<li><a href="manage-expense">Manage Expense</a></li>
                         </ul>
                     </li>
                     <li>

@@ -108,7 +108,7 @@ function companyRolePermissionGroups(): array
         ],
         'Reports (Purchase Rate, Reports, GBC)' => [
             ['key' => 'report', 'label' => 'Report', 'type' => 'view',
-                'submenu' => ['Purchase Rate (LLP) — Add/Manage Entry', 'MIS Report', 'Expense Tracker', 'Company Report', 'B2B Report', 'Retail Report', 'OT Channel Report', 'Channel-wise Sales', 'Product-wise TP Sales', 'District-wise TP Stock', 'Multi-District TP Invoice Mismatch', 'TP Shop-wise Invoice Report', 'GBC Qualifier', 'GBC Zone Champions', 'GBC: TP Paid vs Billed by Zone']],
+                'submenu' => ['Purchase Rate (LLP) — Add/Manage Entry', 'MIS Report', 'Add Expense', 'Manage Expense', 'Company Report', 'B2B Report', 'Retail Report', 'OT Channel Report', 'Channel-wise Sales', 'Product-wise TP Sales', 'District-wise TP Stock', 'Multi-District TP Invoice Mismatch', 'TP Shop-wise Invoice Report', 'GBC Qualifier', 'GBC Zone Champions', 'GBC: TP Paid vs Billed by Zone']],
         ],
         'Payment Entry' => [
             ['key' => 'payment_entry', 'label' => 'Add Payment Entry', 'type' => 'add', 'field' => 'add_payment_entry'],

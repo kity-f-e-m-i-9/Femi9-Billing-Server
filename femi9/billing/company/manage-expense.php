@@ -8,7 +8,8 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
-// Self-migrating: create expense tracker tables if they don't exist yet.
+// Self-migrating: same tables as add-expense.php — kept here too so this
+// page works standalone even if it's ever opened before add-expense.php.
 $db_conn->query("
     CREATE TABLE IF NOT EXISTS expense_imports (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -37,39 +38,41 @@ $db_conn->query("
         CONSTRAINT fk_expense_import_items_import FOREIGN KEY (import_id) REFERENCES expense_imports(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 ");
-
-// Self-migrating: add the exact period each upload covers (Tally exports are
-// often for a custom accounting period, not a calendar month — e.g. 16th to
-// 15th). expense_month is kept in sync (= period_from's month) so the
-// existing month-bucketed queries here and in mis-report.php's net profit
-// calc keep working unchanged.
 $period_cols = $db_conn->query("SHOW COLUMNS FROM expense_imports LIKE 'period_from'");
 if ($period_cols && $period_cols->num_rows === 0) {
     $db_conn->query("ALTER TABLE expense_imports ADD COLUMN period_from DATE DEFAULT NULL AFTER expense_month");
     $db_conn->query("ALTER TABLE expense_imports ADD COLUMN period_to DATE DEFAULT NULL AFTER period_from");
 }
-
-// Self-migrating: per-row date, populated by the Neksomo date-detecting
-// upload (expense-tracker-upload-datewise-action.php) — each transaction
-// keeps its own date instead of only the batch-level period_from/period_to.
-// NULL for items uploaded via the Tally Group Summary path, which has no
-// per-row date to begin with.
 $item_date_cols = $db_conn->query("SHOW COLUMNS FROM expense_import_items LIKE 'date'");
 if ($item_date_cols && $item_date_cols->num_rows === 0) {
     $db_conn->query("ALTER TABLE expense_import_items ADD COLUMN date DATE DEFAULT NULL AFTER particulars");
 }
-
-// Neksomo gets a different upload flow: instead of picking one date range
-// for the whole file (today's Tally Group Summary upload), it uploads a
-// plain per-transaction list (Date, Particulars, Amount) and every row's own
-// date drives which month it lands in — see expense-tracker-upload-datewise-action.php.
-$__viewerType = get_login_usertype($db_conn);
-$is_neksomo_upload = ($__viewerType === 'neksomo');
+$db_conn->query("
+    CREATE TABLE IF NOT EXISTS expense_categories (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        color VARCHAR(7) NOT NULL DEFAULT '#667eea',
+        sort_order INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY idx_name (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+");
+$cat_color_cols = $db_conn->query("SHOW COLUMNS FROM expense_categories LIKE 'color'");
+if ($cat_color_cols && $cat_color_cols->num_rows === 0) {
+    $db_conn->query("ALTER TABLE expense_categories ADD COLUMN color VARCHAR(7) NOT NULL DEFAULT '#667eea' AFTER name");
+}
+$cat_sort_cols = $db_conn->query("SHOW COLUMNS FROM expense_categories LIKE 'sort_order'");
+if ($cat_sort_cols && $cat_sort_cols->num_rows === 0) {
+    $db_conn->query("ALTER TABLE expense_categories ADD COLUMN sort_order INT NOT NULL DEFAULT 0 AFTER color");
+}
+$item_category_cols = $db_conn->query("SHOW COLUMNS FROM expense_import_items LIKE 'category_id'");
+if ($item_category_cols && $item_category_cols->num_rows === 0) {
+    $db_conn->query("ALTER TABLE expense_import_items ADD COLUMN category_id INT UNSIGNED DEFAULT NULL AFTER particulars");
+    $db_conn->query("ALTER TABLE expense_import_items ADD CONSTRAINT fk_expense_import_items_category FOREIGN KEY (category_id) REFERENCES expense_categories(id) ON DELETE SET NULL");
+}
+$expense_categories = $db_conn->query("SELECT id, name, color FROM expense_categories ORDER BY sort_order ASC, name ASC")->fetch_all(MYSQLI_ASSOC);
 
 // Company profiles (finance-only restricted, same pattern as TP Advance Payments).
-// Not filtered by name — godown_finance_filter_sql() already encodes the full
-// access rule per login type (finance sees all, neksomo sees only its own
-// entity, everyone else sees only the non-finance-only entity).
 $company_profiles = $db_conn->query("SELECT id, gname FROM company_godown WHERE " . godown_finance_filter_sql($db_conn) . " ORDER BY id ASC")->fetch_all(MYSQLI_ASSOC);
 $default_company_id = $company_profiles[0]['id'] ?? 0;
 
@@ -130,6 +133,7 @@ $batch_ids = array_column($batches, 'id');
 
 // Aggregated breakdown across all batches for the month
 $breakdown = [];
+$category_breakdown = [];
 // Individual dated transactions (populated by the date-detecting Neksomo
 // upload — expense-tracker-upload-datewise-action.php; Tally-uploaded items
 // have date=NULL and never appear here) shown in their own date-ordered
@@ -151,11 +155,30 @@ if (!empty($batch_ids)) {
     $breakdown = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
 
+    // Category-wise totals for the same selected period — same batch scope
+    // as the particulars breakdown above, just grouped by category instead.
     $stmt = $db_conn->prepare("
-        SELECT id, date, particulars, debit, credit, net_amount
-        FROM expense_import_items
-        WHERE import_id IN ($placeholders) AND date IS NOT NULL
-        ORDER BY date DESC, id DESC
+        SELECT COALESCE(ec.id, 0) AS category_id, COALESCE(ec.name, 'No Category') AS category_name,
+               COALESCE(ec.color, '#9ca3af') AS category_color,
+               SUM(ii.debit) AS debit, SUM(ii.credit) AS credit, SUM(ii.net_amount) AS net_amount, COUNT(*) AS cnt
+        FROM expense_import_items ii
+        LEFT JOIN expense_categories ec ON ec.id = ii.category_id
+        WHERE ii.import_id IN ($placeholders)
+        GROUP BY COALESCE(ec.id, 0)
+        ORDER BY net_amount DESC
+    ");
+    $stmt->bind_param($types, ...$batch_ids);
+    $stmt->execute();
+    $category_breakdown = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+
+    $stmt = $db_conn->prepare("
+        SELECT ii.id, ii.date, ii.particulars, ii.debit, ii.credit, ii.net_amount,
+               ec.id AS category_id, ec.name AS category_name, ec.color AS category_color
+        FROM expense_import_items ii
+        LEFT JOIN expense_categories ec ON ec.id = ii.category_id
+        WHERE ii.import_id IN ($placeholders) AND ii.date IS NOT NULL
+        ORDER BY ii.date DESC, ii.id DESC
     ");
     $stmt->bind_param($types, ...$batch_ids);
     $stmt->execute();
@@ -168,6 +191,46 @@ $total_credit = array_sum(array_column($batches, 'total_credit'));
 $total_net = array_sum(array_column($batches, 'net_amount'));
 $upload_count = count($batches);
 
+// "Search" (Date range + Category) — same day-accurate date matching as
+// expense-export-xlsx.php's own query, filtered by category when picked, so
+// what's shown here on-page is exactly what "Download Excel" (same form,
+// same values) would export.
+$filter_category_raw = trim((string)($_GET['category_id'] ?? ''));
+$search_cat_sql = '';
+$search_cat_params = [];
+$search_cat_types = '';
+if ($filter_category_raw === 'none') {
+    $search_cat_sql = ' AND ii.category_id IS NULL';
+} elseif ($filter_category_raw !== '' && ctype_digit($filter_category_raw)) {
+    $search_cat_sql = ' AND ii.category_id = ?';
+    $search_cat_params[] = (int)$filter_category_raw;
+    $search_cat_types = 'i';
+}
+
+$category_search_rows = [];
+$category_search_active = ($filter_category_raw !== '');
+$stmt = $db_conn->prepare("
+    SELECT COALESCE(ii.date, ei.expense_month) AS display_date,
+           ec.name AS category_name, ec.color AS category_color,
+           ii.particulars, ii.debit, ii.credit, ii.net_amount
+    FROM expense_import_items ii
+    JOIN expense_imports ei ON ei.id = ii.import_id
+    LEFT JOIN expense_categories ec ON ec.id = ii.category_id
+    WHERE ei.company_id = ?
+      AND (
+            (ii.date IS NOT NULL AND ii.date BETWEEN ? AND ?)
+         OR (ii.date IS NULL AND ei.expense_month BETWEEN DATE_FORMAT(?, '%Y-%m-01') AND DATE_FORMAT(?, '%Y-%m-01'))
+      )
+      {$search_cat_sql}
+    ORDER BY display_date ASC, ii.id ASC
+");
+$search_types = 'issss' . $search_cat_types;
+$search_params = array_merge([$filter_company, $filter_from_date, $filter_to_date, $filter_from_date, $filter_to_date], $search_cat_params);
+$stmt->bind_param($search_types, ...$search_params);
+$stmt->execute();
+$category_search_rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+$stmt->close();
+
 $i = 0;
 ?>
 <!DOCTYPE html>
@@ -176,7 +239,7 @@ $i = 0;
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Expense Tracker : <?php echo $business_name; ?></title>
+    <title>Manage Expense : <?php echo $business_name; ?></title>
     <link rel="preconnect" href="https://fonts.gstatic.com">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css?family=Material+Icons|Material+Icons+Outlined|Material+Icons+Two+Tone|Material+Icons+Round|Material+Icons+Sharp" rel="stylesheet">
@@ -198,11 +261,9 @@ $i = 0;
         .stats-card { background:#fff; border-radius:10px; padding:18px 20px; margin-bottom:20px; box-shadow:0 2px 8px rgba(0,0,0,0.06); border-left:4px solid #667eea; }
         .stats-card h3 { font-size:26px; font-weight:700; margin:0; color:#667eea; }
         .stats-card p { margin:4px 0 0 0; color:#6b7280; font-size:13px; font-weight:500; }
+        .cat-pill { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:12px; font-size:12px; font-weight:600; white-space:nowrap; }
+        .cat-dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }
         .upload-card { background:#fff; border-radius:10px; padding:20px; margin-bottom:20px; box-shadow:0 2px 8px rgba(0,0,0,0.06); border-left:4px solid #10b981; }
-        .upload-card h6 { color:#10b981; font-weight:700; }
-        .qe-grid th { background:#f7f7f6; font-weight:600; color:#52514e; padding:6px 8px; text-align:left; border-bottom:1px solid #e1e0d9; font-size:11px; text-transform:uppercase; }
-        .qe-grid td { padding:4px 6px; }
-        .qe-remove-row { padding:2px 6px; }
     </style>
 </head>
 <body>
@@ -222,7 +283,7 @@ $i = 0;
                             <div class="page-description">
                                 <h1>
                                     <table class="headertble"><tr>
-                                        <td>Expense Tracker</td>
+                                        <td>Manage Expense</td>
                                     </tr></table>
                                 </h1>
                             </div>
@@ -292,7 +353,7 @@ $i = 0;
                                             <button type="submit" class="btn btn-light font-weight-bold">
                                                 <i class="material-icons" style="vertical-align:middle;font-size:17px;">filter_list</i> View
                                             </button>
-                                            <a href="expense-tracker" class="btn" style="background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.5);">
+                                            <a href="manage-expense" class="btn" style="background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.5);">
                                                 <i class="material-icons" style="vertical-align:middle;font-size:17px;">refresh</i> Reset
                                             </a>
                                         </div>
@@ -303,177 +364,90 @@ $i = 0;
                         </div>
                     </div>
 
-                    <!-- Quick Entry — type rows directly, like a small Excel sheet, no file needed -->
+                    <!-- Search by Category -->
                     <div class="row">
                         <div class="col-12">
-                            <div class="upload-card" style="border-left-color:#667eea;">
-                                <h6 style="color:#667eea;"><i class="material-icons" style="vertical-align:middle;">grid_on</i> Quick Entry — Type Expenses (No File Needed)</h6>
-                                <form method="POST" action="expense-tracker-quick-entry-action.php" id="quickEntryForm">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-                                    <div class="row g-2 mb-2">
-                                        <div class="col-md-4">
-                                            <label class="form-label">Company Profile</label>
-                                            <select name="company_id" class="form-control" required>
-                                                <?php foreach ($company_profiles as $cp): ?>
-                                                <option value="<?php echo htmlspecialchars((string)($cp['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>" <?php echo $filter_company == $cp['id'] ? 'selected' : ''; ?>>
-                                                    <?php echo htmlspecialchars($cp['gname']); ?>
-                                                </option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <div style="overflow-x:auto;">
-                                        <table class="qe-grid" id="qeGrid" style="width:100%;border-collapse:collapse;">
-                                            <thead>
-                                                <tr>
-                                                    <th style="width:150px;">Date</th>
-                                                    <th>Particulars</th>
-                                                    <th style="width:160px;">Amount (₹)</th>
-                                                    <th style="width:40px;"></th>
-                                                </tr>
-                                            </thead>
-                                            <tbody id="qeGridBody">
-                                                <?php for ($qi = 0; $qi < 6; $qi++): ?>
-                                                <tr>
-                                                    <td><input type="date" name="date[]" class="form-control form-control-sm" max="<?php echo date('Y-m-d'); ?>"></td>
-                                                    <td><input type="text" name="particulars[]" class="form-control form-control-sm" placeholder="What was this expense for?" maxlength="255"></td>
-                                                    <td><input type="number" name="amount[]" class="form-control form-control-sm" step="0.01" placeholder="e.g. 1500"></td>
-                                                    <td class="text-center"><button type="button" class="btn btn-sm text-danger qe-remove-row" title="Remove row"><i class="material-icons" style="font-size:18px;">close</i></button></td>
-                                                </tr>
-                                                <?php endfor; ?>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                    <div class="d-flex justify-content-between align-items-center mt-2">
-                                        <button type="button" class="btn btn-sm btn-light" id="qeAddRow">
-                                            <i class="material-icons" style="font-size:16px;vertical-align:-3px;">add</i> Add Row
-                                        </button>
-                                        <button type="submit" class="btn btn-success">
-                                            <i class="material-icons" style="vertical-align:middle;">save</i> Save All Rows
-                                        </button>
-                                    </div>
-                                    <small class="text-muted d-block mt-2">Type one expense per row — Date, what it was for, and the Amount — and click Save All Rows. Blank rows are ignored. Each row's own month is picked automatically, same as uploading a file; entries for the same month accumulate.</small>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Upload -->
-                    <div class="row">
-                        <div class="col-12">
-                            <div class="upload-card">
-                                <h6><i class="material-icons" style="vertical-align:middle;">upload_file</i> Upload Expense List (Date, Particulars, Amount)</h6>
-                                <form method="POST" action="expense-tracker-upload-datewise-action.php" enctype="multipart/form-data">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                            <div class="upload-card" style="border-left-color:#f59e0b;">
+                                <h6 style="color:#f59e0b;"><i class="material-icons" style="vertical-align:middle;">search</i> Search by Category</h6>
+                                <form method="GET" action="manage-expense">
+                                    <input type="hidden" name="company_id" value="<?php echo (int)$filter_company; ?>">
                                     <div class="row g-2 align-items-end">
-                                        <div class="col-md-4">
-                                            <label class="form-label">Company Profile</label>
-                                            <select name="company_id" class="form-control" required>
-                                                <?php foreach ($company_profiles as $cp): ?>
-                                                <option value="<?php echo htmlspecialchars((string)($cp['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>" <?php echo $filter_company == $cp['id'] ? 'selected' : ''; ?>>
-                                                    <?php echo htmlspecialchars($cp['gname']); ?>
-                                                </option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-5">
-                                            <label class="form-label">Expense File (.xlsx/.xls/.csv)</label>
-                                            <input type="file" name="expense_file" class="form-control" accept=".xlsx,.xls,.csv" required>
-                                        </div>
                                         <div class="col-md-3">
-                                            <button type="submit" class="btn btn-success">
-                                                <i class="material-icons" style="vertical-align:middle;">cloud_upload</i> Upload
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <small class="text-muted d-block mt-2">No date range needed — each row's own Date column decides which month it's booked under. Expected columns: Date, Particulars (or Description/Narration), Amount. Just type your expenses into an Excel/CSV sheet with these column headers and upload it here. Rows spanning several months are automatically split into one entry per month.</small>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-
-                    <?php if (!$is_neksomo_upload): ?>
-                    <!-- Tally upload — kept as an additional option for whoever already has a Tally export; not required for the simple Excel upload above. -->
-                    <div class="row">
-                        <div class="col-12">
-                            <div class="upload-card">
-                                <h6><i class="material-icons" style="vertical-align:middle;">upload_file</i> Upload Tally Group Summary (Expenses)</h6>
-                                <form method="POST" action="expense-tracker-upload-action.php" enctype="multipart/form-data">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-                                    <div class="row g-2 align-items-end">
-                                        <div class="col-md-2">
                                             <label class="form-label">From Date</label>
-                                            <input type="date" name="from_date" class="form-control" value="<?php echo htmlspecialchars($filter_from_date); ?>" max="<?php echo date('Y-m-d'); ?>" required>
+                                            <input type="date" name="from_date" class="form-control" value="<?php echo htmlspecialchars($filter_from_date); ?>" max="<?php echo date('Y-m-d'); ?>">
                                         </div>
-                                        <div class="col-md-2">
+                                        <div class="col-md-3">
                                             <label class="form-label">To Date</label>
-                                            <input type="date" name="to_date" class="form-control" value="<?php echo htmlspecialchars($filter_to_date); ?>" max="<?php echo date('Y-m-d'); ?>" required>
+                                            <input type="date" name="to_date" class="form-control" value="<?php echo htmlspecialchars($filter_to_date); ?>" max="<?php echo date('Y-m-d'); ?>">
                                         </div>
                                         <div class="col-md-3">
-                                            <label class="form-label">Company Profile</label>
-                                            <select name="company_id" class="form-control" required>
-                                                <?php foreach ($company_profiles as $cp): ?>
-                                                <option value="<?php echo htmlspecialchars((string)($cp['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>" <?php echo $filter_company == $cp['id'] ? 'selected' : ''; ?>>
-                                                    <?php echo htmlspecialchars($cp['gname']); ?>
-                                                </option>
+                                            <label class="form-label">Category</label>
+                                            <select name="category_id" class="form-control">
+                                                <option value="">All Categories</option>
+                                                <?php foreach ($expense_categories as $ec): ?>
+                                                <option value="<?php echo (int)$ec['id']; ?>" <?php echo $filter_category_raw === (string)$ec['id'] ? 'selected' : ''; ?>><?php echo htmlspecialchars($ec['name']); ?></option>
                                                 <?php endforeach; ?>
+                                                <option value="none" <?php echo $filter_category_raw === 'none' ? 'selected' : ''; ?>>(No Category)</option>
                                             </select>
                                         </div>
-                                        <div class="col-md-3">
-                                            <label class="form-label">Tally Excel File (.xlsx/.xls)</label>
-                                            <input type="file" name="tally_file" class="form-control" accept=".xlsx,.xls" required>
-                                        </div>
-                                        <div class="col-md-2">
-                                            <button type="submit" class="btn btn-success">
-                                                <i class="material-icons" style="vertical-align:middle;">cloud_upload</i> Upload
+                                        <div class="col-md-3 d-flex gap-2">
+                                            <button type="submit" class="btn font-weight-bold" style="background:#f59e0b;color:#fff;flex:1;">
+                                                <i class="material-icons" style="vertical-align:middle;font-size:17px;">filter_list</i> Search
+                                            </button>
+                                            <button type="submit" formaction="expense-export-xlsx.php" formtarget="_blank" class="btn btn-light" title="Download this search as Excel">
+                                                <i class="material-icons" style="vertical-align:middle;font-size:17px;">download</i>
                                             </button>
                                         </div>
                                     </div>
-                                    <small class="text-muted d-block mt-2">Export a "Group Summary" report from Tally (e.g. Indirect Expenses) as Excel and upload it here, matching whatever period the export covers (needn't be a full calendar month). Re-uploading for a period that falls in the same month adds to existing totals — it does not replace them.</small>
+                                    <small class="text-muted d-block mt-2">Pick a date range and (optionally) a category, then Search to see the matching entries below — Download gives the exact same entries as an Excel file.</small>
                                 </form>
-                            </div>
-                        </div>
-                    </div>
-                    <?php endif; ?>
 
-                    <!-- Manual Entry -->
-                    <div class="row">
-                        <div class="col-12">
-                            <div class="upload-card">
-                                <h6><i class="material-icons" style="vertical-align:middle;">edit_note</i> Add a Single Expense</h6>
-                                <form method="POST" action="expense-tracker-manual-entry-action.php">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-                                    <div class="row g-2 align-items-end">
-                                        <div class="col-md-2">
-                                            <label class="form-label">Company Profile</label>
-                                            <select name="company_id" class="form-control" required>
-                                                <?php foreach ($company_profiles as $cp): ?>
-                                                <option value="<?php echo htmlspecialchars((string)($cp['id']), ENT_QUOTES, 'ISO-8859-1', false); ?>" <?php echo $filter_company == $cp['id'] ? 'selected' : ''; ?>>
-                                                    <?php echo htmlspecialchars($cp['gname']); ?>
-                                                </option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-2">
-                                            <label class="form-label">Date</label>
-                                            <input type="date" name="date" class="form-control" max="<?php echo date('Y-m-d'); ?>" required>
-                                        </div>
-                                        <div class="col-md-4">
-                                            <label class="form-label">Particulars</label>
-                                            <input type="text" name="particulars" class="form-control" placeholder="What was this expense for?" maxlength="255" required>
-                                        </div>
-                                        <div class="col-md-2">
-                                            <label class="form-label">Amount (₹)</label>
-                                            <input type="number" name="amount" class="form-control" step="0.01" placeholder="e.g. 1500" required>
-                                        </div>
-                                        <div class="col-md-2">
-                                            <button type="submit" class="btn btn-success">
-                                                <i class="material-icons" style="vertical-align:middle;">add</i> Add
-                                            </button>
-                                        </div>
-                                    </div>
-                                    <small class="text-muted d-block mt-2">For a one-off expense that doesn't need a spreadsheet. Use a negative amount for a credit/refund. Entries for the same month accumulate into that month's total the same way re-uploading a file does.</small>
-                                </form>
+                                <?php if ($category_search_active): ?>
+                                <div style="overflow-x:auto;margin-top:16px;">
+                                    <table id="categorySearchTable" style="width:100%;">
+                                        <thead>
+                                            <tr>
+                                                <th>Date</th>
+                                                <th>Category</th>
+                                                <th>Particulars</th>
+                                                <th class="text-right">Debit (₹)</th>
+                                                <th class="text-right">Credit (₹)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                        <?php if (empty($category_search_rows)): ?>
+                                            <tr><td colspan="5" class="text-center text-muted">No expense entries found for this date range / category.</td></tr>
+                                        <?php endif; ?>
+                                        <?php foreach ($category_search_rows as $row): ?>
+                                            <tr>
+                                                <td><?php echo date('d M Y', strtotime($row['display_date'])); ?></td>
+                                                <td>
+                                                    <?php if (!empty($row['category_name'])): ?>
+                                                    <span class="cat-pill" style="background:<?php echo htmlspecialchars($row['category_color']); ?>22;color:<?php echo htmlspecialchars($row['category_color']); ?>;border:1px solid <?php echo htmlspecialchars($row['category_color']); ?>55;">
+                                                        <span class="cat-dot" style="background:<?php echo htmlspecialchars($row['category_color']); ?>;"></span><?php echo htmlspecialchars($row['category_name']); ?>
+                                                    </span>
+                                                    <?php else: ?>
+                                                    <span class="text-muted">—</span>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td><?php echo htmlspecialchars($row['particulars']); ?></td>
+                                                <td class="text-right"><?php echo inr_format($row['debit'], 2); ?></td>
+                                                <td class="text-right"><?php echo inr_format($row['credit'], 2); ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                        </tbody>
+                                        <?php if (!empty($category_search_rows)): ?>
+                                        <tfoot>
+                                            <tr>
+                                                <td colspan="3">Total</td>
+                                                <td class="text-right"><?php echo inr_format(array_sum(array_column($category_search_rows, 'debit')), 2); ?></td>
+                                                <td class="text-right"><?php echo inr_format(array_sum(array_column($category_search_rows, 'credit')), 2); ?></td>
+                                            </tr>
+                                        </tfoot>
+                                        <?php endif; ?>
+                                    </table>
+                                </div>
+                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
@@ -544,6 +518,7 @@ $i = 0;
                                             <thead>
                                                 <tr>
                                                     <th>Date</th>
+                                                    <th>Category</th>
                                                     <th>Particulars</th>
                                                     <th class="text-right">Debit (₹)</th>
                                                     <th class="text-right">Credit (₹)</th>
@@ -555,6 +530,15 @@ $i = 0;
                                             <?php foreach ($dated_items as $row): ?>
                                                 <tr>
                                                     <td><?php echo date('d M Y', strtotime($row['date'])); ?></td>
+                                                    <td>
+                                                        <?php if (!empty($row['category_name'])): ?>
+                                                        <span class="cat-pill" style="background:<?php echo htmlspecialchars($row['category_color']); ?>22;color:<?php echo htmlspecialchars($row['category_color']); ?>;border:1px solid <?php echo htmlspecialchars($row['category_color']); ?>55;">
+                                                            <span class="cat-dot" style="background:<?php echo htmlspecialchars($row['category_color']); ?>;"></span><?php echo htmlspecialchars($row['category_name']); ?>
+                                                        </span>
+                                                        <?php else: ?>
+                                                        <span class="text-muted">—</span>
+                                                        <?php endif; ?>
+                                                    </td>
                                                     <td><?php echo htmlspecialchars($row['particulars']); ?></td>
                                                     <td class="text-right"><?php echo inr_format($row['debit'], 2); ?></td>
                                                     <td class="text-right"><?php echo inr_format($row['credit'], 2); ?></td>
@@ -574,6 +558,59 @@ $i = 0;
                         </div>
                     </div>
                     <?php endif; ?>
+
+                    <!-- Category-wise Breakdown -->
+                    <div class="row">
+                        <div class="col-12">
+                            <div class="card">
+                                <div class="card-header"><h5 class="card-title">Category-wise Breakdown (selected period, all uploads combined)</h5></div>
+                                <div class="card-body">
+                                    <div style="overflow-x:auto;">
+                                        <table id="categoryBreakdownTable" style="width:100%;">
+                                            <thead>
+                                                <tr>
+                                                    <th>Category</th>
+                                                    <th class="text-right">Entries</th>
+                                                    <th class="text-right">Debit (₹)</th>
+                                                    <th class="text-right">Credit (₹)</th>
+                                                    <th class="text-right">Net Amount (₹)</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                            <?php if (empty($category_breakdown)): ?>
+                                                <tr><td colspan="5" class="text-center text-muted">No expense data for this period yet.</td></tr>
+                                            <?php endif; ?>
+                                            <?php foreach ($category_breakdown as $row): ?>
+                                                <tr>
+                                                    <td>
+                                                        <span class="cat-pill" style="background:<?php echo htmlspecialchars($row['category_color']); ?>22;color:<?php echo htmlspecialchars($row['category_color']); ?>;border:1px solid <?php echo htmlspecialchars($row['category_color']); ?>55;">
+                                                            <span class="cat-dot" style="background:<?php echo htmlspecialchars($row['category_color']); ?>;"></span><?php echo htmlspecialchars($row['category_name']); ?>
+                                                        </span>
+                                                    </td>
+                                                    <td class="text-right"><?php echo (int)$row['cnt']; ?></td>
+                                                    <td class="text-right"><?php echo inr_format($row['debit'], 2); ?></td>
+                                                    <td class="text-right"><?php echo inr_format($row['credit'], 2); ?></td>
+                                                    <td class="text-right font-weight-bold"><?php echo inr_format($row['net_amount'], 2); ?></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                            </tbody>
+                                            <?php if (!empty($category_breakdown)): ?>
+                                            <tfoot>
+                                                <tr>
+                                                    <td>Total</td>
+                                                    <td class="text-right"><?php echo array_sum(array_column($category_breakdown, 'cnt')); ?></td>
+                                                    <td class="text-right"><?php echo inr_format($total_debit, 2); ?></td>
+                                                    <td class="text-right"><?php echo inr_format($total_credit, 2); ?></td>
+                                                    <td class="text-right"><?php echo inr_format($total_net, 2); ?></td>
+                                                </tr>
+                                            </tfoot>
+                                            <?php endif; ?>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
 
                     <!-- Expense Breakdown -->
                     <div class="row">
@@ -637,27 +674,6 @@ $i = 0;
 <script src="../../assets/js/custom.js"></script>
 <script src="../../assets/js/pages/datatables.js"></script>
 <script>
-document.getElementById('qeAddRow').addEventListener('click', function () {
-    var body = document.getElementById('qeGridBody');
-    var tr = document.createElement('tr');
-    tr.innerHTML = '<td><input type="date" name="date[]" class="form-control form-control-sm" max="<?php echo date('Y-m-d'); ?>"></td>'
-        + '<td><input type="text" name="particulars[]" class="form-control form-control-sm" placeholder="What was this expense for?" maxlength="255"></td>'
-        + '<td><input type="number" name="amount[]" class="form-control form-control-sm" step="0.01" placeholder="e.g. 1500"></td>'
-        + '<td class="text-center"><button type="button" class="btn btn-sm text-danger qe-remove-row" title="Remove row"><i class="material-icons" style="font-size:18px;">close</i></button></td>';
-    body.appendChild(tr);
-});
-
-document.getElementById('qeGridBody').addEventListener('click', function (e) {
-    var btn = e.target.closest('.qe-remove-row');
-    if (!btn) return;
-    var body = document.getElementById('qeGridBody');
-    if (body.rows.length > 1) {
-        btn.closest('tr').remove();
-    } else {
-        btn.closest('tr').querySelectorAll('input').forEach(function (inp) { inp.value = ''; });
-    }
-});
-
 $(document).ready(function () {
     // Own DataTable init (not the shared datatable1-4 ids in
     // assets/js/pages/datatables.js) — #datatable3's scrollX:true config

@@ -39,7 +39,7 @@ function redirect_back_dw($params) {
     $query = http_build_query(array_merge([
         'company_id' => $_POST['company_id'] ?? '',
     ], $params));
-    header("Location: expense-tracker.php?$query");
+    header("Location: manage-expense.php?$query");
     exit;
 }
 

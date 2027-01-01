@@ -21,7 +21,7 @@ function redirect_back_qe($params) {
     $query = http_build_query(array_merge([
         'company_id' => $_POST['company_id'] ?? '',
     ], $params));
-    header("Location: expense-tracker.php?$query");
+    header("Location: manage-expense.php?$query");
     exit;
 }
 
@@ -43,6 +43,7 @@ if ($company_id <= 0 || !is_godown_allowed($db_conn, $company_id)) {
 }
 
 $dates       = $_POST['date'] ?? [];
+$categoryIds = $_POST['category_id'] ?? [];
 $particulars = $_POST['particulars'] ?? [];
 $amounts     = $_POST['amount'] ?? [];
 $rowCount    = max(count($dates), count($particulars), count($amounts));
@@ -53,6 +54,7 @@ for ($i = 0; $i < $rowCount; $i++) {
     $rawDate = trim((string)($dates[$i] ?? ''));
     $rawDesc = trim((string)($particulars[$i] ?? ''));
     $rawAmt  = trim((string)($amounts[$i] ?? ''));
+    $rawCat  = trim((string)($categoryIds[$i] ?? ''));
 
     if ($rawDate === '' && $rawDesc === '' && $rawAmt === '') {
         continue; // fully blank row — not a mistake, just an unused grid row
@@ -72,6 +74,7 @@ for ($i = 0; $i < $rowCount; $i++) {
     $amount = (float)$rawAmt;
     $transactions[] = [
         'date' => $rawDate,
+        'category_id' => ($rawCat !== '' && ctype_digit($rawCat)) ? (int)$rawCat : null,
         'particulars' => $rawDesc !== '' ? $rawDesc : 'Expense',
         'debit' => $amount > 0 ? $amount : 0.0,
         'credit' => $amount < 0 ? -$amount : 0.0,
@@ -104,8 +107,8 @@ try {
         VALUES (?, ?, ?, ?, 'Quick Entry', NULL, NULL, ?, ?, ?, ?)
     ");
     $item_stmt = $db_conn->prepare("
-        INSERT INTO expense_import_items (import_id, date, particulars, debit, credit, net_amount)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO expense_import_items (import_id, date, category_id, particulars, debit, credit, net_amount)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
     ");
 
     foreach ($by_month as $month_key => $items) {
@@ -128,8 +131,8 @@ try {
 
         foreach ($items as $item) {
             $item_stmt->bind_param(
-                "issddd",
-                $import_id, $item['date'], $item['particulars'], $item['debit'], $item['credit'], $item['net_amount']
+                "isisddd",
+                $import_id, $item['date'], $item['category_id'], $item['particulars'], $item['debit'], $item['credit'], $item['net_amount']
             );
             $item_stmt->execute();
         }

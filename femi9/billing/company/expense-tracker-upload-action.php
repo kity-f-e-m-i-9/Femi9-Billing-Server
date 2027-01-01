@@ -29,7 +29,7 @@ function redirect_back($params) {
         'to_date' => $_POST['to_date'] ?? '',
         'company_id' => $_POST['company_id'] ?? '',
     ], $params));
-    header("Location: expense-tracker.php?$query");
+    header("Location: manage-expense.php?$query");
     exit;
 }
 
