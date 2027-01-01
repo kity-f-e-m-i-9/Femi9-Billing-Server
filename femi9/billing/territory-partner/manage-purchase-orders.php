@@ -844,6 +844,18 @@ $cancelledCount  = count(array_filter($orders, fn($o) => $o['status'] === 'cance
                     });
                     html += '</div>';
                 }
+
+                // 2026-12-30, user-requested: Customer Care numbers shown at
+                // the bottom of every tracking result, regardless of status.
+                html += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #e9ecef;text-align:center;">' +
+                    '<div style="color:#6b7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;">Customer Care</div>' +
+                    '<div style="font-size:13px;color:#1f2937;">' +
+                        '<a href="tel:9790824241" style="color:#1d4ed8;text-decoration:none;font-weight:600;">Deepan: 9790824241</a>' +
+                        '&nbsp;&nbsp;|&nbsp;&nbsp;' +
+                        '<a href="tel:9843147440" style="color:#1d4ed8;text-decoration:none;font-weight:600;">Rajesh: 9843147440</a>' +
+                    '</div>' +
+                    '</div>';
+
                 $out.replaceWith(html);
             })
             .fail(function () {
