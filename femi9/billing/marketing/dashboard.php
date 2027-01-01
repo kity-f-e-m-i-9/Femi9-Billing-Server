@@ -1039,6 +1039,18 @@ if (!empty($allTpIds)) {
     // would keep matching invoices by the OLD unfixed inv_district and
     // silently undo the server-side fix the moment the page renders in a
     // real browser, same class of bug as the earlier napkin_total/JS gotcha.
+    // EXISTS (SELECT 1 FROM receipt ...) below — same guard already added to
+    // getTpInvoiceAmountForDistricts()/getTpDiaperInvoiceAmountForDistricts()
+    // in include/TpInvoiceAmount.php on 2026-12-22, for this exact same bug:
+    // a TP who adds a product line to a shop invoice but never clicks Submit
+    // Invoice (no receipt row yet — same "Continue Invoice" vs "Completed
+    // Invoice" state shop-manage-invoice.php already distinguishes via
+    // $isCompleted) was having that in-progress invoice's item total already
+    // counted here too — in the Napkin/Diaper Invoice Amount cards and the
+    // Shop Invoices table below, both fed by this same $invoiceRows query —
+    // even though that helper file's own two functions were fixed. 2027-01-01,
+    // user-reported: invoice #214, still "Incomplete"/Not Paid on
+    // shop-manage-invoice.php, was already showing its ₹200 Napkin line here.
     $fallbackCaseRows = buildSingleDistrictFallbackCaseSql($db_conn, $allTpIds);
     $stmtRows = $db_conn->prepare(
         "SELECT ui.inv_id, ui.inv_number, ui.date, ui.total, ui.to_user_id,
@@ -1063,6 +1075,7 @@ if (!empty($allTpIds)) {
          LEFT JOIN partner_location_nodes fd ON fd.id = $fallbackCaseRows
          WHERE ui.from_user_type='territory_partner' AND ui.to_user_type='shop' AND ui.from_user_id IN ($idList)
            AND ui.`date` BETWEEN ? AND ?
+           AND EXISTS (SELECT 1 FROM receipt WHERE receipt.inv_id = ui.inv_id)
          ORDER BY ui.date DESC, ui.inv_number DESC"
     );
     $stmtRows->bind_param('ss', $from, $to);
