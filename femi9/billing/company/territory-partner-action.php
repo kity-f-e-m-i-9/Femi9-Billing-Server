@@ -122,14 +122,21 @@ if ($action === 'insert-territory-partner') {
     }
     $chk->close();
 
-    // Handle photo upload
+    // Handle photo upload — saved to the single shared tp_photo folder
+    // (billing/tp_photo/, a sibling of company/ and super-stockist/, NOT
+    // shared/tp_photo — shared/.htaccess denies all direct web access to
+    // that whole directory) so a TP onboarded via super-stockist shows its
+    // photo here too, and vice versa. Both logins' action files and every
+    // display page point at this same folder.
     $photo = null;
     if (!empty($_FILES['tp_photo']['name'])) {
         $ext     = strtolower(pathinfo($_FILES['tp_photo']['name'], PATHINFO_EXTENSION));
         $allowed = ['jpg','jpeg','png','gif','webp'];
         if (in_array($ext, $allowed) && $_FILES['tp_photo']['size'] <= 2097152) {
             $filename = 'tp_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-            $dest     = __DIR__ . '/tp_photo/' . $filename;
+            $tpPhotoDir = __DIR__ . '/../tp_photo';
+            if (!is_dir($tpPhotoDir)) { mkdir($tpPhotoDir, 0755, true); }
+            $dest     = $tpPhotoDir . '/' . $filename;
             if (safe_move_uploaded_file($_FILES['tp_photo']['tmp_name'], $dest)) {
                 $photo = $filename;
             }
@@ -258,14 +265,17 @@ if ($action === 'update-territory-partner') {
     $old_is_active = (int)($old_tp_row['is_active'] ?? $is_active);
     $old_photo_res->close();
 
-    // Handle photo upload
+    // Handle photo upload — same shared billing/tp_photo/ folder, see the
+    // create-path comment above.
     $photo_update = '';
     if (!empty($_FILES['tp_photo']['name'])) {
         $ext     = strtolower(pathinfo($_FILES['tp_photo']['name'], PATHINFO_EXTENSION));
         $allowed = ['jpg','jpeg','png','gif','webp'];
         if (in_array($ext, $allowed) && $_FILES['tp_photo']['size'] <= 2097152) {
             $filename = 'tp_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-            $dest     = __DIR__ . '/tp_photo/' . $filename;
+            $tpPhotoDir = __DIR__ . '/../tp_photo';
+            if (!is_dir($tpPhotoDir)) { mkdir($tpPhotoDir, 0755, true); }
+            $dest     = $tpPhotoDir . '/' . $filename;
             if (safe_move_uploaded_file($_FILES['tp_photo']['tmp_name'], $dest)) {
                 $photo_update = $filename;
             }
@@ -310,7 +320,10 @@ if ($action === 'update-territory-partner') {
 
         // Delete old photo file after successful DB update
         if ($photo_update && $old_photo) {
-            $old_path = __DIR__ . '/tp_photo/' . $old_photo;
+            // New shared location first; old company/tp_photo/ as a fallback
+            // for a photo uploaded before this folder was centralized.
+            $old_path = __DIR__ . '/../tp_photo/' . $old_photo;
+            if (!file_exists($old_path)) { $old_path = __DIR__ . '/tp_photo/' . $old_photo; }
             if (file_exists($old_path)) @unlink($old_path);
         }
 
