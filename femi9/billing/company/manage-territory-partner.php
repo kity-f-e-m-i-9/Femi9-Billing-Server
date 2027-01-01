@@ -3,6 +3,7 @@ include("checksession.php");
 require_once("include/PermissionCheck.php"); requirePermission('territory_partner');
 error_reporting(0);
 require_once __DIR__ . '/../shared/PortalRolePermissions.php';
+require_once __DIR__ . '/../shared/TpPhotoResolver.php';
 // 2026-12-23, user-requested: per-Role View/Add/Edit/Delete control for a
 // Sales BDM on this shared company/*.php page, via the Portal Roles system
 // (previously this page only had the blanket admin_log-based allow for ALL
@@ -428,7 +429,7 @@ $i = 0;
                                             <td style="font-size:13.5px;"><?php echo htmlspecialchars((string)($tp['company_name'] ?: '—')); ?></td>
                                             <td>
                                                 <?php if ($tp['photo']): ?>
-                                                    <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
+                                                    <img src="<?php echo htmlspecialchars(resolveTpPhotoUrl($tp['photo'], __DIR__)); ?>"
                                                          style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:2px solid #e5e7eb;">
                                                 <?php else: ?>
                                                     <span class="avatar-circle"><?php echo $initials; ?></span>

@@ -82,7 +82,13 @@ function render_tp_digi_card(mysqli $db_conn, int $tpId)
     // but the initial-letter placeholder.
     $photoPath = null;
     if (!empty($tp['photo'])) {
-        $candidate = __DIR__ . '/../company/tp_photo/' . $tp['photo'];
+        // Shared billing/tp_photo/ folder (a sibling of company/ and
+        // super-stockist/, not shared/tp_photo — shared/.htaccess denies
+        // all direct web access to this whole directory). Old company/
+        // tp_photo/ kept as a fallback for a photo uploaded before this
+        // folder was centralized.
+        $candidate = __DIR__ . '/../tp_photo/' . $tp['photo'];
+        if (!is_file($candidate)) { $candidate = __DIR__ . '/../company/tp_photo/' . $tp['photo']; }
         if (is_file($candidate)) { $photoPath = $candidate; }
     }
     if ($photoPath === null) {

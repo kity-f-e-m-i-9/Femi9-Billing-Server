@@ -1,6 +1,7 @@
 <?php
 include("checksession.php");
 error_reporting(0);
+require_once __DIR__ . '/../shared/TpPhotoResolver.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -193,9 +194,9 @@ $loc_stmt->close();
 
                                             <div class="mb-3">
                                                 <label class="form-label">Photo <span class="text-muted" style="font-size:12px;">(optional, leave blank to keep current)</span></label>
-                                                <?php if ($tp['photo'] && is_file(__DIR__ . '/tp_photo/' . $tp['photo'])): ?>
+                                                <?php if ($tp['photo']): ?>
                                                     <div class="mb-2">
-                                                        <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
+                                                        <img src="<?php echo htmlspecialchars(resolveTpPhotoUrl($tp['photo'], __DIR__)); ?>"
                                                              style="width:60px;height:60px;border-radius:50%;object-fit:cover;border:2px solid #e5e7eb;">
                                                     </div>
                                                 <?php endif; ?>

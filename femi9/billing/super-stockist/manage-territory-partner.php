@@ -1,6 +1,7 @@
 <?php
 include("checksession.php");
 error_reporting(0);
+require_once __DIR__ . '/../shared/TpPhotoResolver.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -186,8 +187,8 @@ $i = 0;
                                         <tr>
                                             <td style="color:#9ca3af;font-size:13px;"><?php echo ++$i; ?></td>
                                             <td>
-                                                <?php if ($tp['photo'] && is_file(__DIR__ . '/tp_photo/' . $tp['photo'])): ?>
-                                                    <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
+                                                <?php if ($tp['photo']): ?>
+                                                    <img src="<?php echo htmlspecialchars(resolveTpPhotoUrl($tp['photo'], __DIR__)); ?>"
                                                          style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:2px solid #e5e7eb;">
                                                 <?php else: ?>
                                                     <span class="avatar-circle"><?php echo $initials; ?></span>

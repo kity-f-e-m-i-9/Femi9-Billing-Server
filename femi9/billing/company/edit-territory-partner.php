@@ -2,6 +2,7 @@
 include("checksession.php");
 require_once("include/PermissionCheck.php"); requirePermission('territory_partner_edit');
 error_reporting(0);
+require_once __DIR__ . '/../shared/TpPhotoResolver.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -393,7 +394,7 @@ $preselected_json = json_encode(array_map(function($loc) {
                                                 <label class="form-label">Photo <span class="text-muted" style="font-size:12px;">(leave blank to keep current)</span></label>
                                                 <?php if ($tp['photo']): ?>
                                                     <div class="mb-2">
-                                                        <img src="tp_photo/<?php echo htmlspecialchars($tp['photo']); ?>"
+                                                        <img src="<?php echo htmlspecialchars(resolveTpPhotoUrl($tp['photo'], __DIR__)); ?>"
                                                              style="width:52px;height:52px;border-radius:6px;object-fit:cover;border:1px solid #e0e0e0;">
                                                     </div>
                                                 <?php endif; ?>
