@@ -22,6 +22,10 @@ if (!in_array($statusFilter, $allowedStatusFilters, true)) $statusFilter = 'all'
 // that SQL-level scope so the query stays a normal single-status match.
 $sqlStatusFilter = $statusFilter === 'courier_rejected' ? 'waiting' : $statusFilter;
 
+$productFilter = $_REQUEST['product_filter'] ?? 'all';
+$allowedProductFilters = ['all', 'napkin', 'diaper'];
+if (!in_array($productFilter, $allowedProductFilters, true)) $productFilter = 'all';
+
 // Computes the same subtotal/discount/payment-status breakdown that used to
 // live only on the separate "Purchased Bill Copy" page — merged in here so
 // there's one page for both purchase-order requests and their resulting
@@ -304,6 +308,14 @@ if ($statusFilter === 'courier_rejected') {
     $orders = array_filter($orders, fn($o) => !empty($o['courier_needs_retry']));
 }
 
+// Product filter — applied in PHP (not SQL) since product_type is resolved
+// from two different sources above (tp_purchase_orders.product_type for PO
+// rows, tp_invoices.product_type for direct invoices, the latter sometimes
+// still null for pre-Phase-2 rows) rather than one column the query can match.
+if ($productFilter !== 'all') {
+    $orders = array_filter($orders, fn($o) => ($o['product_type'] ?? null) === $productFilter);
+}
+
 uasort($orders, function ($a, $b) {
     $cmp = strtotime($b['display_date']) <=> strtotime($a['display_date']);
     if ($cmp !== 0) return $cmp;
@@ -479,15 +491,15 @@ $cancelledCount  = count(array_filter($orders, fn($o) => $o['status'] === 'cance
                         <!-- Filters -->
                         <div class="po-filter-card">
                             <form method="get" class="row g-2 align-items-end">
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="form-label">From Date</label>
                                     <input type="date" name="frdate" value="<?=htmlspecialchars($from_date)?>" class="form-control">
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="form-label">To Date</label>
                                     <input type="date" name="todate" value="<?=htmlspecialchars($to_date)?>" class="form-control">
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="form-label">Status</label>
                                     <select name="status_filter" class="form-control">
                                         <option value="all" <?=$statusFilter === 'all' ? 'selected' : ''?>>All</option>
@@ -497,7 +509,15 @@ $cancelledCount  = count(array_filter($orders, fn($o) => $o['status'] === 'cance
                                         <option value="courier_rejected" <?=$statusFilter === 'courier_rejected' ? 'selected' : ''?>>Courier Payment Rejected</option>
                                     </select>
                                 </div>
-                                <div class="col-md-3 d-flex gap-2">
+                                <div class="col-md-2">
+                                    <label class="form-label">Product</label>
+                                    <select name="product_filter" class="form-control">
+                                        <option value="all" <?=$productFilter === 'all' ? 'selected' : ''?>>All</option>
+                                        <option value="napkin" <?=$productFilter === 'napkin' ? 'selected' : ''?>>Napkin</option>
+                                        <option value="diaper" <?=$productFilter === 'diaper' ? 'selected' : ''?>>Diaper</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4 d-flex gap-2">
                                     <button type="submit" class="btn btn-primary"><i class="material-icons" style="vertical-align:middle;font-size:17px;">filter_list</i> Filter</button>
                                     <a href="manage-purchase-orders.php" class="btn btn-outline-secondary"><i class="material-icons" style="vertical-align:middle;font-size:17px;">refresh</i> Reset</a>
                                 </div>
